@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::env;
+use std::future::Future;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -146,55 +148,189 @@ fn required_arg(
 }
 
 fn serve_stdio(data_dir: &Path) -> io::Result<()> {
-    let stdin = io::stdin();
-    let mut reader = BufReader::new(stdin.lock());
+    // Keep stdin draining independently from tool execution. A long-running
+    // SSH call must not prevent the MCP client from delivering cancellation
+    // notifications or another request.
+    let (input_tx, input_rx) = mpsc::unbounded_channel();
+    std::thread::spawn(move || {
+        let stdin = io::stdin();
+        let mut reader = BufReader::new(stdin.lock());
+        loop {
+            let mut line = String::new();
+            let read = match reader.read_line(&mut line) {
+                Ok(read) => read,
+                Err(error) => {
+                    eprintln!("mxterm-mcp stdio read error: {error}");
+                    break;
+                }
+            };
+            if read == 0 {
+                break;
+            }
+            let Some(input) = parse_stdio_line(&line) else {
+                continue;
+            };
+            if input_tx.send(input).is_err() {
+                break;
+            }
+        }
+    });
+
     let stdout = io::stdout();
     let mut writer = stdout.lock();
-
-    serve_stream(data_dir, &mut reader, &mut writer)
+    tauri::async_runtime::block_on(serve_stdio_async(
+        data_dir.to_path_buf(),
+        input_rx,
+        &mut writer,
+    ))
 }
 
-fn serve_stream(
-    data_dir: &Path,
-    reader: &mut impl BufRead,
+enum StdioInput {
+    Message(Value),
+    ParseError(Value),
+}
+
+fn parse_stdio_line(line: &str) -> Option<StdioInput> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(match serde_json::from_str(trimmed) {
+        Ok(message) => StdioInput::Message(message),
+        Err(error) => StdioInput::ParseError(json!({
+            "jsonrpc": "2.0",
+            "id": null,
+            "error": {
+                "code": -32700,
+                "message": format!("parse error: {error}")
+            }
+        })),
+    })
+}
+
+struct StdioTaskDone {
+    seq: u64,
+    request_id: Option<String>,
+    response: Option<Value>,
+}
+
+struct StdioTaskGuard {
+    seq: u64,
+    request_id: Option<String>,
+    response: Option<Value>,
+    tx: mpsc::UnboundedSender<StdioTaskDone>,
+}
+
+impl Drop for StdioTaskGuard {
+    fn drop(&mut self) {
+        let _ = self.tx.send(StdioTaskDone {
+            seq: self.seq,
+            request_id: self.request_id.take(),
+            response: self.response.take(),
+        });
+    }
+}
+
+async fn serve_stdio_async(
+    data_dir: PathBuf,
+    input_rx: mpsc::UnboundedReceiver<StdioInput>,
     writer: &mut impl Write,
 ) -> io::Result<()> {
-    loop {
-        let mut line = String::new();
-        let read = reader.read_line(&mut line)?;
-        if read == 0 {
-            break;
-        }
+    serve_stdio_async_with(data_dir, input_rx, writer, handle_message_async).await
+}
 
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
+async fn serve_stdio_async_with<F, Fut>(
+    data_dir: PathBuf,
+    mut input_rx: mpsc::UnboundedReceiver<StdioInput>,
+    writer: &mut impl Write,
+    handler: F,
+) -> io::Result<()>
+where
+    F: Fn(PathBuf, Value) -> Fut + Clone + Send + Sync + 'static,
+    Fut: Future<Output = Value> + Send + 'static,
+{
+    let (done_tx, mut done_rx) = mpsc::unbounded_channel::<StdioTaskDone>();
+    let mut active_tasks: HashMap<u64, tokio::task::JoinHandle<()>> = HashMap::new();
+    let mut cancellable_by_id: HashMap<String, u64> = HashMap::new();
+    let mut next_seq: u64 = 1;
+    let mut input_open = true;
 
-        let message = match serde_json::from_str(trimmed) {
-            Ok(value) => value,
-            Err(error) => {
-                write_message(
-                    writer,
-                    &json!({
-                        "jsonrpc": "2.0",
-                        "id": null,
-                        "error": {
-                            "code": -32700,
-                            "message": format!("parse error: {error}")
+    while input_open || !active_tasks.is_empty() {
+        tokio::select! {
+            input = input_rx.recv(), if input_open => {
+                match input {
+                    Some(StdioInput::ParseError(response)) => write_message(writer, &response)?,
+                    Some(StdioInput::Message(message)) => {
+                        if message.get("method").and_then(Value::as_str)
+                            == Some("notifications/cancelled")
+                        {
+                            if let Some(request_id) = cancellation_request_id(&message) {
+                                if let Some(seq) = cancellable_by_id.remove(&request_id) {
+                                    if let Some(task) = active_tasks.remove(&seq) {
+                                        task.abort();
+                                    }
+                                }
+                            }
+                            continue;
                         }
-                    }),
-                )?;
-                continue;
+
+                        let seq = next_seq;
+                        next_seq = next_seq.wrapping_add(1);
+                        let request_id = message.get("id").and_then(request_id_key);
+                        if let Some(id) = request_id.as_ref() {
+                            cancellable_by_id.insert(id.clone(), seq);
+                        }
+                        let task_data_dir = data_dir.clone();
+                        let task_handler = handler.clone();
+                        let task_request_id = request_id;
+                        let task_done_tx = done_tx.clone();
+                        let task = tokio::spawn(async move {
+                            let mut guard = StdioTaskGuard {
+                                seq,
+                                request_id: task_request_id,
+                                response: None,
+                                tx: task_done_tx,
+                            };
+                            let response = task_handler(task_data_dir, message).await;
+                            if !response.is_null() {
+                                guard.response = Some(response);
+                            }
+                        });
+                        active_tasks.insert(seq, task);
+                    }
+                    None => input_open = false,
+                }
             }
-        };
-        let response = handle_message(data_dir, message);
-        if response.is_null() {
-            continue;
+            done = done_rx.recv() => {
+                if let Some(done) = done {
+                    let was_active = active_tasks.remove(&done.seq).is_some();
+                    if let Some(id) = done.request_id.as_ref() {
+                        if cancellable_by_id.get(id) == Some(&done.seq) {
+                            cancellable_by_id.remove(id);
+                        }
+                    }
+                    if was_active {
+                        if let Some(response) = done.response {
+                            write_message(writer, &response)?;
+                        }
+                    }
+                }
+            }
         }
-        write_message(writer, &response)?;
     }
+
     Ok(())
+}
+
+fn request_id_key(value: &Value) -> Option<String> {
+    (!value.is_null()).then(|| value.to_string())
+}
+
+fn cancellation_request_id(message: &Value) -> Option<String> {
+    message
+        .get("params")
+        .and_then(|params| params.get("requestId"))
+        .and_then(request_id_key)
 }
 
 fn write_message(writer: &mut impl Write, value: &Value) -> io::Result<()> {
@@ -203,11 +339,8 @@ fn write_message(writer: &mut impl Write, value: &Value) -> io::Result<()> {
     writer.flush()
 }
 
-fn handle_message(data_dir: &Path, message: Value) -> Value {
-    tauri::async_runtime::block_on(handle_message_async(data_dir, message))
-}
-
-async fn handle_message_async(data_dir: &Path, message: Value) -> Value {
+async fn handle_message_async(data_dir: PathBuf, message: Value) -> Value {
+    let has_id = message.get("id").is_some();
     let id = message.get("id").cloned().unwrap_or(Value::Null);
     let Some(method) = message.get("method").and_then(Value::as_str) else {
         return error(id, -32600, "invalid request", None);
@@ -222,8 +355,8 @@ async fn handle_message_async(data_dir: &Path, message: Value) -> Value {
                 "capabilities": { "tools": {} }
             }),
         ),
-        "notifications/initialized" => Value::Null,
-        "tools/list" => ok(id, json!({ "tools": tool_schemas(data_dir) })),
+        "notifications/initialized" | "notifications/cancelled" => Value::Null,
+        "tools/list" => ok(id, json!({ "tools": tool_schemas(&data_dir) })),
         "tools/call" => {
             let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
             let name = params
@@ -234,7 +367,7 @@ async fn handle_message_async(data_dir: &Path, message: Value) -> Value {
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            match call_tool(data_dir, name, arguments).await {
+            match call_tool(&data_dir, name, arguments).await {
                 Ok(value) => ok(
                     id,
                     json!({ "content": [{ "type": "text", "text": value.to_string() }] }),
@@ -248,6 +381,7 @@ async fn handle_message_async(data_dir: &Path, message: Value) -> Value {
                 ),
             }
         }
+        _ if !has_id => Value::Null,
         _ => error(
             id,
             -32601,
@@ -262,6 +396,85 @@ struct HttpState {
     data_dir: PathBuf,
     token_hash: String,
     sse_sessions: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<String>>>>,
+    in_flight: Arc<Mutex<HashMap<(String, String), (u64, tokio::task::AbortHandle)>>>,
+    next_seq: Arc<AtomicU64>,
+}
+
+impl HttpState {
+    fn new(data_dir: PathBuf, token_hash: String) -> Self {
+        Self {
+            data_dir,
+            token_hash,
+            sse_sessions: Arc::new(Mutex::new(HashMap::new())),
+            in_flight: Arc::new(Mutex::new(HashMap::new())),
+            next_seq: Arc::new(AtomicU64::new(1)),
+        }
+    }
+
+    fn next_task_seq(&self) -> u64 {
+        self.next_seq.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn clear_in_flight(&self, scope: &str, request_id: &str, seq: u64) {
+        let mut tasks = self
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let key = (scope.to_string(), request_id.to_string());
+        if tasks.get(&key).is_some_and(|(active_seq, _)| *active_seq == seq) {
+            tasks.remove(&key);
+        }
+    }
+
+    fn cancel_in_flight(&self, scope: &str, request_id: &str) -> bool {
+        let removed = {
+            let mut tasks = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            tasks.remove(&(scope.to_string(), request_id.to_string()))
+        };
+        if let Some((_, abort_handle)) = removed {
+            abort_handle.abort();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn cancel_session_tasks(&self, scope: &str) {
+        let aborted = {
+            let mut tasks = self
+                .in_flight
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let keys = tasks
+                .keys()
+                .filter(|(task_scope, _)| task_scope == scope)
+                .cloned()
+                .collect::<Vec<_>>();
+            keys.into_iter()
+                .filter_map(|key| tasks.remove(&key).map(|(_, handle)| handle))
+                .collect::<Vec<_>>()
+        };
+        for handle in aborted {
+            handle.abort();
+        }
+    }
+}
+
+struct HttpInFlightGuard {
+    state: HttpState,
+    scope: String,
+    request_id: String,
+    seq: u64,
+}
+
+impl Drop for HttpInFlightGuard {
+    fn drop(&mut self) {
+        self.state
+            .clear_in_flight(&self.scope, &self.request_id, self.seq);
+    }
 }
 
 struct HttpRequest {
@@ -273,11 +486,7 @@ struct HttpRequest {
 }
 
 fn serve_http(data_dir: &Path, config: HttpConfig) -> io::Result<()> {
-    let state = HttpState {
-        data_dir: data_dir.to_path_buf(),
-        token_hash: config.token_hash,
-        sse_sessions: Arc::new(Mutex::new(HashMap::new())),
-    };
+    let state = HttpState::new(data_dir.to_path_buf(), config.token_hash);
     tauri::async_runtime::block_on(serve_http_async(config.host, config.port, state))
 }
 
@@ -404,11 +613,75 @@ async fn handle_streamable_http_post(
             .await;
         }
     };
+    let session_scope = request
+        .headers
+        .get("mcp-session-id")
+        .map(|value| value.trim().to_string())
+        .unwrap_or_default();
+    if message.get("method").and_then(Value::as_str) == Some("notifications/cancelled") {
+        if let Some(request_id) = cancellation_request_id(&message) {
+            state.cancel_in_flight(&session_scope, &request_id);
+        }
+        return write_http_response(
+            stream,
+            202,
+            "Accepted",
+            "text/plain",
+            Vec::new(),
+            cors_headers(&request),
+        )
+        .await;
+    }
+
     let initialize = message
         .get("method")
         .and_then(Value::as_str)
         .is_some_and(|method| method == "initialize");
-    let response = handle_message_async(&state.data_dir, message).await;
+    let response = if let Some(request_id) = message.get("id").and_then(request_id_key) {
+        let seq = state.next_task_seq();
+        let task = {
+            let mut tasks = state
+                .in_flight
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let task_state = state.clone();
+            let task_scope = session_scope.clone();
+            let task_request_id = request_id.clone();
+            let task = tokio::spawn(async move {
+                let _guard = HttpInFlightGuard {
+                    state: task_state.clone(),
+                    scope: task_scope,
+                    request_id: task_request_id,
+                    seq,
+                };
+                handle_message_async(task_state.data_dir, message).await
+            });
+            tasks.insert((session_scope, request_id), (seq, task.abort_handle()));
+            task
+        };
+        match task.await {
+            Ok(response) => response,
+            Err(join_error) if join_error.is_cancelled() => {
+                return write_http_response(
+                    stream,
+                    202,
+                    "Accepted",
+                    "text/plain",
+                    Vec::new(),
+                    cors_headers(&request),
+                )
+                .await;
+            }
+            Err(join_error) => error(
+                Value::Null,
+                -32603,
+                &format!("internal error: {join_error}"),
+                None,
+            ),
+        }
+    } else {
+        handle_message_async(state.data_dir.clone(), message).await
+    };
     if response.is_null() {
         return write_http_response(
             stream,
@@ -490,11 +763,14 @@ async fn handle_legacy_sse(
         }
     }
 
-    let mut sessions = state
-        .sse_sessions
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    sessions.remove(&session_id);
+    {
+        let mut sessions = state
+            .sse_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        sessions.remove(&session_id);
+    }
+    state.cancel_session_tasks(&session_id);
     Ok(())
 }
 
@@ -503,6 +779,19 @@ async fn handle_legacy_message(
     request: HttpRequest,
     state: HttpState,
 ) -> io::Result<()> {
+    handle_legacy_message_with(stream, request, state, handle_message_async).await
+}
+
+async fn handle_legacy_message_with<F, Fut>(
+    stream: &mut TcpStream,
+    request: HttpRequest,
+    state: HttpState,
+    handler: F,
+) -> io::Result<()>
+where
+    F: FnOnce(PathBuf, Value) -> Fut + Send + 'static,
+    Fut: Future<Output = Value> + Send + 'static,
+{
     let Some(session_id) = query_param(&request.query, "session_id") else {
         return write_http_response(
             stream,
@@ -558,10 +847,54 @@ async fn handle_legacy_message(
             .await;
         }
     };
-    let response = handle_message_async(&state.data_dir, message).await;
-    if !response.is_null() {
-        let _ = sender.send(response.to_string());
+    if message.get("method").and_then(Value::as_str) == Some("notifications/cancelled") {
+        if let Some(request_id) = cancellation_request_id(&message) {
+            state.cancel_in_flight(&session_id, &request_id);
+        }
+        return write_http_response(
+            stream,
+            202,
+            "Accepted",
+            "text/plain",
+            Vec::new(),
+            cors_headers(&request),
+        )
+        .await;
     }
+
+    let request_id = message.get("id").and_then(request_id_key);
+    if let Some(request_id) = request_id {
+        let seq = state.next_task_seq();
+        let mut tasks = state
+            .in_flight
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let task_state = state.clone();
+        let task_scope = session_id.clone();
+        let task_request_id = request_id.clone();
+        let task = tokio::spawn(async move {
+            let _guard = HttpInFlightGuard {
+                state: task_state.clone(),
+                scope: task_scope,
+                request_id: task_request_id,
+                seq,
+            };
+            let response = handler(task_state.data_dir, message).await;
+            if !response.is_null() {
+                let _ = sender.send(response.to_string());
+            }
+        });
+        tasks.insert((session_id, request_id), (seq, task.abort_handle()));
+    } else {
+        let task_data_dir = state.data_dir.clone();
+        tokio::spawn(async move {
+            let response = handler(task_data_dir, message).await;
+            if !response.is_null() {
+                let _ = sender.send(response.to_string());
+            }
+        });
+    }
+
     write_http_response(
         stream,
         202,
@@ -865,7 +1198,7 @@ async fn call_tool(
                 mcp::value_get_str(&arguments, "connection_id")?,
                 mcp::value_get_str(&arguments, "command")?,
                 mcp::value_get_timeout_seconds(&arguments)?,
-                mcp::value_get_usize(&arguments, "max_output_bytes"),
+                mcp::value_get_max_output_bytes(&arguments)?,
                 mcp::value_get_bool(&arguments, "confirm_dangerous"),
                 &settings,
             )
@@ -877,7 +1210,7 @@ async fn call_tool(
                 mcp::value_get_str(&arguments, "connection_id")?,
                 mcp::value_get_str(&arguments, "command")?,
                 mcp::value_get_timeout_seconds(&arguments)?,
-                mcp::value_get_usize(&arguments, "max_output_bytes"),
+                mcp::value_get_max_output_bytes(&arguments)?,
                 mcp::value_get_bool(&arguments, "confirm_dangerous"),
                 &settings,
             )
@@ -951,7 +1284,7 @@ async fn call_tool(
                 arguments.get("interpreter").and_then(Value::as_str),
                 arguments.get("args").and_then(Value::as_str),
                 mcp::value_get_timeout_seconds(&arguments)?,
-                mcp::value_get_usize(&arguments, "max_output_bytes"),
+                mcp::value_get_max_output_bytes(&arguments)?,
                 &settings,
             )
             .await?
@@ -1001,11 +1334,20 @@ mod tests {
 
     #[test]
     fn stdio_initialize_uses_ndjson() {
-        let input = format!("{}\n", initialize_message(1));
-        let mut reader = BufReader::new(input.as_bytes());
-        let mut output = Vec::new();
+        let (input_tx, input_rx) = mpsc::unbounded_channel();
+        input_tx
+            .send(parse_stdio_line(&initialize_message(1)).unwrap())
+            .unwrap();
+        drop(input_tx);
 
-        serve_stream(Path::new("."), &mut reader, &mut output).unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut output = Vec::new();
+        tauri::async_runtime::block_on(serve_stdio_async(
+            data_dir.path().to_path_buf(),
+            input_rx,
+            &mut output,
+        ))
+        .unwrap();
 
         let text = String::from_utf8(output).unwrap();
         assert!(text.ends_with('\n'));
@@ -1017,12 +1359,62 @@ mod tests {
     }
 
     #[test]
-    fn malformed_json_returns_parse_error_and_keeps_reading() {
-        let input = format!("not-json\n{}\n", initialize_message(2));
-        let mut reader = BufReader::new(input.as_bytes());
-        let mut output = Vec::new();
+    fn stdio_dispatches_requests_concurrently_and_keeps_response_ids() {
+        let (input_tx, input_rx) = mpsc::unbounded_channel();
+        input_tx
+            .send(StdioInput::Message(
+                serde_json::from_str(&initialize_message(10)).unwrap(),
+            ))
+            .unwrap();
+        input_tx
+            .send(StdioInput::Message(json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/list",
+                "params": {}
+            })))
+            .unwrap();
+        drop(input_tx);
 
-        serve_stream(Path::new("."), &mut reader, &mut output).unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut output = Vec::new();
+        tauri::async_runtime::block_on(serve_stdio_async(
+            data_dir.path().to_path_buf(),
+            input_rx,
+            &mut output,
+        ))
+        .unwrap();
+
+        let mut responses = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        responses.sort_by_key(|response| response["id"].as_u64());
+        assert_eq!(responses.len(), 2);
+        assert_eq!(responses[0]["id"], json!(10));
+        assert_eq!(responses[1]["id"], json!(11));
+        assert!(responses[1]["result"]["tools"].is_array());
+    }
+
+    #[test]
+    fn malformed_json_returns_parse_error_and_keeps_reading() {
+        let (input_tx, input_rx) = mpsc::unbounded_channel();
+        for line in ["not-json", &initialize_message(2)] {
+            if let Some(parsed) = parse_stdio_line(line) {
+                input_tx.send(parsed).unwrap();
+            }
+        }
+        drop(input_tx);
+
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut output = Vec::new();
+        tauri::async_runtime::block_on(serve_stdio_async(
+            data_dir.path().to_path_buf(),
+            input_rx,
+            &mut output,
+        ))
+        .unwrap();
 
         let lines = String::from_utf8(output).unwrap();
         let responses = lines.lines().collect::<Vec<_>>();
@@ -1034,6 +1426,383 @@ mod tests {
         let initialize = serde_json::from_str::<Value>(responses[1]).unwrap();
         assert_eq!(initialize["id"], json!(2));
         assert_eq!(initialize["result"]["serverInfo"]["name"], "mxterm-mcp");
+    }
+
+    #[test]
+    fn stdio_invalid_request_without_id_returns_error() {
+        let (input_tx, input_rx) = mpsc::unbounded_channel();
+        input_tx.send(StdioInput::Message(json!({}))).unwrap();
+        drop(input_tx);
+
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut output = Vec::new();
+        tauri::async_runtime::block_on(serve_stdio_async(
+            data_dir.path().to_path_buf(),
+            input_rx,
+            &mut output,
+        ))
+        .unwrap();
+
+        let lines = String::from_utf8(output).unwrap();
+        let response = serde_json::from_str::<Value>(lines.trim()).unwrap();
+        assert_eq!(response["id"], Value::Null);
+        assert_eq!(response["error"]["code"], json!(-32600));
+    }
+
+    #[test]
+    fn stdio_notification_with_id_and_task_panic_do_not_hang_shutdown() {
+        let (input_tx, input_rx) = mpsc::unbounded_channel();
+        input_tx
+            .send(StdioInput::Message(json!({
+                "jsonrpc": "2.0",
+                "id": 91,
+                "method": "notifications/initialized"
+            })))
+            .unwrap();
+        input_tx
+            .send(StdioInput::Message(json!({
+                "jsonrpc": "2.0",
+                "id": 92,
+                "method": "panic_me"
+            })))
+            .unwrap();
+        input_tx
+            .send(StdioInput::Message(json!({
+                "jsonrpc": "2.0",
+                "id": 93,
+                "method": "ok_after_panic"
+            })))
+            .unwrap();
+        drop(input_tx);
+
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut output = Vec::new();
+        tauri::async_runtime::block_on(async {
+            tokio::time::timeout(
+                Duration::from_secs(3),
+                serve_stdio_async_with(
+                    data_dir.path().to_path_buf(),
+                    input_rx,
+                    &mut output,
+                    |_data_dir, message| async move {
+                        let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+                        match method {
+                            "notifications/initialized" => Value::Null,
+                            "panic_me" => panic!("simulated handler panic"),
+                            _ => ok(
+                                message.get("id").cloned().unwrap_or(Value::Null),
+                                json!({ "ok": true }),
+                            ),
+                        }
+                    },
+                ),
+            )
+            .await
+        })
+        .unwrap()
+        .unwrap();
+
+        let lines = String::from_utf8(output).unwrap();
+        let responses = lines
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(responses.len(), 1);
+        assert_eq!(responses[0]["id"], json!(93));
+        assert_eq!(responses[0]["result"]["ok"], json!(true));
+    }
+
+    #[test]
+    fn stdio_cancelled_notification_aborts_in_flight_request_and_suppresses_response() {
+        use std::sync::atomic::AtomicBool;
+        use tokio::sync::Notify;
+
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let (input_tx, input_rx) = mpsc::unbounded_channel();
+        let slow_started = Arc::new(Notify::new());
+        let slow_dropped = Arc::new(AtomicBool::new(false));
+        let slow_started_task = Arc::clone(&slow_started);
+        let slow_dropped_task = Arc::clone(&slow_dropped);
+
+        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir_path = data_dir.path().to_path_buf();
+
+        tauri::async_runtime::block_on(async move {
+            let mut output = Vec::new();
+            let server = serve_stdio_async_with(
+                data_dir_path,
+                input_rx,
+                &mut output,
+                move |_data_dir, message| {
+                    let slow_started = Arc::clone(&slow_started_task);
+                    let slow_dropped = Arc::clone(&slow_dropped_task);
+                    async move {
+                        let id = message.get("id").cloned().unwrap_or(Value::Null);
+                        if message.get("method").and_then(Value::as_str) == Some("slow") {
+                            let _drop_guard = DropFlag(slow_dropped);
+                            slow_started.notify_one();
+                            std::future::pending::<()>().await;
+                            return ok(id, json!({ "unreachable": true }));
+                        }
+                        ok(id, json!({ "fast": true }))
+                    }
+                },
+            );
+
+            let driver = async {
+                input_tx
+                    .send(StdioInput::Message(json!({
+                        "jsonrpc": "2.0",
+                        "id": 101,
+                        "method": "slow"
+                    })))
+                    .unwrap();
+                tokio::time::timeout(Duration::from_secs(3), slow_started.notified())
+                    .await
+                    .unwrap();
+                input_tx
+                    .send(StdioInput::Message(json!({
+                        "jsonrpc": "2.0",
+                        "id": 102,
+                        "method": "fast"
+                    })))
+                    .unwrap();
+                input_tx
+                    .send(StdioInput::Message(json!({
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": { "requestId": 101 }
+                    })))
+                    .unwrap();
+                drop(input_tx);
+            };
+
+            let (server_result, ()) = tokio::join!(server, driver);
+            server_result.unwrap();
+
+            assert!(slow_dropped.load(Ordering::SeqCst));
+            let lines = String::from_utf8(output).unwrap();
+            let responses = lines
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(responses.len(), 1);
+            assert_eq!(responses[0]["id"], json!(102));
+            assert_eq!(responses[0]["result"]["fast"], json!(true));
+        });
+    }
+
+    #[test]
+    fn stdio_duplicate_request_id_does_not_corrupt_cancellation() {
+        use std::sync::atomic::AtomicBool;
+        use tokio::sync::Notify;
+
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let (input_tx, input_rx) = mpsc::unbounded_channel();
+        let first_started = Arc::new(Notify::new());
+        let first_release = Arc::new(Notify::new());
+        let second_started = Arc::new(Notify::new());
+        let second_dropped = Arc::new(AtomicBool::new(false));
+        let call_count = Arc::new(AtomicU64::new(0));
+
+        let data_dir = tempfile::tempdir().unwrap();
+        let data_dir_path = data_dir.path().to_path_buf();
+
+        tauri::async_runtime::block_on(async move {
+            let mut output = Vec::new();
+            let first_started_task = Arc::clone(&first_started);
+            let first_release_task = Arc::clone(&first_release);
+            let second_started_task = Arc::clone(&second_started);
+            let second_dropped_task = Arc::clone(&second_dropped);
+            let call_count_task = Arc::clone(&call_count);
+
+            let server = serve_stdio_async_with(
+                data_dir_path,
+                input_rx,
+                &mut output,
+                move |_data_dir, message| {
+                    let first_started = Arc::clone(&first_started_task);
+                    let first_release = Arc::clone(&first_release_task);
+                    let second_started = Arc::clone(&second_started_task);
+                    let second_dropped = Arc::clone(&second_dropped_task);
+                    let index = call_count_task.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        let id = message.get("id").cloned().unwrap_or(Value::Null);
+                        if index == 0 {
+                            first_started.notify_one();
+                            first_release.notified().await;
+                            ok(id, json!({ "which": "first" }))
+                        } else {
+                            let _drop_guard = DropFlag(second_dropped);
+                            second_started.notify_one();
+                            std::future::pending::<()>().await;
+                            ok(id, json!({ "which": "second" }))
+                        }
+                    }
+                },
+            );
+
+            let driver = async {
+                input_tx
+                    .send(StdioInput::Message(json!({
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "req"
+                    })))
+                    .unwrap();
+                tokio::time::timeout(Duration::from_secs(3), first_started.notified())
+                    .await
+                    .unwrap();
+
+                // Second request reuses id=7 before the first finishes.
+                input_tx
+                    .send(StdioInput::Message(json!({
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "req"
+                    })))
+                    .unwrap();
+                tokio::time::timeout(Duration::from_secs(3), second_started.notified())
+                    .await
+                    .unwrap();
+
+                // Let the first request finish; its completion must not clear the
+                // cancellation mapping for the second request.
+                first_release.notify_one();
+                tokio::task::yield_now().await;
+
+                input_tx
+                    .send(StdioInput::Message(json!({
+                        "jsonrpc": "2.0",
+                        "method": "notifications/cancelled",
+                        "params": { "requestId": 7 }
+                    })))
+                    .unwrap();
+                drop(input_tx);
+            };
+
+            let (server_result, ()) = tokio::join!(server, driver);
+            server_result.unwrap();
+
+            assert!(second_dropped.load(Ordering::SeqCst));
+            let lines = String::from_utf8(output).unwrap();
+            let responses = lines
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(responses.len(), 1);
+            assert_eq!(responses[0]["result"]["which"], json!("first"));
+        });
+    }
+
+    #[test]
+    fn legacy_sse_post_messages_returns_202_immediately_and_supports_cancel() {
+        use std::sync::atomic::AtomicBool;
+        use tokio::sync::Notify;
+
+        struct DropFlag(Arc<AtomicBool>);
+        impl Drop for DropFlag {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let state = HttpState::new(PathBuf::from("."), mcp::hash_remote_token("mx_remote_token"));
+        let (sse_tx, mut sse_rx) = mpsc::unbounded_channel::<String>();
+        {
+            let mut sessions = state.sse_sessions.lock().unwrap();
+            sessions.insert("sess-1".to_string(), sse_tx);
+        }
+
+        let slow_started = Arc::new(Notify::new());
+        let slow_dropped = Arc::new(AtomicBool::new(false));
+        let slow_started_task = Arc::clone(&slow_started);
+        let slow_dropped_task = Arc::clone(&slow_dropped);
+
+        tauri::async_runtime::block_on(async move {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let address = listener.local_addr().unwrap();
+
+            let state_slow = state.clone();
+            let server_slow = tokio::spawn(async move {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let req = read_http_request(&mut stream).await.unwrap().unwrap();
+                handle_legacy_message_with(&mut stream, req, state_slow, move |_, message| {
+                    let slow_started = Arc::clone(&slow_started_task);
+                    let slow_dropped = Arc::clone(&slow_dropped_task);
+                    async move {
+                        let id = message.get("id").cloned().unwrap_or(Value::Null);
+                        let _drop_guard = DropFlag(slow_dropped);
+                        slow_started.notify_one();
+                        std::future::pending::<()>().await;
+                        ok(id, json!({ "slow": true }))
+                    }
+                })
+                .await
+                .unwrap();
+            });
+
+            let slow_body = json!({
+                "jsonrpc": "2.0",
+                "id": 55,
+                "method": "slow_tool"
+            })
+            .to_string();
+            let slow_http = format!(
+                "POST /messages?session_id=sess-1 HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                slow_body.len(),
+                slow_body
+            );
+            let mut client = TcpStream::connect(address).await.unwrap();
+            client.write_all(slow_http.as_bytes()).await.unwrap();
+            let mut response = Vec::new();
+            tokio::time::timeout(Duration::from_secs(2), client.read_to_end(&mut response))
+                .await
+                .unwrap()
+                .unwrap();
+            server_slow.await.unwrap();
+            let status_line = String::from_utf8_lossy(&response)
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            assert!(status_line.starts_with("HTTP/1.1 202 "), "{status_line}");
+
+            tokio::time::timeout(Duration::from_secs(2), slow_started.notified())
+                .await
+                .unwrap();
+
+            let cancel_body = json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/cancelled",
+                "params": { "requestId": 55 }
+            })
+            .to_string();
+            let cancel_http = format!(
+                "POST /messages?session_id=sess-1 HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer mx_remote_token\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                cancel_body.len(),
+                cancel_body
+            );
+            let status_cancel =
+                raw_http_status_line(state.clone(), cancel_http.as_bytes()).await;
+            assert!(status_cancel.starts_with("HTTP/1.1 202 "), "{status_cancel}");
+
+            tokio::task::yield_now().await;
+            assert!(slow_dropped.load(Ordering::SeqCst));
+            assert!(sse_rx.try_recv().is_err());
+        });
     }
 
     #[test]
@@ -1108,11 +1877,7 @@ mod tests {
 
     #[test]
     fn http_health_is_reachable_without_token_but_mcp_is_not() {
-        let state = HttpState {
-            data_dir: PathBuf::from("."),
-            token_hash: mcp::hash_remote_token("mx_remote_token"),
-            sse_sessions: Arc::new(Mutex::new(HashMap::new())),
-        };
+        let state = HttpState::new(PathBuf::from("."), mcp::hash_remote_token("mx_remote_token"));
         tauri::async_runtime::block_on(async move {
             let health = raw_http_status_line(
                 state.clone(),

@@ -35,6 +35,7 @@ const REMOTE_EXEC_TRANSFER_CHUNK_BYTES: usize = 256 * 1024;
 const TERMINAL_OUTPUT_BATCH_MAX_BYTES: usize = 32 * 1024;
 const TERMINAL_OUTPUT_BATCH_MAX_WAIT: Duration = Duration::from_millis(8);
 const SFTP_REQUEST_TIMEOUT_SECS: u64 = 60;
+const DEFAULT_REMOTE_EXEC_PHASE_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(crate) async fn wait_for_cancellation(mut cancel: watch::Receiver<bool>) {
     loop {
@@ -620,7 +621,10 @@ impl ReusableExecSession {
         let auth_method = auth_method(config)?;
         let ssh_config = Arc::new(client::Config {
             keepalive_interval: Some(duration_from_ms(config.advanced.keepalive_interval_ms)),
-            keepalive_max: 1,
+            // Reusable MCP sessions can stay idle between agent turns. Allow
+            // transient packet loss instead of dropping the pooled connection
+            // after the first unanswered keepalive.
+            keepalive_max: 3,
             nodelay: true,
             ..<_>::default()
         });
@@ -660,7 +664,44 @@ impl ReusableExecSession {
     }
 
     pub async fn exec(&self, command: &str) -> Result<ExecOutput, AppError> {
-        self.exec_inner(command, None, None, None, None, None).await
+        self.exec_inner(command, None, None, None, None, None)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn connect_test_stream(
+        app_data_dir: &Path,
+        secret_store: Arc<dyn SecretStore>,
+        host: &str,
+        stream: tokio::io::DuplexStream,
+    ) -> Self {
+        let mut client = client::connect_stream(
+            Arc::new(client::Config::default()),
+            stream,
+            KnownHostClient {
+                host: host.to_string(),
+                port: 22,
+                app_data_dir: app_data_dir.to_path_buf(),
+                secret_store,
+                remote_forward: RemoteForwardState::default(),
+                x11: None,
+                x11_error: None,
+            },
+        )
+        .await
+        .expect("test ssh stream should connect");
+        assert!(
+            client
+                .authenticate_none("test")
+                .await
+                .expect("test ssh auth should succeed")
+                .success(),
+            "test ssh auth must accept"
+        );
+        Self {
+            client,
+            jump_client: None,
+        }
     }
 
     pub async fn exec_with_stdin(
@@ -668,15 +709,8 @@ impl ReusableExecSession {
         command: &str,
         stdin: &[u8],
     ) -> Result<ExecOutput, AppError> {
-        self.exec_inner(
-            command,
-            Some(ExecStdin::Bytes(stdin)),
-            None,
-            None,
-            None,
-            None,
-        )
-        .await
+        self.exec_inner(command, Some(ExecStdin::Bytes(stdin)), None, None, None, None)
+            .await
     }
 
     pub async fn exec_with_stdin_progress(
@@ -782,11 +816,11 @@ impl ReusableExecSession {
                 return Ok(ExecOutput { stdout: Vec::new(), stderr: Vec::new(), exit_status: None });
             }
             result = run_with_timeout(
-            "remote_exec_channel_timeout",
-            "SSH 命令通道打开超时。",
-            Duration::from_secs(20),
-            self.client.channel_open_session(),
-        ) => result?,
+                "remote_exec_channel_timeout",
+                "SSH 命令通道打开超时。",
+                DEFAULT_REMOTE_EXEC_PHASE_TIMEOUT,
+                self.client.channel_open_session(),
+            ) => result?,
         }
         .map_err(|error| {
             AppError::new(
@@ -802,19 +836,21 @@ impl ReusableExecSession {
             biased;
             _ = &mut cancel_wait => false,
             result = run_with_timeout(
-            "remote_exec_start_timeout",
-            "远程命令启动超时。",
-            Duration::from_secs(20),
-            channel.exec(true, command),
-        ) => { result?
-        .map_err(|error| {
-            AppError::new(
-                "remote_exec_start_failed",
-                "远程命令启动失败。",
-                error,
-                true,
-            )
-        })?; true },
+                "remote_exec_start_timeout",
+                "远程命令启动超时。",
+                DEFAULT_REMOTE_EXEC_PHASE_TIMEOUT,
+                channel.exec(true, command),
+            ) => {
+                result?.map_err(|error| {
+                    AppError::new(
+                        "remote_exec_start_failed",
+                        "远程命令启动失败。",
+                        error,
+                        true,
+                    )
+                })?;
+                true
+            }
         };
         if !started {
             close_cancelled_exec_channel(&channel).await?;
@@ -937,7 +973,7 @@ impl ReusableExecSession {
         let mut channel = run_with_timeout(
             "remote_exec_channel_timeout",
             "SSH 命令通道打开超时。",
-            Duration::from_secs(20),
+            DEFAULT_REMOTE_EXEC_PHASE_TIMEOUT,
             self.client.channel_open_session(),
         )
         .await?
@@ -953,7 +989,7 @@ impl ReusableExecSession {
         run_with_timeout(
             "remote_exec_start_timeout",
             "远程命令启动超时。",
-            Duration::from_secs(20),
+            DEFAULT_REMOTE_EXEC_PHASE_TIMEOUT,
             channel.exec(true, command),
         )
         .await?

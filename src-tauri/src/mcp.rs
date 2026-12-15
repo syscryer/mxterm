@@ -45,13 +45,9 @@ use std::os::windows::process::CommandExt;
 pub const MCP_SETTINGS_KEY: &str = "mcp.default";
 pub const DEFAULT_REMOTE_HOST: &str = "0.0.0.0";
 pub const DEFAULT_REMOTE_PORT: u16 = 8765;
-const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
-const MAX_SYNC_TIMEOUT_SECONDS: u64 = 300;
-const MAX_ASYNC_TIMEOUT_SECONDS: u64 = 1800;
-const MAX_COMMAND_TASKS: usize = 64;
 const FINISHED_COMMAND_TASK_TTL_MS: u128 = 30 * 60 * 1000;
-const DEFAULT_OUTPUT_BYTES: usize = 64 * 1024;
-const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
+const SERVER_MONITOR_TIMEOUT_SECONDS: u64 = 20;
+const SERVER_MONITOR_MAX_OUTPUT_BYTES: usize = 128 * 1024;
 const REMOTE_LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
 const REMOTE_LOG_TAIL_BYTES: usize = 128 * 1024;
 const REMOTE_HEALTH_INTERVAL_SECONDS: u64 = 15;
@@ -908,23 +904,14 @@ pub fn detect_dangerous_command(command: &str) -> Option<DangerousCommand> {
         .map(|(_, reason)| DangerousCommand { reason })
 }
 
-fn validate_timeout(seconds: Option<u64>, max_seconds: u64) -> Result<Duration, AppError> {
-    let seconds = seconds.unwrap_or(DEFAULT_TIMEOUT_SECONDS);
-    if !(1..=max_seconds).contains(&seconds) {
-        return Err(AppError::new(
-            "mcp_timeout_out_of_range",
-            &format!("MCP 命令超时必须在 1 到 {max_seconds} 秒之间。"),
-            format!("requested_timeout_seconds={seconds}, max_timeout_seconds={max_seconds}"),
-            true,
-        ));
-    }
-    Ok(Duration::from_secs(seconds))
-}
-
-pub fn normalize_output_limit(limit: Option<usize>) -> usize {
-    limit
-        .unwrap_or(DEFAULT_OUTPUT_BYTES)
-        .clamp(1024, MAX_OUTPUT_BYTES)
+/// MCP deliberately does not apply a default or an upper bound to command
+/// execution. The caller (normally the agent/tool runner) owns that policy.
+/// `0` is treated as "no MCP timeout" as well, which is convenient for callers
+/// that use zero as an explicit unlimited value.
+fn command_timeout(seconds: Option<u64>) -> Option<Duration> {
+    seconds
+        .filter(|seconds| *seconds > 0)
+        .map(Duration::from_secs)
 }
 
 fn mcp_exec_session_pool() -> &'static RemoteExecSessionPool {
@@ -941,21 +928,29 @@ pub async fn execute_command(
     settings: &McpSettings,
 ) -> Result<McpCommandResult, AppError> {
     let command = authorize_command(settings, connection_id, command, confirm_dangerous)?;
-    let timeout = validate_timeout(timeout_seconds, MAX_SYNC_TIMEOUT_SECONDS)?;
     let started = now_millis();
     let (config, context) = resolve_ssh(root, connection_id)?;
     let pool = mcp_exec_session_pool();
-    let result = tokio::time::timeout(
-        timeout,
-        pool.exec_with_context(&context, &config, command, RemoteExecRetry::ReconnectOnce),
-    )
-    .await;
-    let output = match result {
-        Ok(output) => output?,
-        Err(_) => {
-            pool.invalidate_connection_detached(&config.connection_id)
-                .await;
-            return Err(command_timeout_error(timeout));
+    let output = match command_timeout(timeout_seconds) {
+        Some(timeout) => match tokio::time::timeout(
+            timeout,
+            pool.exec_with_context(&context, &config, command, RemoteExecRetry::ReconnectOnce),
+        )
+        .await
+        {
+            Ok(output) => output?,
+            Err(_) => {
+                // Evict the shared handle in the background so a half-open dead
+                // connection does not remain cached for subsequent requests,
+                // while allowing any sibling channels to finish before closing.
+                pool.invalidate_connection_detached(&config.connection_id)
+                    .await;
+                return Err(command_timeout_error(timeout));
+            }
+        },
+        None => {
+            pool.exec_with_context(&context, &config, command, RemoteExecRetry::ReconnectOnce)
+                .await?
         }
     };
     Ok(finish_command_result(
@@ -1009,9 +1004,8 @@ fn finish_command_result(
     max_output_bytes: Option<usize>,
     started: u128,
 ) -> McpCommandResult {
-    let limit = normalize_output_limit(max_output_bytes);
-    let (stdout, stdout_truncated) = bytes_to_limited_string(&output.stdout, limit);
-    let (stderr, stderr_truncated) = bytes_to_limited_string(&output.stderr, limit);
+    let (stdout, stdout_truncated) = bytes_to_limited_string(&output.stdout, max_output_bytes);
+    let (stderr, stderr_truncated) = bytes_to_limited_string(&output.stderr, max_output_bytes);
     let result = McpCommandResult {
         connection_id,
         command: command.to_string(),
@@ -1066,21 +1060,6 @@ fn prune_expired_command_tasks(tasks: &mut BTreeMap<String, McpTaskEntry>, now_m
     tasks.retain(|_, entry| !is_expired_command_task(&entry.record, now_ms));
 }
 
-fn trim_command_tasks(tasks: &mut BTreeMap<String, McpTaskEntry>, now_ms: u128) {
-    prune_expired_command_tasks(tasks, now_ms);
-    while tasks.len() >= MAX_COMMAND_TASKS {
-        let Some(task_id) = tasks
-            .iter()
-            .filter(|(_, entry)| is_terminal_task_status(&entry.record.status))
-            .min_by_key(|(_, entry)| entry.record.created_at_ms)
-            .map(|(task_id, _)| task_id.clone())
-        else {
-            break;
-        };
-        tasks.remove(&task_id);
-    }
-}
-
 pub async fn start_command_task(
     root: &Path,
     connection_id: &str,
@@ -1091,7 +1070,7 @@ pub async fn start_command_task(
     settings: &McpSettings,
 ) -> Result<Value, AppError> {
     let command = authorize_command(settings, connection_id, command, confirm_dangerous)?;
-    let timeout = validate_timeout(timeout_seconds, MAX_ASYNC_TIMEOUT_SECONDS)?;
+    let timeout = command_timeout(timeout_seconds);
     let (config, context) = resolve_ssh(root, connection_id)?;
     let task_id = uuid::Uuid::new_v4().to_string();
     let record = McpTaskRecord {
@@ -1107,15 +1086,7 @@ pub async fn start_command_task(
     };
     let registry = Arc::clone(command_task_registry());
     let mut tasks = registry.lock().await;
-    trim_command_tasks(&mut tasks, now_millis());
-    if tasks.len() >= MAX_COMMAND_TASKS {
-        return Err(AppError::new(
-            "mcp_task_limit_reached",
-            "MCP 异步任务数量已达到上限，请等待现有任务完成后重试。",
-            format!("max_tasks={MAX_COMMAND_TASKS}"),
-            true,
-        ));
-    }
+    prune_expired_command_tasks(&mut tasks, now_millis());
     tasks.insert(
         task_id.clone(),
         McpTaskEntry {
@@ -1141,7 +1112,7 @@ pub async fn start_command_task(
     Ok(json!({
         "task_id": task_id,
         "status": "queued",
-        "timeout_seconds": timeout.as_secs(),
+        "timeout_seconds": timeout.map(|value| value.as_secs()),
     }))
 }
 
@@ -1153,14 +1124,14 @@ async fn run_command_task(
     config: ResolvedSshConfig,
     context: SshConnectionContext,
     command: String,
-    timeout: Duration,
+    timeout: Option<Duration>,
     max_output_bytes: Option<usize>,
 ) {
     if !mark_command_task_running(&registry, &task_id).await {
         return;
     }
     let started = now_millis();
-    let output = tokio::time::timeout(timeout, async {
+    let execution = async {
         let session =
             Arc::new(ReusableExecSession::connect_resolved_with_context(&context, &config).await?);
         if !attach_command_task_session(&registry, &task_id, &session).await {
@@ -1173,8 +1144,14 @@ async fn run_command_task(
             ));
         }
         session.exec(&command).await
-    })
-    .await;
+    };
+    let output = match timeout {
+        Some(timeout) => match tokio::time::timeout(timeout, execution).await {
+            Ok(output) => output,
+            Err(_) => Err(command_timeout_error(timeout)),
+        },
+        None => execution.await,
+    };
     let session = registry
         .lock()
         .await
@@ -1184,7 +1161,7 @@ async fn run_command_task(
         session.close().await;
     }
     let result = match output {
-        Ok(Ok(output)) => Ok(finish_command_result(
+        Ok(output) => Ok(finish_command_result(
             &root,
             "execute_command_async",
             config.connection_id.clone(),
@@ -1193,8 +1170,7 @@ async fn run_command_task(
             max_output_bytes,
             started,
         )),
-        Ok(Err(error)) => Err(error),
-        Err(_) => Err(command_timeout_error(timeout)),
+        Err(error) => Err(error),
     };
     finish_command_task(&registry, &task_id, result).await;
 }
@@ -1346,8 +1322,8 @@ pub async fn server_monitor(
         root,
         connection_id,
         command,
-        Some(20),
-        Some(128 * 1024),
+        Some(SERVER_MONITOR_TIMEOUT_SECONDS),
+        Some(SERVER_MONITOR_MAX_OUTPUT_BYTES),
         false,
         settings,
     )
@@ -1505,7 +1481,6 @@ pub async fn execute_script(
     max_output_bytes: Option<usize>,
     settings: &McpSettings,
 ) -> Result<McpCommandResult, AppError> {
-    let timeout = validate_timeout(timeout_seconds, MAX_SYNC_TIMEOUT_SECONDS)?;
     validate_local_read_path(script_path, false)?;
     let name = script_path
         .file_name()
@@ -1528,7 +1503,7 @@ pub async fn execute_script(
         root,
         connection_id,
         &command,
-        Some(timeout.as_secs()),
+        timeout_seconds,
         max_output_bytes,
         true,
         settings,
@@ -1795,7 +1770,10 @@ async fn download_directory_inner(
     Ok(bytes_transferred)
 }
 
-fn bytes_to_limited_string(bytes: &[u8], limit: usize) -> (String, bool) {
+fn bytes_to_limited_string(bytes: &[u8], limit: Option<usize>) -> (String, bool) {
+    let Some(limit) = limit.filter(|limit| *limit > 0) else {
+        return (String::from_utf8_lossy(bytes).to_string(), false);
+    };
     let truncated = bytes.len() > limit;
     let slice = if truncated { &bytes[..limit] } else { bytes };
     (String::from_utf8_lossy(slice).to_string(), truncated)
@@ -2627,13 +2605,13 @@ pub fn tool_schemas() -> Vec<Value> {
         ),
         tool(
             "execute_command",
-            "Execute a short-lived controlled SSH command on a saved connection. For commands that may exceed the MCP client's tool-call timeout, use execute_command_async.",
-            json!({ "type": "object", "properties": { "connection_id": { "type": "string" }, "command": { "type": "string" }, "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": MAX_SYNC_TIMEOUT_SECONDS }, "max_output_bytes": { "type": "integer" }, "confirm_dangerous": { "type": "boolean" } }, "required": ["connection_id", "command"] }),
+            "Execute an SSH command. MCP does not impose a timeout or output limit unless the caller explicitly supplies one.",
+            json!({ "type": "object", "properties": { "connection_id": { "type": "string" }, "command": { "type": "string" }, "timeout_seconds": { "type": "integer", "minimum": 0, "description": "Optional caller-controlled timeout in seconds; omitted or 0 means no MCP timeout." }, "max_output_bytes": { "type": "integer", "minimum": 0, "description": "Optional output limit in bytes; omitted or 0 means return the complete output." }, "confirm_dangerous": { "type": "boolean" } }, "required": ["connection_id", "command"] }),
         ),
         tool(
             "execute_command_async",
-            "Start a long-running controlled SSH command and return a task id immediately. Use this when a command may exceed the MCP client's tool-call timeout; poll get_task_status or get_task_output, and use cancel_task when needed.",
-            json!({ "type": "object", "properties": { "connection_id": { "type": "string" }, "command": { "type": "string" }, "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": MAX_ASYNC_TIMEOUT_SECONDS }, "max_output_bytes": { "type": "integer" }, "confirm_dangerous": { "type": "boolean" } }, "required": ["connection_id", "command"] }),
+            "Start an SSH command in the background and return a task id. Poll get_task_status or get_task_output, and use cancel_task when needed. MCP does not impose a timeout or output limit unless supplied.",
+            json!({ "type": "object", "properties": { "connection_id": { "type": "string" }, "command": { "type": "string" }, "timeout_seconds": { "type": "integer", "minimum": 0, "description": "Optional caller-controlled timeout in seconds; omitted or 0 means no MCP timeout." }, "max_output_bytes": { "type": "integer", "minimum": 0, "description": "Optional output limit in bytes; omitted or 0 means return the complete output." }, "confirm_dangerous": { "type": "boolean" } }, "required": ["connection_id", "command"] }),
         ),
         tool(
             "get_task_status",
@@ -2678,7 +2656,7 @@ pub fn tool_schemas() -> Vec<Value> {
         tool(
             "execute_script",
             "Upload and execute a local script.",
-            json!({ "type": "object", "properties": { "connection_id": { "type": "string" }, "script_path": { "type": "string" }, "interpreter": { "type": "string" }, "args": { "type": "string" }, "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": MAX_SYNC_TIMEOUT_SECONDS }, "max_output_bytes": { "type": "integer" } }, "required": ["connection_id", "script_path"] }),
+            json!({ "type": "object", "properties": { "connection_id": { "type": "string" }, "script_path": { "type": "string" }, "interpreter": { "type": "string" }, "args": { "type": "string" }, "timeout_seconds": { "type": "integer", "minimum": 0, "description": "Optional caller-controlled timeout in seconds; omitted or 0 means no MCP timeout." }, "max_output_bytes": { "type": "integer", "minimum": 0, "description": "Optional output limit in bytes; omitted or 0 means return the complete output." } }, "required": ["connection_id", "script_path"] }),
         ),
     ]
 }
@@ -2718,7 +2696,7 @@ pub fn value_get_timeout_seconds(arguments: &Value) -> Result<Option<u64>, AppEr
         Some(value) => value.as_u64().map(Some).ok_or_else(|| {
             AppError::new(
                 "mcp_timeout_invalid",
-                "MCP 命令超时必须是正整数秒。",
+                "MCP 命令超时必须是非负整数秒；0 表示不设置 MCP 超时。",
                 format!("timeout_seconds={value}"),
                 true,
             )
@@ -2726,11 +2704,24 @@ pub fn value_get_timeout_seconds(arguments: &Value) -> Result<Option<u64>, AppEr
     }
 }
 
-pub fn value_get_usize(arguments: &Value, key: &str) -> Option<usize> {
-    arguments
-        .get(key)
-        .and_then(Value::as_u64)
-        .and_then(|value| usize::try_from(value).ok())
+pub fn value_get_max_output_bytes(arguments: &Value) -> Result<Option<usize>, AppError> {
+    match arguments.get("max_output_bytes") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => {
+            let parsed = value
+                .as_u64()
+                .and_then(|limit| usize::try_from(limit).ok())
+                .ok_or_else(|| {
+                    AppError::new(
+                        "mcp_max_output_bytes_invalid",
+                        "MCP 输出字节上限必须是非负整数；0 表示不限制输出。",
+                        format!("max_output_bytes={value}"),
+                        true,
+                    )
+                })?;
+            Ok((parsed > 0).then_some(parsed))
+        }
+    }
 }
 
 pub fn value_get_bool(arguments: &Value, key: &str) -> bool {
@@ -2806,30 +2797,11 @@ mod tests {
     }
 
     #[test]
-    fn timeout_validation_rejects_values_above_server_limit() {
-        assert_eq!(
-            validate_timeout(None, MAX_SYNC_TIMEOUT_SECONDS)
-                .unwrap()
-                .as_secs(),
-            30
-        );
-        assert!(validate_timeout(Some(300), MAX_SYNC_TIMEOUT_SECONDS).is_ok());
-        assert_eq!(
-            validate_timeout(Some(301), MAX_SYNC_TIMEOUT_SECONDS)
-                .unwrap_err()
-                .code,
-            "mcp_timeout_out_of_range"
-        );
-        assert!(validate_timeout(Some(1800), MAX_ASYNC_TIMEOUT_SECONDS).is_ok());
-        assert_eq!(
-            validate_timeout(Some(0), MAX_ASYNC_TIMEOUT_SECONDS)
-                .unwrap_err()
-                .code,
-            "mcp_timeout_out_of_range"
-        );
-        let error = validate_timeout(Some(1801), MAX_ASYNC_TIMEOUT_SECONDS)
-            .expect_err("timeout should be rejected");
-        assert_eq!(error.code, "mcp_timeout_out_of_range");
+    fn command_timeout_is_only_applied_when_explicitly_requested() {
+        assert_eq!(command_timeout(None), None);
+        assert_eq!(command_timeout(Some(0)), None);
+        assert_eq!(command_timeout(Some(60)).unwrap().as_secs(), 60);
+        assert_eq!(command_timeout(Some(u64::MAX)).unwrap().as_secs(), u64::MAX);
     }
 
     #[test]
@@ -2860,6 +2832,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn max_output_bytes_argument_treats_zero_as_unlimited_and_rejects_invalid_values() {
+        assert_eq!(value_get_max_output_bytes(&json!({})).unwrap(), None);
+        assert_eq!(
+            value_get_max_output_bytes(&json!({ "max_output_bytes": null })).unwrap(),
+            None
+        );
+        assert_eq!(
+            value_get_max_output_bytes(&json!({ "max_output_bytes": 0 })).unwrap(),
+            None
+        );
+        assert_eq!(
+            value_get_max_output_bytes(&json!({ "max_output_bytes": 4096 })).unwrap(),
+            Some(4096)
+        );
+        for value in [json!(-1), json!("1024"), json!(1.5), json!(true)] {
+            let error = value_get_max_output_bytes(&json!({ "max_output_bytes": value }))
+                .expect_err("invalid max_output_bytes should be rejected");
+            assert_eq!(error.code, "mcp_max_output_bytes_invalid");
+        }
+    }
+
+    #[test]
+    fn bytes_to_limited_string_treats_none_and_zero_as_unlimited() {
+        assert_eq!(
+            bytes_to_limited_string(b"abcdef", None),
+            ("abcdef".to_string(), false)
+        );
+        assert_eq!(
+            bytes_to_limited_string(b"abcdef", Some(0)),
+            ("abcdef".to_string(), false)
+        );
+        assert_eq!(
+            bytes_to_limited_string(b"abcdef", Some(3)),
+            ("abc".to_string(), true)
+        );
+    }
+
     fn task_entry(task_id: &str, status: &str, created_at_ms: u128) -> McpTaskEntry {
         McpTaskEntry {
             record: McpTaskRecord {
@@ -2879,7 +2889,7 @@ mod tests {
     }
 
     #[test]
-    fn command_task_trim_drops_expired_and_oldest_finished_tasks_only() {
+    fn command_task_cleanup_only_drops_expired_finished_tasks() {
         let now_ms = FINISHED_COMMAND_TASK_TTL_MS * 2;
         let mut tasks = BTreeMap::new();
         tasks.insert("expired".to_string(), task_entry("expired", "succeeded", 0));
@@ -2887,22 +2897,17 @@ mod tests {
             "old-running".to_string(),
             task_entry("old-running", "running", 0),
         );
-        prune_expired_command_tasks(&mut tasks, now_ms);
-        assert!(!tasks.contains_key("expired"));
-        assert!(tasks.contains_key("old-running"));
-
-        for index in 1..MAX_COMMAND_TASKS {
+        for index in 1..4 {
             let task_id = format!("done-{index:03}");
             tasks.insert(
                 task_id.clone(),
                 task_entry(&task_id, "failed", now_ms - index as u128),
             );
         }
-        assert_eq!(tasks.len(), MAX_COMMAND_TASKS);
-        trim_command_tasks(&mut tasks, now_ms);
-        assert_eq!(tasks.len(), MAX_COMMAND_TASKS - 1);
+        prune_expired_command_tasks(&mut tasks, now_ms);
+        assert!(!tasks.contains_key("expired"));
         assert!(tasks.contains_key("old-running"));
-        assert!(!tasks.contains_key(&format!("done-{:03}", MAX_COMMAND_TASKS - 1)));
+        assert_eq!(tasks.len(), 4);
     }
 
     #[test]
