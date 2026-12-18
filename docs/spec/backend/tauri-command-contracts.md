@@ -29,6 +29,7 @@
 - `terminal_write(manager: State<TerminalManager>, request: TerminalWriteRequest) -> Result<(), AppError>`
 - `terminal_resize(manager: State<TerminalManager>, request: TerminalResizeRequest) -> Result<(), AppError>`
 - `terminal_close(manager: State<TerminalManager>, session_id: String) -> Result<(), AppError>`
+- `terminal_output_ack(manager: State<TerminalManager>, session_id: String, cursor: u64)`
 - `telnet_terminal_open(app: AppHandle, manager: State<TerminalManager>, request: TelnetTerminalOpenRequest) -> Result<String, AppError>`
 - `serial_list_ports() -> Result<Vec<SerialPortEntry>, AppError>`
 - `serial_terminal_open(app: AppHandle, manager: State<TerminalManager>, request: SerialTerminalOpenRequest) -> Result<String, AppError>`
@@ -244,6 +245,8 @@ reachable: bool
 - `connection_probe_system` resolves the saved connection with the same runtime prompt credential shape as `connection_test`, opens a short-lived exec session, runs only the read-only `cat /etc/os-release 2>/dev/null || uname -s 2>/dev/null || true` probe, parses `ID`, `NAME`, and `VERSION_ID`, and writes only the `remote_os_*` fields through `StorageRepository`. It must not log passwords, passphrases, or full command payloads, and probe failure must be handled by the frontend as non-fatal after a successful connection.
 - `connection_probe_latency` must load the saved profile by `connection_id` and probe only the saved `host`/`port` with a short TCP timeout. It must not require or log passwords, private keys, or passphrases.
 - Terminal output and state events include both `session_id` and the optional frontend `request_id`. Keep `request_id` on early connection events so React can display shell output that arrives before the `terminal_connect` promise resolves.
+- Workspace readers with a request ID include an optional cumulative `output_cursor` on terminal output. Charge each event the larger of its payload length and 1 KiB. Pause that reader before exceeding 256 KiB of outstanding credit, then resume at 128 KiB or below. Telnet must also keep its socket-to-reader channel bounded. Ignore stale, duplicate, unknown-session and out-of-range ACKs. Explicit close wakes blocked readers. Auxiliary X11 messages carry no cursor.
+- Recent output is scoped to a live SSH or local session and its connection. Retain at most 128 KiB per session, with byte offsets independent of the requested character limit. Explicit close and reader exit both release the buffer. Late output must not recreate it or change event delivery.
 - Telnet and serial sessions are runtime terminal sessions managed by `TerminalManager`; they emit the same terminal output/state events and share `terminal_write`, `terminal_resize`, and `terminal_close`.
 - Telnet and serial connection settings are persisted as independent `ConnectionProtocol::Telnet` and `ConnectionProtocol::Serial` profiles. They must not require SSH username, SSH credentials, proxy, jump, or advanced SSH encoding fields.
 - Serial profiles mirror `serial.port_name` into `host` and store `port = 1` for repository compatibility; runtime open must use the `serial` JSON config.
@@ -534,6 +537,8 @@ credential:<credential_id>:private_key_passphrase
 ### 3. Contracts
 
 - `StorageRepository::open_app` must initialize SQLite, run the idempotent JSON migration when needed, and then serve all production connection/credential/known-host/tunnel operations.
+- Each repository open owns one connection with foreign keys enabled. Serialize first initialization per database path and reuse the successful schema check until the SQLite schema cookie or available file creation time changes. AI task recovery may initialize the schema before unlock without marking vault migration complete.
+- Run migration and repair on first use of an unlocked store. Track the store by weak reference so locking can release it. A new store after unlock or rekey, a successful sync replacement, or a newly initialized schema requires another migration check. Never cache a failed migration as complete.
 - SQLite tables `connections` and `credentials` may contain only `secret_ref` and `secret_slot_id` for SSH login secrets. They must not contain plaintext password or passphrase columns.
 - `VaultSecretStore` stores secrets in app data `secrets.enc`, encrypted with Argon2id-derived AES-256-GCM. `VaultState` keeps the unlocked store in memory for the current run.
 - `VaultSecretStore` must persist `secrets.enc` through the shared atomic JSON writer: write a synced temp file, keep `secrets.enc.bak` when replacing an existing vault, and then atomically replace the primary file. Rekey and secret updates must not use direct `fs::write`.
@@ -1026,6 +1031,7 @@ LocalPathMetadataResult {
 - Transfer commands with `transfer_id` must emit `remote_file:transfer_progress` events from Rust while bytes move. SFTP transfers emit `{ loaded_bytes, total_bytes }` from bounded read/write chunks; legacy exec archive uploads may still emit stdin progress.
 - SFTP upload and download progress events must include `total_bytes` once the backend has scanned the source file or directory. Directory progress is global: completed previous files plus the current file's loaded bytes.
 - `ReusableExecSession` must keep non-progress `exec_with_stdin` behavior available for save/write commands, and add progress-aware variants instead of forcing every exec caller to emit UI events.
+- File and monitor managers keep separate SSH exec caches. Check expiry at lookup and every five seconds, including after polling stops. Count idle time from release of the last running or waiting operation. Allow 180 seconds for file sessions and 30 seconds for monitor sessions. Remove expired entries while holding the map lock and disconnect outside it. Transfer-specific SFTP sessions remain independent.
 - `RemoteFileManager` may reuse a `ReusableExecSession` per connection signature. If an exec fails, invalidate the handle, reconnect once, and retry the command.
 - `RemoteFileManager` owns a transfer registry keyed by `transfer_id`. `remote_file_cancel_transfer` sets the matching token; chunk loops and directory scans must check the token and return `remote_file_transfer_canceled` quickly without deleting `.mxpart` files.
 - `remote_file_metadata` returns regular file, directory, symlink, or other metadata for the properties dialog and lazy file-tree information surface. The serialized kind field is `type`.

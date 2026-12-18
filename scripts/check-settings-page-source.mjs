@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 const workspace = readFileSync(new URL("../src/features/layout/WorkspaceShell.tsx", import.meta.url), "utf8");
 const connectionPane = readFileSync(new URL("../src/features/connections/ConnectionPane.tsx", import.meta.url), "utf8");
 const settingsView = readFileSync(new URL("../src/features/settings/SettingsView.tsx", import.meta.url), "utf8");
+const schemeData = readFileSync(new URL("../src/features/settings/terminalColorSchemesData.ts", import.meta.url), "utf8");
 const terminalSchemes = readFileSync(new URL("../src/features/settings/terminalColorSchemes.ts", import.meta.url), "utf8");
 const settingsTypes = readFileSync(new URL("../src/features/settings/settingsTypes.ts", import.meta.url), "utf8");
 const terminalPanel = readFileSync(new URL("../src/features/terminal/TerminalPanel.tsx", import.meta.url), "utf8");
@@ -53,7 +54,7 @@ if (!connectionPane.includes("recentConnectionLimit") || !connectionPane.include
   throw new Error("ConnectionPane should cap the recent system folder by recentConnectionLimit");
 }
 
-const iTermSchemeCount = [...terminalSchemes.matchAll(/source: "iTerm2-Color-Schemes"/g)].length;
+const iTermSchemeCount = [...schemeData.matchAll(/source: "iTerm2-Color-Schemes"/g)].length;
 if (iTermSchemeCount < 100) {
   throw new Error(`terminalColorSchemes should include the upstream iTerm2 schemes, found ${iTermSchemeCount}`);
 }
@@ -95,7 +96,7 @@ for (const scheme of [
   "One Half Light",
   "TokyoNight",
 ]) {
-  if (!terminalSchemes.includes(scheme)) {
+  if (!schemeData.includes(scheme)) {
     throw new Error(`terminalColorSchemes should include ${scheme}`);
   }
 }

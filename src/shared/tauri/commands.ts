@@ -582,6 +582,10 @@ export function terminalResize(sessionId: string, cols: number, rows: number) {
   });
 }
 
+export function terminalOutputAck(sessionId: string, cursor: number) {
+  return invoke<void>("terminal_output_ack", { sessionId, cursor });
+}
+
 export function terminalClose(sessionId: string) {
   return invoke<void>("terminal_close", { sessionId });
 }

@@ -585,6 +585,8 @@ Ant Design, Mantine, or similar libraries just to fix one modal or button.
   `WorkspaceShell` module scope as well; wrap terminal render sites in
   `Suspense` and use the existing terminal status panels as fallback so warmup
   output handoff remains owned by the mounted terminal panel.
+- Delay idle preloading of the connection dialog and quick search until after the initial render. Preload settings on pointer entry or focus and remote files after SSH connects. Explicit requests for a panel can load it immediately. Leave the other tool modules on demand.
+- The default terminal theme uses inline data. Load the catalog for a saved non-default scheme or the theme picker and recompute shared workspace and portal tokens once the catalog resolves.
 - `src/features/settings/terminalColorSchemes.ts` is the lightweight contract for
   terminal themes: it may inline the default fallback and helper functions, but
   the full `terminalColorSchemesData.ts` catalog must only load through

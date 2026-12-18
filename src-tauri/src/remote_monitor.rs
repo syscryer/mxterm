@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -8,12 +8,12 @@ use tokio::sync::Mutex;
 
 use crate::app_error::AppError;
 use crate::remote_files::quote_posix_shell;
+use crate::remote_session_cache::{self, CachedExecSession, SessionMap};
 use crate::ssh_config::ResolvedSshConfig;
 use crate::terminal::session::{ExecOutput, ReusableExecSession};
 
 const REMOTE_MONITOR_REFRESH_HINT_MS: u64 = 3000;
-const MONITOR_SESSION_IDLE_TIMEOUT_MS: u64 = 30_000;
-const MONITOR_MAX_CACHED_SESSIONS: usize = 1;
+const MONITOR_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_PROCESS_LIMIT: u16 = 80;
 const MAX_PROCESS_LIMIT: u16 = 300;
 const DISK_SECTOR_BYTES: f64 = 512.0;
@@ -21,20 +21,7 @@ const DISK_SECTOR_BYTES: f64 = 512.0;
 #[derive(Clone, Default)]
 pub struct RemoteMonitorManager {
     counters: Arc<Mutex<HashMap<String, MonitorCounters>>>,
-    sessions: Arc<Mutex<HashMap<String, RemoteMonitorSessionHandle>>>,
-}
-
-#[derive(Clone)]
-struct RemoteMonitorSessionHandle {
-    signature: String,
-    last_used_ms: Arc<Mutex<u64>>,
-    session: Arc<Mutex<ReusableExecSession>>,
-}
-
-#[derive(Clone, Debug)]
-struct MonitorSessionMeta {
-    signature: String,
-    last_used_ms: u64,
+    sessions: SessionMap,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -267,6 +254,10 @@ pub struct RemoteProcessActionResult {
 }
 
 impl RemoteMonitorManager {
+    pub fn start_idle_reaper(&self) {
+        remote_session_cache::start_idle_reaper(&self.sessions, MONITOR_SESSION_IDLE_TIMEOUT);
+    }
+
     pub async fn snapshot(
         &self,
         app: &AppHandle,
@@ -345,168 +336,42 @@ impl RemoteMonitorManager {
         command: &str,
     ) -> Result<ExecOutput, AppError> {
         let handle = self.session_handle(app, config).await?;
-        self.mark_handle_used(&handle).await;
-        let result = {
-            let session = handle.session.lock().await;
-            session.exec(command).await
-        };
-
-        match result {
-            Ok(output) => {
-                self.mark_handle_used(&handle).await;
-                Ok(output)
-            }
-            Err(error) => {
-                self.invalidate_handle(&config.connection_id, &handle).await;
-                Err(error)
-            }
+        let result = handle.session.lock().await.exec(command).await;
+        if result.is_err() {
+            remote_session_cache::invalidate(&self.sessions, &config.connection_id, &handle).await;
         }
+        result
     }
 
     async fn session_handle(
         &self,
         app: &AppHandle,
         config: &ResolvedSshConfig,
-    ) -> Result<RemoteMonitorSessionHandle, AppError> {
-        let now_ms = now_millis();
-        let connection_id = config.connection_id.as_str();
+    ) -> Result<CachedExecSession, AppError> {
         let signature = config.signature();
-
-        self.prune_idle_sessions(now_ms).await;
-
-        if let Some(existing) = self.lookup_handle(connection_id).await {
-            let last_used_ms = *existing.last_used_ms.lock().await;
-            let meta = MonitorSessionMeta {
-                signature: existing.signature.clone(),
-                last_used_ms,
-            };
-            if can_reuse_monitor_session(&meta, &signature, now_ms) {
-                return Ok(existing);
-            }
-            self.invalidate_handle(connection_id, &existing).await;
+        if let Some(existing) = remote_session_cache::lookup(
+            &self.sessions,
+            &config.connection_id,
+            &signature,
+            MONITOR_SESSION_IDLE_TIMEOUT,
+        )
+        .await
+        {
+            return Ok(existing);
         }
-
-        self.connect_and_store(app, config, signature, now_ms).await
-    }
-
-    async fn lookup_handle(&self, connection_id: &str) -> Option<RemoteMonitorSessionHandle> {
-        self.sessions.lock().await.get(connection_id).cloned()
-    }
-
-    async fn connect_and_store(
-        &self,
-        app: &AppHandle,
-        config: &ResolvedSshConfig,
-        signature: String,
-        now_ms: u64,
-    ) -> Result<RemoteMonitorSessionHandle, AppError> {
-        self.close_other_sessions(&config.connection_id).await;
-
-        let new_handle = RemoteMonitorSessionHandle {
+        let new_handle = CachedExecSession::new(
             signature,
-            last_used_ms: Arc::new(Mutex::new(now_ms)),
-            session: Arc::new(Mutex::new(
-                ReusableExecSession::connect_resolved(app, config).await?,
-            )),
-        };
+            ReusableExecSession::connect_resolved(app, config).await?,
+        );
 
-        let replaced = {
-            let mut sessions = self.sessions.lock().await;
-            if let Some(existing) = sessions.get(&config.connection_id).cloned() {
-                if existing.signature == new_handle.signature {
-                    existing
-                } else {
-                    sessions.insert(config.connection_id.clone(), new_handle.clone());
-                    drop(sessions);
-                    self.close_handle(existing).await;
-                    return Ok(new_handle);
-                }
-            } else {
-                sessions.insert(config.connection_id.clone(), new_handle.clone());
-                return Ok(new_handle);
-            }
-        };
-
-        self.close_handle(new_handle).await;
-        Ok(replaced)
+        Ok(remote_session_cache::store(
+            &self.sessions,
+            &config.connection_id,
+            new_handle,
+            remote_session_cache::Scope::ActiveOnly,
+        )
+        .await)
     }
-
-    async fn prune_idle_sessions(&self, now_ms: u64) {
-        let handles = {
-            let sessions = self.sessions.lock().await;
-            sessions
-                .iter()
-                .map(|(connection_id, handle)| (connection_id.clone(), handle.clone()))
-                .collect::<Vec<_>>()
-        };
-
-        for (connection_id, handle) in handles {
-            let last_used_ms = *handle.last_used_ms.lock().await;
-            let meta = MonitorSessionMeta {
-                signature: handle.signature.clone(),
-                last_used_ms,
-            };
-            if !can_reuse_monitor_session(&meta, &handle.signature, now_ms) {
-                self.invalidate_handle(&connection_id, &handle).await;
-            }
-        }
-    }
-
-    async fn close_other_sessions(&self, active_connection_id: &str) {
-        let stale = {
-            let mut sessions = self.sessions.lock().await;
-            if sessions.len() < MONITOR_MAX_CACHED_SESSIONS {
-                Vec::new()
-            } else {
-                let stale_ids = sessions
-                    .keys()
-                    .filter(|connection_id| connection_id.as_str() != active_connection_id)
-                    .cloned()
-                    .collect::<Vec<_>>();
-                stale_ids
-                    .into_iter()
-                    .filter_map(|connection_id| sessions.remove(&connection_id))
-                    .collect::<Vec<_>>()
-            }
-        };
-
-        for handle in stale {
-            self.close_handle(handle).await;
-        }
-    }
-
-    async fn invalidate_handle(&self, connection_id: &str, handle: &RemoteMonitorSessionHandle) {
-        let removed = {
-            let mut sessions = self.sessions.lock().await;
-            if let Some(current) = sessions.get(connection_id) {
-                if Arc::ptr_eq(&current.session, &handle.session) {
-                    sessions.remove(connection_id)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        };
-
-        if let Some(stale) = removed {
-            self.close_handle(stale).await;
-        }
-    }
-
-    async fn close_handle(&self, handle: RemoteMonitorSessionHandle) {
-        let session = handle.session.lock().await;
-        session.close().await;
-    }
-
-    async fn mark_handle_used(&self, handle: &RemoteMonitorSessionHandle) {
-        *handle.last_used_ms.lock().await = now_millis();
-    }
-}
-
-fn can_reuse_monitor_session(meta: &MonitorSessionMeta, signature: &str, now_ms: u64) -> bool {
-    meta.signature == signature
-        && now_ms.saturating_sub(meta.last_used_ms) <= MONITOR_SESSION_IDLE_TIMEOUT_MS
 }
 
 pub fn validate_process_pid(pid: u32) -> Result<(), AppError> {
@@ -1819,30 +1684,6 @@ mod tests {
         build_process_signal_command, parse_monitor_snapshot_output, validate_process_pid,
         RemoteMonitorCollectionOptions, RemoteProcessSignal,
     };
-
-    #[test]
-    fn monitor_session_cache_reuses_only_matching_active_signature() {
-        let meta = super::MonitorSessionMeta {
-            signature: "host-a|user-a".to_string(),
-            last_used_ms: 1_000,
-        };
-
-        assert!(super::can_reuse_monitor_session(
-            &meta,
-            "host-a|user-a",
-            5_000
-        ));
-        assert!(!super::can_reuse_monitor_session(
-            &meta,
-            "host-b|user-a",
-            5_000
-        ));
-        assert!(!super::can_reuse_monitor_session(
-            &meta,
-            "host-a|user-a",
-            40_001
-        ));
-    }
 
     #[test]
     fn process_signal_command_uses_fixed_signal_and_numeric_pid() {

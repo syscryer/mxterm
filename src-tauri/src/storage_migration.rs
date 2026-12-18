@@ -27,14 +27,12 @@ impl StorageMigrator {
         let db_path = self.root.join("mxterm.db");
         let store = SqliteStore::open(&db_path)?;
         store.initialize()?;
-        drop(store);
+        self.migrate_on(&mut store.into_connection())
+    }
 
-        let mut connection = Connection::open(&db_path).map_err(sqlite_migration_error)?;
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(sqlite_migration_error)?;
-        if migration_marker(&connection)? {
-            self.repair_migrated_vault_secrets(&connection)?;
+    pub(crate) fn migrate_on(&self, connection: &mut Connection) -> Result<(), AppError> {
+        if migration_marker(connection)? {
+            self.repair_migrated_vault_secrets(connection)?;
             return Ok(());
         }
 
@@ -519,6 +517,7 @@ mod tests {
     use rusqlite::Connection;
 
     use super::StorageMigrator;
+    use crate::storage_repository::{open_initialized_database, StorageRepository};
     use crate::storage_vault::{
         InMemorySecretStore, SecretKind, SecretReference, SecretStore, SecretStoreFailure,
     };
@@ -638,6 +637,80 @@ mod tests {
                 .unwrap(),
             "credential-secret"
         );
+    }
+
+    #[test]
+    fn concurrent_repository_opens_migrate_once_and_do_not_scan_secrets_on_reads() {
+        let (root, _) = temp_root("shared-opens");
+        write_legacy_json(&root);
+        // Migration only writes. Any redundant repair scan would fail on its first read.
+        let secrets = Arc::new(InMemorySecretStore::failing(SecretStoreFailure::Read));
+        let barrier = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    let repo = StorageRepository::open_root(&root, secrets.clone()).unwrap();
+                    let enabled: bool = repo
+                        .sqlite_connection()
+                        .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+                        .unwrap();
+                    assert!(enabled);
+                    assert_eq!(repo.sync_secret_count().unwrap(), 2);
+                });
+            }
+        });
+        let repo = StorageRepository::open_root(&root, secrets.clone()).unwrap();
+        repo.sqlite_connection().execute_batch(
+            "WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<499)
+             INSERT INTO connections(id,name,host,port,username,credential_mode,inline_auth_kind,
+                inline_secret_ref,inline_secret_slot_id,proxy_json,jump_json,advanced_json,created_at,updated_at)
+             SELECT 'test-'||n,name,host,port,username,credential_mode,inline_auth_kind,
+                inline_secret_ref,inline_secret_slot_id,proxy_json,jump_json,advanced_json,created_at,updated_at
+             FROM connections, seq WHERE id='conn-json';"
+        ).unwrap();
+        let reopened = StorageRepository::open_root(&root, secrets.clone()).unwrap();
+        assert_eq!(reopened.sync_secret_count().unwrap(), 501);
+        drop((repo, reopened));
+        assert_eq!(Arc::strong_count(&secrets), 1);
+    }
+
+    #[test]
+    fn schema_only_open_does_not_bypass_vault_migration_or_repair_after_unlock_and_sync() {
+        let (root, secrets) = temp_root("vault-readiness");
+        let db_path = root.join("mxterm.db");
+        write_legacy_json(&root);
+        drop(open_initialized_database(&db_path, None).unwrap());
+        assert!(root.join("connections.json").exists());
+        drop(StorageRepository::open_root(&root, secrets).unwrap());
+
+        let unlocked = Arc::new(InMemorySecretStore::default());
+        let mut repo = StorageRepository::open_root(&root, unlocked.clone()).unwrap();
+        let reference = SecretReference::connection("conn-json", SecretKind::InlinePassword);
+        assert_eq!(unlocked.get_secret(&reference).unwrap(), "inline-secret");
+        let data = repo.export_sync_data().unwrap();
+        repo.replace_sync_data(&data, true).unwrap();
+        unlocked.delete_secret(&reference).unwrap();
+        drop(StorageRepository::open_root(&root, unlocked.clone()).unwrap());
+        assert_eq!(unlocked.get_secret(&reference).unwrap(), "inline-secret");
+    }
+
+    #[test]
+    fn repository_retries_failed_migration_and_reinitializes_recreated_database() {
+        let (root, secrets) = temp_root("retry");
+        fs::write(root.join("connections.json"), b"{").unwrap();
+        assert!(StorageRepository::open_root(&root, secrets.clone()).is_err());
+        write_legacy_json(&root);
+        let repo = StorageRepository::open_root(&root, secrets.clone()).unwrap();
+        assert_eq!(repo.sync_secret_count().unwrap(), 2);
+        repo.app_setting_set("db-only", &true, "2026-01-01T00:00:00Z")
+            .unwrap();
+        drop(repo);
+        fs::remove_file(root.join("mxterm.db")).unwrap();
+        let fresh = StorageRepository::open_root(&root, secrets).unwrap();
+        // Backup copies leave the original JSON available for a fresh migration.
+        assert_eq!(fresh.sync_secret_count().unwrap(), 2);
+        assert_eq!(fresh.app_setting_get::<bool>("db-only").unwrap(), None);
     }
 
     fn temp_root(name: &str) -> (std::path::PathBuf, Arc<InMemorySecretStore>) {

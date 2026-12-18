@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use russh::{ChannelMsg, ChannelReadHalf};
@@ -12,6 +12,7 @@ use crate::commands::{
 };
 use crate::events::{TerminalConnectProgressEvent, TerminalOutputEvent, TerminalStateChangedEvent};
 use crate::terminal::local::{LocalTerminalSession, OpenLocalSession};
+use crate::terminal::output_window::OutputWindow;
 use crate::terminal::serial::{
     OpenSerialSession, SerialTerminalOpenRequest, SerialTerminalSession,
 };
@@ -35,11 +36,12 @@ const TERMINAL_RING_LIMIT: usize = 128 * 1024;
 
 #[derive(Default)]
 struct OutputStore {
+    windows: HashMap<String, Arc<OutputWindow>>,
     buffers: HashMap<String, OutputBuffer>,
 }
 
 struct OutputBuffer {
-    bytes: Vec<u8>,
+    bytes: VecDeque<u8>,
     total: u64,
     connection_id: Option<String>,
     updated_at_ms: u128,
@@ -101,23 +103,27 @@ impl TerminalManager {
                 true,
             ));
         }
-        let bytes = &buffer.bytes;
-        let text = String::from_utf8_lossy(bytes).to_string();
-        let chars: Vec<char> = text.chars().collect();
-        let truncated = chars.len() > max_chars || buffer.total > bytes.len() as u64;
-        let data = if chars.len() > max_chars {
-            chars[chars.len() - max_chars..].iter().collect()
-        } else {
-            text
-        };
+        let cursor = buffer.total;
+        let updated_at_ms = buffer.updated_at_ms;
+        let (head, tail) = buffer.bytes.as_slices();
+        let bytes = [head, tail].concat();
+        drop(store);
+
+        let text = String::from_utf8_lossy(&bytes);
+        let start = text
+            .char_indices()
+            .rev()
+            .nth(max_chars)
+            .map_or(0, |(index, ch)| index + ch.len_utf8());
+        let retained_from = cursor.saturating_sub(bytes.len() as u64);
         Ok(TerminalRecentOutput {
             session_id: request.session_id,
-            data,
+            data: text[start..].to_owned(),
             total_bytes: bytes.len(),
-            truncated,
-            cursor: buffer.total,
-            retained_from: buffer.total.saturating_sub(bytes.len() as u64),
-            updated_at_ms: buffer.updated_at_ms,
+            truncated: start > 0 || retained_from > 0,
+            cursor,
+            retained_from,
+            updated_at_ms,
         })
     }
 
@@ -130,18 +136,18 @@ impl TerminalManager {
         };
         buffer.total += data.len() as u64;
         buffer.updated_at_ms = crate::ai_agent::now_millis();
-        buffer.bytes.extend_from_slice(data);
-        if buffer.bytes.len() > TERMINAL_RING_LIMIT {
-            let drop_count = buffer.bytes.len() - TERMINAL_RING_LIMIT;
-            buffer.bytes.drain(..drop_count);
-        }
+        let data = &data[data.len().saturating_sub(TERMINAL_RING_LIMIT)..];
+        let overflow = (buffer.bytes.len() + data.len()).saturating_sub(TERMINAL_RING_LIMIT);
+        buffer.bytes.drain(..overflow);
+        buffer.bytes.extend(data);
     }
+
     fn register_output(&self, id: &str, connection_id: Option<String>) {
         if let Ok(mut store) = self.output.lock() {
             store.buffers.insert(
                 id.into(),
                 OutputBuffer {
-                    bytes: vec![],
+                    bytes: VecDeque::new(),
                     total: 0,
                     connection_id,
                     updated_at_ms: crate::ai_agent::now_millis(),
@@ -149,6 +155,39 @@ impl TerminalManager {
             );
         }
     }
+
+    fn register_window(&self, id: &str, request_id: &Option<String>) {
+        // Only workspace sessions have a request route before the reader starts.
+        if request_id.is_some() {
+            if let Ok(mut store) = self.output.lock() {
+                store
+                    .windows
+                    .insert(id.to_owned(), Arc::new(OutputWindow::default()));
+            }
+        }
+    }
+
+    fn output_window(&self, id: &str) -> Option<Arc<OutputWindow>> {
+        self.output.lock().ok()?.windows.get(id).cloned()
+    }
+
+    pub fn acknowledge_output(&self, id: &str, cursor: u64) {
+        if let Some(window) = self.output_window(id) {
+            window.acknowledge(cursor);
+        }
+    }
+
+    async fn remove_session(&self, session_id: &str) -> Option<ManagedTerminalSession> {
+        let session = self.sessions.lock().await.remove(session_id);
+        if let Ok(mut store) = self.output.lock() {
+            store.buffers.remove(session_id);
+            if let Some(window) = store.windows.remove(session_id) {
+                window.close();
+            }
+        }
+        session
+    }
+
     pub async fn connect(
         &self,
         app: AppHandle,
@@ -177,18 +216,19 @@ impl TerminalManager {
         let connection_id = request.connection_id.clone();
         let (session, reader) = TerminalSession::open(app.clone(), request, progress).await?;
         let session_id = session.id.clone();
-        self.register_output(&session_id, connection_id);
         let terminal_encoding = session.terminal_encoding().to_string();
         self.sessions.lock().await.insert(
             session_id.clone(),
             ManagedTerminalSession::Ssh(Arc::new(session)),
         );
+        self.register_output(&session_id, connection_id);
+        self.register_window(&session_id, &request_id);
         spawn_reader(
             app,
             session_id.clone(),
             request_id,
             reader,
-            self.sessions.clone(),
+            self.clone(),
             terminal_encoding,
         );
 
@@ -206,18 +246,19 @@ impl TerminalManager {
             request_id,
         } = LocalTerminalSession::open(request)?;
         let session_id = session.id.clone();
-        self.register_output(&session_id, None);
         self.sessions.lock().await.insert(
             session_id.clone(),
             ManagedTerminalSession::Local(session.clone()),
         );
+        self.register_output(&session_id, None);
+        self.register_window(&session_id, &request_id);
         spawn_local_reader(
             app,
             session_id.clone(),
             request_id,
             reader,
             session,
-            self.sessions.clone(),
+            self.clone(),
         );
         Ok(session_id)
     }
@@ -237,13 +278,8 @@ impl TerminalManager {
             .lock()
             .await
             .insert(session_id.clone(), ManagedTerminalSession::Telnet(session));
-        spawn_telnet_reader(
-            app,
-            session_id.clone(),
-            request_id,
-            reader,
-            self.sessions.clone(),
-        );
+        self.register_window(&session_id, &request_id);
+        spawn_telnet_reader(app, session_id.clone(), request_id, reader, self.clone());
         Ok(session_id)
     }
 
@@ -262,13 +298,14 @@ impl TerminalManager {
             session_id.clone(),
             ManagedTerminalSession::Serial(session.clone()),
         );
+        self.register_window(&session_id, &request_id);
         spawn_serial_reader(
             app,
             session_id.clone(),
             request_id,
             reader,
             session,
-            self.sessions.clone(),
+            self.clone(),
         );
         Ok(session_id)
     }
@@ -305,19 +342,14 @@ impl TerminalManager {
     pub async fn close(&self, session_id: String) -> Result<(), AppError> {
         validate_session_id(&session_id)?;
 
-        let session = self
-            .sessions
-            .lock()
-            .await
-            .remove(&session_id)
-            .ok_or_else(|| {
-                AppError::new(
-                    "terminal_session_missing",
-                    "终端会话不存在。",
-                    format!("session_id={session_id}"),
-                    false,
-                )
-            })?;
+        let session = self.remove_session(&session_id).await.ok_or_else(|| {
+            AppError::new(
+                "terminal_session_missing",
+                "终端会话不存在。",
+                format!("session_id={session_id}"),
+                false,
+            )
+        })?;
 
         match session {
             ManagedTerminalSession::Ssh(session) => session.close().await,
@@ -412,7 +444,7 @@ fn spawn_reader(
     session_id: String,
     request_id: Option<String>,
     mut reader: ChannelReadHalf,
-    sessions: SessionStore,
+    manager: TerminalManager,
     terminal_encoding: String,
 ) {
     tauri::async_runtime::spawn(async move {
@@ -420,8 +452,8 @@ fn spawn_reader(
         let mut decoder = match TerminalOutputDecoder::new(&terminal_encoding) {
             Ok(decoder) => decoder,
             Err(error) => {
-                emit_terminal_error(&app, &session_id, &request_id, &error);
-                sessions.lock().await.remove(&session_id);
+                emit_terminal_error(&app, &session_id, &request_id, &error).await;
+                manager.remove_session(&session_id).await;
                 let _ = app.emit(
                     crate::events::TERMINAL_STATE_CHANGED,
                     TerminalStateChangedEvent {
@@ -443,7 +475,7 @@ fn spawn_reader(
                     Ok(message) => message,
                     Err(_) => {
                         if let Some(batch) = output_batcher.flush() {
-                            emit_terminal_output(&app, &session_id, &request_id, batch);
+                            emit_terminal_output(&app, &session_id, &request_id, batch).await;
                         }
                         continue;
                     }
@@ -459,7 +491,7 @@ fn spawn_reader(
                     match decoder.decode(&data, false) {
                         Ok(decoded) => {
                             for batch in output_batcher.push(&decoded) {
-                                emit_terminal_output(&app, &session_id, &request_id, batch);
+                                emit_terminal_output(&app, &session_id, &request_id, batch).await;
                             }
                         }
                         Err(error) => {
@@ -480,29 +512,29 @@ fn spawn_reader(
         match decode_error {
             Some(error) => {
                 if let Some(batch) = output_batcher.flush() {
-                    emit_terminal_output(&app, &session_id, &request_id, batch);
+                    emit_terminal_output(&app, &session_id, &request_id, batch).await;
                 }
-                emit_terminal_error(&app, &session_id, &request_id, &error);
+                emit_terminal_error(&app, &session_id, &request_id, &error).await;
             }
             None => match decoder.decode(&[], true) {
                 Ok(tail) => {
                     for batch in output_batcher.push(&tail) {
-                        emit_terminal_output(&app, &session_id, &request_id, batch);
+                        emit_terminal_output(&app, &session_id, &request_id, batch).await;
                     }
                     if let Some(batch) = output_batcher.flush() {
-                        emit_terminal_output(&app, &session_id, &request_id, batch);
+                        emit_terminal_output(&app, &session_id, &request_id, batch).await;
                     }
                 }
                 Err(error) => {
                     if let Some(batch) = output_batcher.flush() {
-                        emit_terminal_output(&app, &session_id, &request_id, batch);
+                        emit_terminal_output(&app, &session_id, &request_id, batch).await;
                     }
-                    emit_terminal_error(&app, &session_id, &request_id, &error);
+                    emit_terminal_error(&app, &session_id, &request_id, &error).await;
                 }
             },
         }
 
-        sessions.lock().await.remove(&session_id);
+        manager.remove_session(&session_id).await;
         let _ = app.emit(
             crate::events::TERMINAL_STATE_CHANGED,
             TerminalStateChangedEvent {
@@ -521,7 +553,7 @@ fn spawn_local_reader(
     request_id: Option<String>,
     reader: Box<dyn std::io::Read + Send>,
     session: Arc<LocalTerminalSession>,
-    sessions: SessionStore,
+    manager: TerminalManager,
 ) {
     let app_for_thread = app.clone();
     let session_id_for_thread = session_id.clone();
@@ -534,20 +566,20 @@ fn spawn_local_reader(
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Ok(read) => {
-                    emit_terminal_output(
+                    tauri::async_runtime::block_on(emit_terminal_output(
                         &app_for_thread,
                         &session_id_for_thread,
                         &request_id_for_thread,
                         buffer[..read].to_vec(),
-                    );
+                    ));
                 }
                 Err(error) => {
-                    emit_terminal_output(
+                    tauri::async_runtime::block_on(emit_terminal_output(
                         &app_for_thread,
                         &session_id_for_thread,
                         &request_id_for_thread,
                         format!("\r\n{}\r\n", error).into_bytes(),
-                    );
+                    ));
                     break;
                 }
             }
@@ -555,7 +587,7 @@ fn spawn_local_reader(
 
         let exit_status = session.wait_exit_status();
         tauri::async_runtime::spawn(async move {
-            sessions.lock().await.remove(&session_id);
+            manager.remove_session(&session_id).await;
             let _ = app.emit(
                 crate::events::TERMINAL_STATE_CHANGED,
                 TerminalStateChangedEvent {
@@ -573,15 +605,15 @@ fn spawn_telnet_reader(
     app: AppHandle,
     session_id: String,
     request_id: Option<String>,
-    mut reader: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
-    sessions: SessionStore,
+    mut reader: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    manager: TerminalManager,
 ) {
     tauri::async_runtime::spawn(async move {
         while let Some(data) = reader.recv().await {
-            emit_terminal_output(&app, &session_id, &request_id, data);
+            emit_terminal_output(&app, &session_id, &request_id, data).await;
         }
 
-        sessions.lock().await.remove(&session_id);
+        manager.remove_session(&session_id).await;
         let _ = app.emit(
             crate::events::TERMINAL_STATE_CHANGED,
             TerminalStateChangedEvent {
@@ -600,7 +632,7 @@ fn spawn_serial_reader(
     request_id: Option<String>,
     mut reader: Box<dyn serialport::SerialPort>,
     session: Arc<SerialTerminalSession>,
-    sessions: SessionStore,
+    manager: TerminalManager,
 ) {
     let app_for_thread = app.clone();
     let session_id_for_thread = session_id.clone();
@@ -612,28 +644,28 @@ fn spawn_serial_reader(
             match reader.read(&mut buffer) {
                 Ok(0) => {}
                 Ok(read) => {
-                    emit_terminal_output(
+                    tauri::async_runtime::block_on(emit_terminal_output(
                         &app_for_thread,
                         &session_id_for_thread,
                         &request_id_for_thread,
                         buffer[..read].to_vec(),
-                    );
+                    ));
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {}
                 Err(error) => {
-                    emit_terminal_output(
+                    tauri::async_runtime::block_on(emit_terminal_output(
                         &app_for_thread,
                         &session_id_for_thread,
                         &request_id_for_thread,
                         format!("\r\n{}\r\n", error).into_bytes(),
-                    );
+                    ));
                     break;
                 }
             }
         }
 
         tauri::async_runtime::spawn(async move {
-            sessions.lock().await.remove(&session_id);
+            manager.remove_session(&session_id).await;
             let _ = app.emit(
                 crate::events::TERMINAL_STATE_CHANGED,
                 TerminalStateChangedEvent {
@@ -647,18 +679,22 @@ fn spawn_serial_reader(
     });
 }
 
-fn emit_terminal_output(
+async fn emit_terminal_output(
     app: &AppHandle,
     session_id: &str,
     request_id: &Option<String>,
     data: Vec<u8>,
 ) {
-    if let Some(manager) = app.try_state::<TerminalManager>() {
-        manager.record_output(session_id, &data);
-    }
+    let manager = app.state::<TerminalManager>();
+    let output_cursor = match manager.output_window(session_id) {
+        Some(window) => window.reserve(data.len()).await,
+        None => None,
+    };
+    manager.record_output(session_id, &data);
     let _ = app.emit(
         crate::events::TERMINAL_OUTPUT,
         TerminalOutputEvent {
+            output_cursor,
             session_id: session_id.to_string(),
             request_id: request_id.clone(),
             data,
@@ -666,7 +702,7 @@ fn emit_terminal_output(
     );
 }
 
-fn emit_terminal_error(
+async fn emit_terminal_error(
     app: &AppHandle,
     session_id: &str,
     request_id: &Option<String>,
@@ -677,7 +713,8 @@ fn emit_terminal_error(
         session_id,
         request_id,
         format!("\r\n{}\r\n", error.message).into_bytes(),
-    );
+    )
+    .await;
 }
 
 #[cfg(test)]
@@ -699,6 +736,51 @@ mod tests {
         assert_eq!(result.total_bytes, TERMINAL_RING_LIMIT);
         assert!(result.truncated);
         assert_eq!(result.data.chars().count(), 200);
+    }
+
+    #[test]
+    fn output_ring_wraps_and_preserves_unicode_and_byte_offsets() {
+        let manager = TerminalManager::default();
+        manager.register_output("session", Some("connection".into()));
+        manager.record_output("session", &vec![b'a'; TERMINAL_RING_LIMIT - 1]);
+        let tail = "中🦀".repeat(100);
+        manager.record_output("session", tail.as_bytes());
+        let mut request = TerminalRecentOutputRequest {
+            session_id: "session".into(),
+            max_chars: Some(200),
+            connection_id: None,
+        };
+        assert_eq!(
+            manager.recent_output(request.clone()).unwrap_err().code,
+            "terminal_scope_mismatch"
+        );
+        request.connection_id = Some("connection".into());
+        let result = manager.recent_output(request).unwrap();
+        assert_eq!(result.data, tail);
+        assert_eq!(result.total_bytes, TERMINAL_RING_LIMIT);
+        assert_eq!(result.cursor, (TERMINAL_RING_LIMIT - 1 + tail.len()) as u64);
+        assert_eq!(result.retained_from, (tail.len() - 1) as u64);
+        assert!(result.truncated);
+    }
+
+    #[test]
+    fn removing_sessions_releases_output_and_late_writes_do_not_recreate_it() {
+        tauri::async_runtime::block_on(async {
+            let manager = TerminalManager::default();
+            let reader = manager.clone();
+            manager.register_output("active", None);
+            for index in 0..1000 {
+                let id = index.to_string();
+                manager.register_output(&id, None);
+                reader.record_output(&id, b"before close");
+                reader.remove_session(&id).await;
+                manager.remove_session(&id).await;
+                reader.record_output(&id, b"late output");
+            }
+            let store = manager.output.lock().unwrap();
+            assert_eq!(store.buffers.len(), 1);
+            assert!(store.buffers.contains_key("active"));
+        });
     }
 
     fn valid_request() -> TerminalConnectRequest {

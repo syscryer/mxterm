@@ -62,7 +62,7 @@ pub struct TelnetTerminalSession {
 pub struct OpenTelnetSession {
     pub session: std::sync::Arc<TelnetTerminalSession>,
     pub request_id: Option<String>,
-    pub reader: mpsc::UnboundedReceiver<Vec<u8>>,
+    pub reader: mpsc::Receiver<Vec<u8>>,
 }
 
 enum TelnetCommand {
@@ -95,7 +95,7 @@ impl TelnetTerminalSession {
             })?;
         let (mut socket_reader, mut socket_writer) = stream.into_split();
         let (command_tx, mut command_rx) = mpsc::unbounded_channel::<TelnetCommand>();
-        let (output_tx, output_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (output_tx, output_rx) = mpsc::channel::<Vec<u8>>(8);
         let session = std::sync::Arc::new(TelnetTerminalSession {
             id: Uuid::new_v4().to_string(),
             commands: command_tx,
@@ -118,12 +118,12 @@ impl TelnetTerminalSession {
                                 if !replies.is_empty() && socket_writer.write_all(&replies).await.is_err() {
                                     break;
                                 }
-                                if !output.is_empty() && output_tx.send(output).is_err() {
+                                if !output.is_empty() && output_tx.send(output).await.is_err() {
                                     break;
                                 }
                             }
                             Err(error) => {
-                                let _ = output_tx.send(format!("\r\n{}\r\n", error).into_bytes());
+                                let _ = output_tx.send(format!("\r\n{}\r\n", error).into_bytes()).await;
                                 break;
                             }
                         }

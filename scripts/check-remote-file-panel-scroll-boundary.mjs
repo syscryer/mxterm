@@ -4,7 +4,7 @@ const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf
 
 function ruleFor(selector) {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const matches = [...css.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g"))];
+  const matches = [...css.matchAll(new RegExp(`^[ \t]*${escaped}\\s*\\{([^}]*)\\}`, "gm"))];
   if (!matches.length) {
     throw new Error(`Missing CSS rule for ${selector}`);
   }

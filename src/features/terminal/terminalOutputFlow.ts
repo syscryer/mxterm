@@ -16,6 +16,9 @@ export class TerminalOutputQueue {
   private pendingChars = 0;
   private scheduledCancel: (() => void) | null = null;
   private writing = false;
+  private submittedChars = 0;
+  private parsedChars = 0;
+  private readonly checkpoints: { end: number; resolve: (parsed: boolean) => void }[] = [];
 
   constructor(options: TerminalOutputQueueOptions) {
     this.options = options;
@@ -33,7 +36,16 @@ export class TerminalOutputQueue {
     this.scheduleNext();
   }
 
+  // Snapshot this prefix only. Later traffic must not postpone an ACK.
+  whenParsed(): Promise<boolean> {
+    if (this.disposed) return Promise.resolve(false);
+    const end = this.submittedChars + this.pendingChars;
+    if (this.parsedChars === end) return Promise.resolve(true);
+    return new Promise((resolve) => this.checkpoints.push({ end, resolve }));
+  }
+
   clear(): void {
+    this.checkpoints.splice(0).forEach(({ resolve }) => resolve(false));
     this.scheduledCancel?.();
     this.scheduledCancel = null;
     this.chunks.length = 0;
@@ -71,6 +83,7 @@ export class TerminalOutputQueue {
     }
 
     const batch = this.takeBatch();
+    this.submittedChars += batch.length;
     this.writing = true;
     let completed = false;
     const onParsed = () => {
@@ -79,6 +92,10 @@ export class TerminalOutputQueue {
       }
       completed = true;
       this.writing = false;
+      this.parsedChars += batch.length;
+      while (this.checkpoints.length && this.checkpoints[0].end <= this.parsedChars) {
+        this.checkpoints.shift()?.resolve(true);
+      }
       this.scheduleNext();
     };
 
@@ -164,4 +181,41 @@ export function createTerminalOutputSchedule(maxWaitMs: number): TerminalOutputS
       window.clearTimeout(timerId);
     };
   };
+}
+
+// The backend charges at least 1 KiB per packet. Acknowledge in groups so
+// interactive shells do not need an extra IPC round trip for every keystroke.
+const ACK_INTERVAL = 64 * 1024;
+
+export class TerminalOutputAcks {
+  private cursor = 0;
+  private retry?: ReturnType<typeof setTimeout>;
+  private disposed = false;
+  private readonly send: (cursor: number) => Promise<void>;
+
+  constructor(send: (cursor: number) => Promise<void>) {
+    this.send = send;
+  }
+
+  track(queue: TerminalOutputQueue, cursor?: number) {
+    if (cursor === undefined || cursor - this.cursor < ACK_INTERVAL) return;
+    this.cursor = cursor;
+    void queue.whenParsed().then((parsed) => {
+      if (parsed && !this.disposed) this.acknowledge(cursor);
+    });
+  }
+
+  dispose() {
+    this.disposed = true;
+    clearTimeout(this.retry);
+  }
+
+  private acknowledge(cursor: number) {
+    clearTimeout(this.retry);
+    this.send(cursor).catch((error: unknown) => {
+      if (this.disposed || cursor < this.cursor) return;
+      console.error("终端输出确认失败，正在重试", error);
+      this.retry = setTimeout(() => this.acknowledge(cursor), 500);
+    });
+  }
 }

@@ -576,6 +576,11 @@ pub async fn terminal_close(
 }
 
 #[tauri::command]
+pub fn terminal_output_ack(manager: State<'_, TerminalManager>, session_id: String, cursor: u64) {
+    manager.acknowledge_output(&session_id, cursor);
+}
+
+#[tauri::command]
 pub fn terminal_recent_output(
     manager: State<'_, TerminalManager>,
     request: crate::terminal::manager::TerminalRecentOutputRequest,

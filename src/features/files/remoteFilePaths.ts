@@ -11,12 +11,19 @@ export function normalizeRemotePath(path: string | null | undefined) {
   return normalized.replace(/\/$/, "");
 }
 
+const baseNameCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+const nameCollator = new Intl.Collator();
+
 export function sortRemoteFileEntries(entries: RemoteFileEntry[]) {
   return [...entries].sort((left, right) =>
     remoteFileRank(left.type) - remoteFileRank(right.type) ||
-    left.name.localeCompare(right.name, undefined, { sensitivity: "base" }) ||
-    left.name.localeCompare(right.name),
+    baseNameCollator.compare(left.name, right.name) ||
+    nameCollator.compare(left.name, right.name),
   );
+}
+
+export function visibleEntries(entries: RemoteFileEntry[], showHidden: boolean) {
+  return showHidden ? entries : entries.filter((entry) => !entry.name.startsWith("."));
 }
 
 export function remoteFileRank(kind: RemoteFileEntry["type"]) {

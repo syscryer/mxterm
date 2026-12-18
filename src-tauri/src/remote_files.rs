@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use russh_sftp::client::{error::Error as SftpError, SftpSession};
 use russh_sftp::protocol::{OpenFlags, StatusCode};
@@ -15,6 +15,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
 use crate::app_error::AppError;
+use crate::remote_session_cache::{self, CachedExecSession, SessionMap};
 use crate::ssh_config::ResolvedSshConfig;
 use crate::terminal::session::{
     ExecOutput, ExecProgressCallback, ReusableExecSession, ReusableSftpSession,
@@ -168,15 +169,11 @@ const SFTP_TRANSFER_CHUNK_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Default)]
 pub struct RemoteFileManager {
-    sessions: Arc<Mutex<HashMap<String, RemoteFileSessionHandle>>>,
+    sessions: SessionMap,
     transfers: Arc<Mutex<HashMap<String, TransferCancelToken>>>,
 }
 
-#[derive(Clone)]
-struct RemoteFileSessionHandle {
-    signature: String,
-    session: Arc<Mutex<ReusableExecSession>>,
-}
+const FILE_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 
 struct RemoteFileSessionConfig {
     connection_id: String,
@@ -268,7 +265,13 @@ pub fn parse_remote_list_output(output: &[u8]) -> Vec<RemoteFileEntry> {
         });
     }
 
-    entries.sort_by(compare_remote_entries);
+    entries.sort_by_cached_key(|entry| {
+        (
+            entry.kind.rank(),
+            entry.name.to_lowercase(),
+            entry.name.clone(),
+        )
+    });
     entries
 }
 
@@ -547,6 +550,10 @@ pub fn looks_like_binary(bytes: &[u8]) -> bool {
 }
 
 impl RemoteFileManager {
+    pub fn start_idle_reaper(&self) {
+        remote_session_cache::start_idle_reaper(&self.sessions, FILE_SESSION_IDLE_TIMEOUT);
+    }
+
     pub async fn register_transfer(&self, transfer_id: Option<&str>) -> TransferRegistration {
         let transfer_id = transfer_id
             .map(str::trim)
@@ -1476,7 +1483,8 @@ impl RemoteFileManager {
         match self.exec_with_handle(&handle, command).await {
             Ok(output) => Ok(output),
             Err(_) => {
-                self.invalidate_handle(&config.connection_id, &handle).await;
+                remote_session_cache::invalidate(&self.sessions, &config.connection_id, &handle)
+                    .await;
                 let refreshed = self.connect_and_store(app, config).await?;
                 self.exec_with_handle(&refreshed, command).await
             }
@@ -1498,7 +1506,8 @@ impl RemoteFileManager {
         {
             Ok(output) => Ok(output),
             Err(_) => {
-                self.invalidate_handle(&config.connection_id, &handle).await;
+                remote_session_cache::invalidate(&self.sessions, &config.connection_id, &handle)
+                    .await;
                 let refreshed = self.connect_and_store(app, config).await?;
                 self.exec_with_handle_stdin(&refreshed, command, stdin, progress)
                     .await
@@ -1521,7 +1530,8 @@ impl RemoteFileManager {
         {
             Ok(output) => Ok(output),
             Err(_) => {
-                self.invalidate_handle(&config.connection_id, &handle).await;
+                remote_session_cache::invalidate(&self.sessions, &config.connection_id, &handle)
+                    .await;
                 let refreshed = self.connect_and_store(app, config).await?;
                 self.exec_with_handle_stdin_file(&refreshed, command, path, progress)
                     .await
@@ -1543,7 +1553,8 @@ impl RemoteFileManager {
         {
             Ok(output) => Ok(output),
             Err(_) => {
-                self.invalidate_handle(&config.connection_id, &handle).await;
+                remote_session_cache::invalidate(&self.sessions, &config.connection_id, &handle)
+                    .await;
                 let refreshed = self.connect_and_store(app, config).await?;
                 self.exec_with_handle_stdout_progress(&refreshed, command, progress)
                     .await
@@ -1553,7 +1564,7 @@ impl RemoteFileManager {
 
     async fn exec_with_handle(
         &self,
-        handle: &RemoteFileSessionHandle,
+        handle: &CachedExecSession,
         command: &str,
     ) -> Result<ExecOutput, AppError> {
         let session = handle.session.lock().await;
@@ -1562,7 +1573,7 @@ impl RemoteFileManager {
 
     async fn exec_with_handle_stdin(
         &self,
-        handle: &RemoteFileSessionHandle,
+        handle: &CachedExecSession,
         command: &str,
         stdin: &[u8],
         progress: Option<ExecProgressCallback>,
@@ -1579,7 +1590,7 @@ impl RemoteFileManager {
 
     async fn exec_with_handle_stdin_file(
         &self,
-        handle: &RemoteFileSessionHandle,
+        handle: &CachedExecSession,
         command: &str,
         path: &Path,
         progress: ExecProgressCallback,
@@ -1592,7 +1603,7 @@ impl RemoteFileManager {
 
     async fn exec_with_handle_stdout_progress(
         &self,
-        handle: &RemoteFileSessionHandle,
+        handle: &CachedExecSession,
         command: &str,
         progress: Option<ExecProgressCallback>,
     ) -> Result<ExecOutput, AppError> {
@@ -1608,77 +1619,37 @@ impl RemoteFileManager {
         &self,
         app: &AppHandle,
         config: &RemoteFileSessionConfig,
-    ) -> Result<RemoteFileSessionHandle, AppError> {
-        if let Some(existing) = self.lookup_handle(&config.connection_id).await {
-            if existing.signature == config.signature {
-                return Ok(existing);
-            }
-            self.invalidate_handle(&config.connection_id, &existing)
-                .await;
+    ) -> Result<CachedExecSession, AppError> {
+        if let Some(existing) = remote_session_cache::lookup(
+            &self.sessions,
+            &config.connection_id,
+            &config.signature,
+            FILE_SESSION_IDLE_TIMEOUT,
+        )
+        .await
+        {
+            return Ok(existing);
         }
-
         self.connect_and_store(app, config).await
-    }
-
-    async fn lookup_handle(&self, connection_id: &str) -> Option<RemoteFileSessionHandle> {
-        self.sessions.lock().await.get(connection_id).cloned()
     }
 
     async fn connect_and_store(
         &self,
         app: &AppHandle,
         config: &RemoteFileSessionConfig,
-    ) -> Result<RemoteFileSessionHandle, AppError> {
-        let new_handle = RemoteFileSessionHandle {
-            signature: config.signature.clone(),
-            session: Arc::new(Mutex::new(
-                ReusableExecSession::connect_resolved(app, &config.resolved).await?,
-            )),
-        };
+    ) -> Result<CachedExecSession, AppError> {
+        let new_handle = CachedExecSession::new(
+            config.signature.clone(),
+            ReusableExecSession::connect_resolved(app, &config.resolved).await?,
+        );
 
-        let replaced = {
-            let mut sessions = self.sessions.lock().await;
-            if let Some(existing) = sessions.get(&config.connection_id).cloned() {
-                if existing.signature == config.signature {
-                    existing
-                } else {
-                    sessions.insert(config.connection_id.clone(), new_handle.clone());
-                    drop(sessions);
-                    self.close_handle(existing).await;
-                    return Ok(new_handle);
-                }
-            } else {
-                sessions.insert(config.connection_id.clone(), new_handle.clone());
-                return Ok(new_handle);
-            }
-        };
-
-        self.close_handle(new_handle).await;
-        Ok(replaced)
-    }
-
-    async fn invalidate_handle(&self, connection_id: &str, handle: &RemoteFileSessionHandle) {
-        let removed = {
-            let mut sessions = self.sessions.lock().await;
-            if let Some(current) = sessions.get(connection_id) {
-                if Arc::ptr_eq(&current.session, &handle.session) {
-                    sessions.remove(connection_id)
-                } else {
-                    None
-                }
-            } else {
-                None
-            }
-        };
-
-        if let Some(stale) = removed {
-            self.close_handle(stale).await;
-        }
-    }
-
-    async fn close_handle(&self, handle: RemoteFileSessionHandle) {
-        let session = handle.session.lock().await;
-        session.close().await;
+        Ok(remote_session_cache::store(
+            &self.sessions,
+            &config.connection_id,
+            new_handle,
+            remote_session_cache::Scope::PerConnection,
+        )
+        .await)
     }
 }
 
@@ -2428,14 +2399,6 @@ fn find_kind(kind: Option<u8>) -> RemoteFileKind {
     }
 }
 
-fn compare_remote_entries(left: &RemoteFileEntry, right: &RemoteFileEntry) -> std::cmp::Ordering {
-    left.kind
-        .rank()
-        .cmp(&right.kind.rank())
-        .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
-        .then_with(|| left.name.cmp(&right.name))
-}
-
 fn remote_file_name(path: &str) -> String {
     path.rsplit('/')
         .find(|segment| !segment.is_empty())
@@ -2556,6 +2519,20 @@ mod tests {
         assert_eq!(entries[2].kind.as_str(), "file");
         assert_eq!(entries[3].name, "socket");
         assert_eq!(entries[3].kind.as_str(), "other");
+    }
+
+    #[test]
+    fn parse_remote_list_output_breaks_lowercase_ties_by_original_name() {
+        let entries = parse_remote_list_output(
+            "f\0/ä\0ä\0f\0/Ä\0Ä\0f\0/b\0b\0f\0/a\0a\0f\0/A\0A\0".as_bytes(),
+        );
+        assert_eq!(
+            entries
+                .iter()
+                .map(|entry| entry.name.as_str())
+                .collect::<Vec<_>>(),
+            ["A", "a", "b", "Ä", "ä"]
+        );
     }
 
     #[test]

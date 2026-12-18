@@ -47,6 +47,7 @@ import {
   remotePathParent,
   shouldShowRemoteDirectoryEmptyRow,
   sortRemoteFileEntries,
+  visibleEntries,
 } from "./remoteFilePaths";
 import type { RemoteFileEntry, RemoteFileEntryMetadata } from "./remoteFileTypes";
 
@@ -756,10 +757,11 @@ function RemoteFilePanelComponent({
         return;
       }
 
+      const sortedEntries = sortRemoteFileEntries(nextEntries);
       setDirectoryEntries((current) => {
         const next = {
           ...current,
-          [normalizedPath]: sortRemoteFileEntries(nextEntries),
+          [normalizedPath]: sortedEntries,
         };
         directoryEntriesRef.current = next;
         return next;
@@ -1603,12 +1605,6 @@ function previewRemoteFileInfoMetadata(entry: RemoteFileEntry): RemoteFileEntryM
     type: entry.type,
     uid: 1000,
   };
-}
-
-function visibleEntries(entries: RemoteFileEntry[], showHidden: boolean) {
-  return sortRemoteFileEntries(
-    showHidden ? entries : entries.filter((entry) => !entry.name.startsWith(".")),
-  );
 }
 
 function flattenVisibleRows(

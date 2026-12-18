@@ -16,6 +16,7 @@ export interface TerminalConnectRequest {
 }
 
 export interface TerminalOutputEvent {
+  output_cursor?: number;
   session_id: string;
   request_id: string | null;
   data: number[];

@@ -54,6 +54,7 @@ interface ConnectionPaneProps {
   onOpenSearch: () => void;
   onOpenSettings: () => void;
   onPreloadCreate?: () => void;
+  onPreloadSettings?: () => void;
   onRefresh: () => void;
   onSelect: (connection: ConnectionProfile) => void;
   onToggleFavorite: (connection: ConnectionProfile) => void | Promise<void>;
@@ -123,6 +124,7 @@ function ConnectionPaneComponent({
   onOpenSearch,
   onOpenSettings,
   onPreloadCreate,
+  onPreloadSettings,
   onRefresh,
   onSelect,
   onToggleFavorite,
@@ -380,6 +382,8 @@ function ConnectionPaneComponent({
               type="button"
               aria-label="设置"
               onClick={onOpenSettings}
+              onFocus={onPreloadSettings}
+              onPointerEnter={onPreloadSettings}
             >
               <Settings className="ui-icon" aria-hidden="true" />
               <span>设置</span>

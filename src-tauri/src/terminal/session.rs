@@ -425,6 +425,7 @@ impl TerminalSession {
             let _ = error_app.emit(
                 crate::events::TERMINAL_OUTPUT,
                 crate::events::TerminalOutputEvent {
+                    output_cursor: None,
                     session_id: error_session_id.clone(),
                     request_id: error_request_id.clone(),
                     data: format!("\r\n[X11 {}] {}\r\n", error.code, error.message).into_bytes(),
@@ -664,8 +665,7 @@ impl ReusableExecSession {
     }
 
     pub async fn exec(&self, command: &str) -> Result<ExecOutput, AppError> {
-        self.exec_inner(command, None, None, None, None, None)
-            .await
+        self.exec_inner(command, None, None, None, None, None).await
     }
 
     #[cfg(test)]
@@ -709,8 +709,15 @@ impl ReusableExecSession {
         command: &str,
         stdin: &[u8],
     ) -> Result<ExecOutput, AppError> {
-        self.exec_inner(command, Some(ExecStdin::Bytes(stdin)), None, None, None, None)
-            .await
+        self.exec_inner(
+            command,
+            Some(ExecStdin::Bytes(stdin)),
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
     }
 
     pub async fn exec_with_stdin_progress(

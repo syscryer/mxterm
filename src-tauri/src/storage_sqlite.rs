@@ -265,6 +265,16 @@ impl SqliteStore {
         Ok(Self { connection })
     }
 
+    pub(crate) fn into_connection(self) -> Connection {
+        self.connection
+    }
+
+    pub(crate) fn schema_cookie(&self) -> Result<i64, AppError> {
+        self.connection
+            .query_row("PRAGMA schema_version", [], |row| row.get(0))
+            .map_err(sqlite_query_error)
+    }
+
     pub fn initialize(&self) -> Result<(), AppError> {
         self.connection.execute_batch(SCHEMA_SQL).map_err(|error| {
             AppError::new(
@@ -576,10 +586,7 @@ pub struct AiTaskSnapshot {
 
 fn open_ai_task_connection(app: &AppHandle) -> Result<Connection, AppError> {
     let path = sqlite_store_path(app)?;
-    let store = SqliteStore::open(&path)?;
-    store.initialize()?;
-    drop(store);
-    Connection::open(path).map_err(sqlite_query_error)
+    crate::storage_repository::open_initialized_database(&path, None)
 }
 
 pub fn upsert_ai_task(app: &AppHandle, task: &AiTaskSnapshot) -> Result<(), AppError> {

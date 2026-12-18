@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{de::DeserializeOwned, Serialize};
@@ -74,19 +74,81 @@ struct ExistingConnectionMeta {
     remote_os_version: Option<String>,
 }
 
+// Each open still owns its SQLite connection. Only the initialization result is
+// shared, and the weak reference never keeps a locked vault alive.
+#[derive(Default)]
+struct DatabaseReadiness {
+    schema_cookie: Option<i64>,
+    created_at: Option<std::time::SystemTime>,
+    migrated_vault: Option<Weak<dyn SecretStore>>,
+}
+
+type DatabaseGate = Arc<Mutex<DatabaseReadiness>>;
+
+fn database_gate(path: &Path) -> DatabaseGate {
+    static GATES: Mutex<BTreeMap<PathBuf, DatabaseGate>> = Mutex::new(BTreeMap::new());
+    let mut gates = GATES.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(gate) = gates.get(path) {
+        return Arc::clone(gate);
+    }
+    // Alternate roots are used by standalone tools and tests. Never evict an
+    // in-flight initialization or a root whose vault is still in use.
+    gates.retain(|_, gate| {
+        Arc::strong_count(gate) > 1
+            || gate.try_lock().map_or(true, |ready| {
+                ready
+                    .migrated_vault
+                    .as_ref()
+                    .is_some_and(|vault| vault.strong_count() > 0)
+            })
+    });
+    Arc::clone(gates.entry(path.to_path_buf()).or_default())
+}
+
+pub(crate) fn open_initialized_database(
+    db_path: &Path,
+    secrets: Option<&Arc<dyn SecretStore>>,
+) -> Result<Connection, AppError> {
+    let store = SqliteStore::open(db_path)?;
+    let gate = database_gate(db_path);
+    // DDL changes SQLite's schema cookie. A restored file can have the same
+    // schema, so also check the file creation time where supported.
+    let created_at = fs::metadata(db_path).and_then(|file| file.created()).ok();
+    let cookie = store.schema_cookie()?;
+    let mut ready = gate.lock().unwrap_or_else(|error| error.into_inner());
+    if ready.created_at != created_at || ready.schema_cookie != Some(cookie) {
+        // Another first opener may have initialized the schema while we waited.
+        if ready.created_at != created_at || ready.schema_cookie != Some(store.schema_cookie()?) {
+            *ready = DatabaseReadiness::default();
+            store.initialize()?;
+            ready.schema_cookie = Some(store.schema_cookie()?);
+            ready.created_at = created_at;
+        }
+    }
+    let mut connection = store.into_connection();
+    if let Some(secrets) = secrets {
+        let vault = Arc::downgrade(secrets);
+        if !ready
+            .migrated_vault
+            .as_ref()
+            .is_some_and(|previous| previous.ptr_eq(&vault))
+        {
+            let root = db_path.parent().unwrap_or_else(|| Path::new("."));
+            StorageMigrator::new(root.to_path_buf(), Arc::clone(secrets))
+                .migrate_on(&mut connection)?;
+            ready.migrated_vault = Some(vault);
+        }
+    }
+    Ok(connection)
+}
+
 impl StorageRepository {
     pub fn open(
         db_path: impl AsRef<Path>,
         secret_store: Arc<dyn SecretStore>,
     ) -> Result<Self, AppError> {
         let db_path = db_path.as_ref().to_path_buf();
-        let store = SqliteStore::open(&db_path)?;
-        store.initialize()?;
-        drop(store);
-        let connection = Connection::open(&db_path).map_err(sqlite_repository_error)?;
-        connection
-            .execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(sqlite_repository_error)?;
+        let connection = open_initialized_database(&db_path, None)?;
         Ok(Self {
             connection,
             secret_store,
@@ -110,9 +172,13 @@ impl StorageRepository {
         root: impl AsRef<Path>,
         secret_store: Arc<dyn SecretStore>,
     ) -> Result<Self, AppError> {
-        let root = root.as_ref().to_path_buf();
-        StorageMigrator::new(root.clone(), Arc::clone(&secret_store)).migrate()?;
-        Self::open(root.join("mxterm.db"), secret_store)
+        let db_path = root.as_ref().join("mxterm.db");
+        let connection = open_initialized_database(&db_path, Some(&secret_store))?;
+        Ok(Self {
+            connection,
+            secret_store,
+            db_path,
+        })
     }
     pub fn root_dir(&self) -> PathBuf {
         self.db_path
@@ -317,6 +383,11 @@ impl StorageRepository {
                 true,
             ));
         }
+        // The import replaces secret references without changing SQLite's schema.
+        database_gate(&self.db_path)
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .migrated_vault = None;
         result
     }
 

@@ -20,22 +20,52 @@ import type {
   TerminalStateChangedEvent,
 } from "../../features/terminal/terminalTypes";
 
-export function listenTerminalOutput(handler: (event: TerminalOutputEvent) => void) {
-  return listen<TerminalOutputEvent>("terminal:output", (event) => handler(event.payload));
+import { TerminalEventRouter } from "./terminalEventRouter";
+
+export const terminalEvents = new TerminalEventRouter();
+let listenersReady: Promise<void> | undefined;
+
+// One native subscription per event for the lifetime of this webview.
+export function ensureTerminalListeners() {
+  return listenersReady ??= installTerminalListeners().catch((error) => {
+    listenersReady = undefined;
+    throw error;
+  });
 }
 
-export function listenTerminalStateChanged(handler: (event: TerminalStateChangedEvent) => void) {
-  return listen<TerminalStateChangedEvent>("terminal:state_changed", (event) =>
-    handler(event.payload),
-  );
+async function installTerminalListeners() {
+  const stops = [];
+  try {
+    stops.push(await listen<TerminalOutputEvent>("terminal:output", ({ payload }) =>
+      terminalEvents.output(payload),
+    ));
+    stops.push(await listen<TerminalStateChangedEvent>("terminal:state_changed", ({ payload }) =>
+      terminalEvents.closed(payload),
+    ));
+    stops.push(await listen<TerminalConnectProgressEvent>("terminal:connect_progress", ({ payload }) =>
+      terminalEvents.progress(payload),
+    ));
+  } catch (error) {
+    stops.forEach((stop) => stop());
+    throw error;
+  }
 }
 
-export function listenTerminalConnectProgress(
+export async function listenTerminalOutput(
+  requestId: string | undefined,
+  handler: (event: TerminalOutputEvent) => void,
+) {
+  if (!requestId) throw new Error("终端启动缺少请求标识");
+  await ensureTerminalListeners();
+  return terminalEvents.capture(requestId, handler);
+}
+
+export async function listenTerminalConnectProgress(
+  requestId: string,
   handler: (event: TerminalConnectProgressEvent) => void,
 ) {
-  return listen<TerminalConnectProgressEvent>("terminal:connect_progress", (event) =>
-    handler(event.payload),
-  );
+  await ensureTerminalListeners();
+  return terminalEvents.onProgress(requestId, handler);
 }
 
 export function listenRemoteFileTransferProgress(

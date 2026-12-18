@@ -14,6 +14,8 @@ pub const AI_CHAT_STREAM_EVENT: &str = "ai:chat_stream";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct TerminalOutputEvent {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_cursor: Option<u64>,
     pub session_id: String,
     pub request_id: Option<String>,
     pub data: Vec<u8>,

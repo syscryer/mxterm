@@ -55,6 +55,7 @@ import {
   X,
 } from "lucide-react";
 
+import { TerminalRecentOutputStore } from "../terminal/terminalRecentOutput";
 import { ConnectionPane } from "../connections/ConnectionPane";
 import { ConnectionSystemLogo } from "../connections/ConnectionSystemLogo";
 import type {
@@ -122,7 +123,10 @@ let settingsViewModulePromise: Promise<SettingsViewModule> | null = null;
 let loadedSettingsViewComponent: LoadedSettingsViewComponent | null = null;
 
 function preloadConnectionDialogModule() {
-  connectionDialogModulePromise ??= loadConnectionDialog();
+  connectionDialogModulePromise ??= loadConnectionDialog().catch((error) => {
+    connectionDialogModulePromise = null;
+    throw error;
+  });
   return connectionDialogModulePromise;
 }
 
@@ -136,7 +140,10 @@ async function preloadConnectionDialogComponent() {
 }
 
 function preloadSettingsViewModule() {
-  settingsViewModulePromise ??= loadSettingsView();
+  settingsViewModulePromise ??= loadSettingsView().catch((error) => {
+    settingsViewModulePromise = null;
+    throw error;
+  });
   return settingsViewModulePromise;
 }
 
@@ -198,34 +205,10 @@ const TerminalPanel = lazy(async () => {
   return { default: module.TerminalPanel };
 });
 
-type LazyModuleLoader = () => Promise<unknown>;
+function preloadSettingsOnIntent() {
+  void preloadSettingsViewComponent().catch(() => undefined);
+}
 
-const WORKSPACE_IDLE_PREWARM_BATCHES: Array<{
-  timeoutMs: number;
-  loaders: LazyModuleLoader[];
-}> = [
-  {
-    timeoutMs: 350,
-    loaders: [preloadConnectionDialogComponent],
-  },
-  {
-    timeoutMs: 1500,
-    loaders: [
-      preloadSettingsViewComponent,
-      loadConnectionSearchDialog,
-      loadRemoteFilePanel,
-    ],
-  },
-  {
-    timeoutMs: 5000,
-    loaders: [
-      loadCommandLibraryPanel,
-      loadAiAssistantPanel,
-      loadMonitorPanel,
-      loadDockerToolPanel,
-    ],
-  },
-];
 import type { RemoteFileEditorTab } from "../editor/remoteFileEditorTypes";
 import { RemoteFileIcon } from "../files/RemoteFileIcon";
 import { defaultToolPanelTools } from "../../shared/ui/ToolPanelTabs";
@@ -271,6 +254,7 @@ import type {
 } from "../files/remoteFileTypes";
 import type { DockerContainerSummary } from "../tools/dockerTypes";
 import {
+  defaultTerminalColorSchemeId,
   getTerminalColorScheme,
   getTerminalColorSchemeTone,
   loadTerminalColorSchemes,
@@ -1007,8 +991,7 @@ export function WorkspaceShell() {
     useState<Record<string, TerminalSearchState>>({});
   const [terminalSearchNavigationRequest, setTerminalSearchNavigationRequest] =
     useState<TerminalSearchNavigationRequest | null>(null);
-  const [terminalRecentOutputByTabId, setTerminalRecentOutputByTabId] =
-    useState<Record<string, string>>({});
+  const [recentOutput] = useState(() => new TerminalRecentOutputStore());
   const [aiContextRequestKey, setAiContextRequestKey] = useState(0);
   const [aiInitialContexts, setAiInitialContexts] = useState<AiContextBlock[]>([]);
   const [localTerminalTabs, setLocalTerminalTabs] = useState<LocalTerminalTab[]>([]);
@@ -1061,7 +1044,8 @@ export function WorkspaceShell() {
   const [pendingRemoteFileCloseId, setPendingRemoteFileCloseId] = useState<string | null>(null);
   const [pendingConnectionSessionCloseIds, setPendingConnectionSessionCloseIds] =
     useState<string[] | null>(null);
-  const [pendingRemoteFileConflictId, setPendingRemoteFileConflictId] = useState<string | null>(null);
+  const [pendingRemoteFileConflict, setPendingRemoteFileConflict] = useState<RemoteFileMetadata | null>(null);
+  const savingRemoteFilesRef = useRef(new WeakSet<RemoteFileMetadata>());
   const [remoteFileDeleteTarget, setRemoteFileDeleteTarget] =
     useState<RemoteFileDeleteTarget | null>(null);
   const [remoteFileTextAction, setRemoteFileTextAction] = useState<RemoteFileTextAction | null>(null);
@@ -1187,40 +1171,26 @@ export function WorkspaceShell() {
   }, [ensureConnectionDialogLoaded]);
 
   useEffect(() => {
-    let active = true;
-    void preloadConnectionDialogComponent()
-      .then((DialogComponent) => {
-        if (active) {
-          setLoadedConnectionDialog(() => DialogComponent);
-        }
-      })
-      .catch(() => undefined);
+    const cancelDialog = scheduleIdleTask(() => {
+      void preloadConnectionDialogComponent().catch(() => undefined);
+    }, 350);
+    const cancelSearch = scheduleIdleTask(() => {
+      void loadConnectionSearchDialog().catch(() => undefined);
+    }, 1500);
     return () => {
-      active = false;
+      cancelDialog();
+      cancelSearch();
     };
   }, []);
 
-  // 配色方案数据（约 280KB / 531 项）被拆成独立 chunk。启动阶段只注册就绪
-  // 监听，并把预热放到浏览器空闲时段，避免 release 首屏后马上解析大数组。
+  // 默认主题已内联。自定义主题需要尽早加载，避免新终端长时间显示默认配色。
   const [terminalColorSchemesReady, setTerminalColorSchemesReady] = useState(false);
   useEffect(() => {
-    let active = true;
-    const unsubscribe = onTerminalColorSchemesReady(() => {
-      if (active) {
-        setTerminalColorSchemesReady(true);
-      }
-    });
-    const cancelIdleLoad = scheduleIdleTask(() => {
-      void loadTerminalColorSchemes().catch(() => undefined);
-    }, 3500);
-    return () => {
-      active = false;
-      cancelIdleLoad();
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => scheduleWorkspaceModulePrewarm(), []);
+    if (settings.terminalTheme.scheme === defaultTerminalColorSchemeId) return;
+    const unsubscribe = onTerminalColorSchemesReady(() => setTerminalColorSchemesReady(true));
+    void loadTerminalColorSchemes().catch(() => undefined);
+    return unsubscribe;
+  }, [settings.terminalTheme.scheme]);
 
   useEffect(() => {
     if (!hasTauriRuntime() || !storageReady) {
@@ -1340,6 +1310,17 @@ export function WorkspaceShell() {
   const connectionById = useMemo(() => {
     return new Map(connections.map((connection) => [connection.id, connection]));
   }, [connections]);
+
+  const hasSshSession = terminalTabs.some((tab) => {
+    const connection = connectionById.get(tab.connectionId);
+    return tab.type === "terminal" && tab.sessionId && connection && isSshConnection(connection);
+  });
+  useEffect(() => {
+    if (!hasSshSession) return;
+    return scheduleIdleTask(() => {
+      void loadRemoteFilePanel().catch(() => undefined);
+    }, 350);
+  }, [hasSshSession]);
 
   const activeConnection = activeConnectionId
     ? connectionById.get(activeConnectionId) || null
@@ -1782,11 +1763,8 @@ export function WorkspaceShell() {
       const entries = Object.entries(states).filter(([tabId]) => availableTabIds.has(tabId));
       return entries.length === Object.keys(states).length ? states : Object.fromEntries(entries);
     });
-    setTerminalRecentOutputByTabId((outputs) => {
-      const entries = Object.entries(outputs).filter(([tabId]) => availableTabIds.has(tabId));
-      return entries.length === Object.keys(outputs).length ? outputs : Object.fromEntries(entries);
-    });
-  }, [localTerminalTabs, terminalTabs]);
+    recentOutput.retain(availableTabIds);
+  }, [localTerminalTabs, recentOutput, terminalTabs]);
 
   useEffect(() => {
     setTerminalFileLayoutByConnectionId((layouts) => {
@@ -2069,9 +2047,11 @@ export function WorkspaceShell() {
     : activeWorkspaceMode === "local"
       ? activeLocalTerminalTab
       : activeConnectedTerminalTab;
-  const activeAiRecentTerminalOutput = activeAiTerminalTab
-    ? terminalRecentOutputByTabId[activeAiTerminalTab.id] || ""
-    : "";
+  const activeAiTabId = activeAiTerminalTab?.id;
+  const activeAiRecentTerminalOutput = useMemo(
+    () => activeAiTabId ? recentOutput.sourceFor(activeAiTabId) : null,
+    [activeAiTabId, recentOutput],
+  );
   const activeAiTerminalDirectory = activeAiTerminalTab
     ? terminalDirectories[activeAiTerminalTab.id] || null
     : null;
@@ -2142,9 +2122,7 @@ export function WorkspaceShell() {
       }),
     [activeTabId, activeWorkspaceMode, rightPaneCollapsed, rightTool, terminalTabs],
   );
-  // 依赖 terminalColorSchemesReady：数据预热完成后重新取值，确保终端在
-  // 首屏 fallback 主题渲染后切换到用户选择的真实主题（缓存就绪前
-  // getTerminalColorScheme 返回 fallback）。
+  // 配色数据就绪后重新解析用户选择的主题。
   const terminalColorScheme = useMemo(
     () => getTerminalColorScheme(settings.terminalTheme.scheme),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2287,8 +2265,8 @@ export function WorkspaceShell() {
         (tab) => pendingConnectionSessionCloseSet.has(tab.connectionId) && tab.dirty,
       )
     : [];
-  const pendingRemoteFileConflictTab = pendingRemoteFileConflictId
-    ? remoteFileTabs.find((tab) => tab.id === pendingRemoteFileConflictId) || null
+  const pendingRemoteFileConflictTab = pendingRemoteFileConflict
+    ? remoteFileTabs.find((tab) => tab.metadata === pendingRemoteFileConflict && tab.saveState === "conflict") || null
     : null;
   const remoteFileDeleteEntries = remoteFileDeleteTarget
     ? collapseRemoteFileDeleteEntries(remoteFileDeleteTarget.entries)
@@ -2321,8 +2299,12 @@ export function WorkspaceShell() {
     settings.appearance.windowMaterial,
     supportedWindowMaterials,
   );
+  const themeStyle = useMemo(
+    () => resolveSettingsStyle(settings),
+    [settings, terminalColorSchemesReady],
+  );
   const appShellStyle = {
-    ...resolveSettingsStyle(settings),
+    ...themeStyle,
     "--editor-terminal-split-percent": `${editorTerminalSplitPercent.toString()}%`,
     "--left-pane-custom-width": `${leftPaneWidth.toString()}px`,
     "--right-pane-custom-width": `${rightPaneWidth.toString()}px`,
@@ -2377,6 +2359,7 @@ export function WorkspaceShell() {
     onOpenSearch: useEventCallback(() => setConnectionSearchOpen(true)),
     onOpenSettings: useEventCallback(() => openSettingsSection()),
     onPreloadCreate: useEventCallback(preloadCreateConnectionDialog),
+    onPreloadSettings: preloadSettingsOnIntent,
     onRefresh: useEventCallback(reload),
     onSelect: useEventCallback(selectConnection),
     onToggleFavorite: useEventCallback(toggleConnectionFavorite),
@@ -2392,8 +2375,7 @@ export function WorkspaceShell() {
     document.body.dataset.density = settings.appearance.density;
     document.body.dataset.platform = desktopPlatform;
 
-    const portalThemeStyle = resolveSettingsStyle(settings);
-    for (const [name, value] of Object.entries(portalThemeStyle)) {
+    for (const [name, value] of Object.entries(themeStyle)) {
       body.style.setProperty(name, value);
     }
 
@@ -2417,7 +2399,7 @@ export function WorkspaceShell() {
       delete document.body.dataset.windowMaterial;
       delete document.body.dataset.density;
       delete document.body.dataset.platform;
-      for (const name of Object.keys(portalThemeStyle)) {
+      for (const name of Object.keys(themeStyle)) {
         body.style.removeProperty(name);
       }
       cleanup?.();
@@ -2425,7 +2407,7 @@ export function WorkspaceShell() {
   }, [
     desktopPlatform,
     effectiveWindowMaterial,
-    settings,
+    themeStyle,
     settings.appearance.density,
     settings.appearance.themeMode,
   ]);
@@ -2786,16 +2768,6 @@ export function WorkspaceShell() {
     }
     return terminalDirectoriesRef.current[tabId] || null;
   }, [updateTerminalDirectory]);
-
-  const appendTerminalRecentOutput = useCallback((tabId: string, output: string) => {
-    if (!output) {
-      return;
-    }
-    setTerminalRecentOutputByTabId((items) => {
-      const nextOutput = tailStringByChars(`${items[tabId] || ""}${stripTerminalControlText(output)}`, 12000);
-      return nextOutput === items[tabId] ? items : { ...items, [tabId]: nextOutput };
-    });
-  }, []);
 
   function remoteFileTabId(connectionId: string, path: string) {
     return `file:${connectionId}:${normalizeRemotePath(path)}`;
@@ -3210,76 +3182,93 @@ export function WorkspaceShell() {
   }
 
   function handleRemoteFileChange(tabId: string, content: string) {
-    updateRemoteFileTab(tabId, (tab) => ({
-      ...tab,
-      content,
-      dirty: content !== tab.savedContent,
-      saveState: content === tab.savedContent ? "ready" : "dirty",
-      statusMessage: content === tab.savedContent ? "就绪" : "已修改",
-    }));
+    updateRemoteFileTab(tabId, (tab) => {
+      if (tab.saveState === "saving") {
+        // Even undoing to the previous version can leave a change after this write succeeds.
+        return { ...tab, content, dirty: true };
+      }
+      const dirty = content !== tab.savedContent;
+      return {
+        ...tab,
+        content,
+        dirty,
+        saveState: dirty ? "dirty" : "ready",
+        statusMessage: dirty ? "已修改" : "就绪",
+      };
+    });
   }
 
-  function saveRemoteFile(tabId: string, overwrite = false) {
+  async function saveRemoteFile(tabId: string, overwrite = false) {
     const tab = remoteFileTabs.find((item) => item.id === tabId);
-    if (!tab || !tab.metadata || tab.saveState === "saving") {
+    if (!tab?.metadata || tab.saveState === "loading" || tab.saveState === "saving") {
       return;
     }
 
-    updateRemoteFileTab(tabId, (item) => ({
+    // Each read/write returns a fresh metadata object. Edits and renames retain it,
+    // but reopening the same path must never accept the previous tab's response.
+    const { content, metadata } = tab;
+    const saving = savingRemoteFilesRef.current;
+    if (saving.has(metadata)) {
+      return;
+    }
+    saving.add(metadata);
+    function updateVersion(updater: (item: RemoteFileEditorTab) => RemoteFileEditorTab) {
+      setRemoteFileTabs((tabs) => tabs.map((item) => item.metadata === metadata ? updater(item) : item));
+    }
+
+    updateVersion((item) => ({
       ...item,
       error: null,
       saveState: "saving",
       statusMessage: "保存中",
     }));
 
-    void (hasTauriRuntime()
-      ? remoteFileWrite({
-          connectionId: tab.connectionId,
-          content: tab.content,
-          expectedMtime: tab.metadata.mtime,
-          expectedSize: tab.metadata.size,
-          overwrite,
-          path: tab.path,
-        })
-      : Promise.resolve({
-          conflict: false,
-          metadata: {
-            ...tab.metadata,
-            mtime: Date.now(),
-            size: new TextEncoder().encode(tab.content).length,
-          },
-        }))
-      .then((result) => {
-        updateRemoteFileTab(tabId, (item) => ({
+    try {
+      const result = hasTauriRuntime()
+        ? await remoteFileWrite({
+            connectionId: tab.connectionId,
+            content,
+            expectedMtime: metadata.mtime,
+            expectedSize: metadata.size,
+            overwrite,
+            path: tab.path,
+          })
+        : {
+            metadata: {
+              ...metadata,
+              mtime: Date.now(),
+              size: new TextEncoder().encode(content).length,
+            },
+          };
+      updateVersion((item) => {
+        const dirty = item.content !== content;
+        return {
           ...item,
-          dirty: false,
+          dirty,
           error: null,
           metadata: result.metadata,
-          savedContent: item.content,
-          saveState: "saved",
-          statusMessage: "已保存",
-        }));
-        triggerRemoteFileRefresh(tab.connectionId, remotePathParent(tab.path));
-      })
-      .catch((error: unknown) => {
-        if (isRemoteFileConflict(error)) {
-          updateRemoteFileTab(tabId, (item) => ({
-            ...item,
-            error: formatError(error),
-            saveState: "conflict",
-            statusMessage: "远端已变化",
-          }));
-          setPendingRemoteFileConflictId(tabId);
-          return;
-        }
-
-        updateRemoteFileTab(tabId, (item) => ({
-          ...item,
-          error: formatError(error),
-          saveState: "error",
-          statusMessage: formatError(error),
-        }));
+          savedContent: content,
+          saveState: dirty ? "dirty" : "saved",
+          statusMessage: dirty ? "已修改" : "已保存",
+        };
       });
+      triggerRemoteFileRefresh(tab.connectionId, remotePathParent(tab.path));
+    } catch (error) {
+      const conflict = isRemoteFileConflict(error);
+      const message = formatError(error);
+      updateVersion((item) => ({
+        ...item,
+        dirty: item.content !== item.savedContent,
+        error: message,
+        saveState: conflict ? "conflict" : "error",
+        statusMessage: conflict ? "远端已变化" : message,
+      }));
+      if (conflict) {
+        setPendingRemoteFileConflict(metadata);
+      }
+    } finally {
+      saving.delete(metadata);
+    }
   }
 
   function reloadRemoteFile(tabId: string) {
@@ -3326,8 +3315,8 @@ export function WorkspaceShell() {
     setPendingRemoteFileCloseId((tabId) =>
       tabId && nextRemoteFileTabs.some((tab) => tab.id === tabId) ? tabId : null,
     );
-    setPendingRemoteFileConflictId((tabId) =>
-      tabId && nextRemoteFileTabs.some((tab) => tab.id === tabId) ? tabId : null,
+    setPendingRemoteFileConflict((metadata) =>
+      nextRemoteFileTabs.some((tab) => tab.metadata === metadata) ? metadata : null,
     );
     setRemoteFileDeleteTarget((target) =>
       target && closingConnectionIds.has(target.connectionId) ? null : target,
@@ -3605,8 +3594,8 @@ export function WorkspaceShell() {
     if (pendingRemoteFileCloseId && !nextRemoteFileTabs.some((tab) => tab.id === pendingRemoteFileCloseId)) {
       setPendingRemoteFileCloseId(null);
     }
-    if (pendingRemoteFileConflictId && !nextRemoteFileTabs.some((tab) => tab.id === pendingRemoteFileConflictId)) {
-      setPendingRemoteFileConflictId(null);
+    if (pendingRemoteFileConflict && !nextRemoteFileTabs.some((tab) => tab.metadata === pendingRemoteFileConflict)) {
+      setPendingRemoteFileConflict(null);
     }
     if (removedActiveRemoteFileTab) {
       activateRemoteFileFallbackAfterRemoval(nextRemoteFileTabs, target.connectionId);
@@ -6707,7 +6696,7 @@ export function WorkspaceShell() {
       let stopWarmupCapture: (() => void) | null = null;
       let handoffComplete = false;
 
-      stopWarmupCapture = await listenTerminalOutput((event: TerminalOutputEvent) => {
+      stopWarmupCapture = await listenTerminalOutput(tab.requestId, (event: TerminalOutputEvent) => {
         if (event.request_id !== tab.requestId) {
           return;
         }
@@ -6744,9 +6733,6 @@ export function WorkspaceShell() {
         localTerminalTabsRef.current = nextTabs;
         return nextTabs;
       });
-      window.setTimeout(() => {
-        stopTerminalWarmupCapture(tab.id);
-      }, 3000);
     } catch (error) {
       stopTerminalWarmupCapture(tab.id);
       setLocalTerminalTabs((tabs) => {
@@ -8009,7 +7995,7 @@ export function WorkspaceShell() {
     let handoffComplete = false;
 
     try {
-      stopWarmupCapture = await listenTerminalOutput((event: TerminalOutputEvent) => {
+      stopWarmupCapture = await listenTerminalOutput(tab.requestId, (event: TerminalOutputEvent) => {
         if (event.request_id !== tab.requestId) {
           return;
         }
@@ -8074,9 +8060,6 @@ export function WorkspaceShell() {
           });
         });
       }
-      window.setTimeout(() => {
-        stopTerminalWarmupCapture(tab.id);
-      }, 3000);
     } catch (error) {
       stopTerminalWarmupCapture(tab.id);
       if (!terminalTabExists(tab.id)) {
@@ -8229,7 +8212,7 @@ export function WorkspaceShell() {
 
     try {
       if (step.mode === "terminal") {
-        stopWarmupCapture = await listenTerminalOutput((event: TerminalOutputEvent) => {
+        stopWarmupCapture = await listenTerminalOutput(prepareRequestId, (event: TerminalOutputEvent) => {
           if (event.request_id !== prepareRequestId) {
             return;
           }
@@ -8239,7 +8222,7 @@ export function WorkspaceShell() {
           }
           warmupOutput.push(...event.data);
         });
-        stopProgressCapture = await listenTerminalConnectProgress((event) => {
+        stopProgressCapture = await listenTerminalConnectProgress(prepareRequestId, (event) => {
           if (progressFinished || event.request_id !== prepareRequestId || !connectingTabExists(tabId)) {
             return;
           }
@@ -8300,9 +8283,6 @@ export function WorkspaceShell() {
       void refreshConnectedProfile(step.connection.id, runtimeCredentialRequest(step));
       handoffComplete = true;
       replaceConnectingTabWithTerminal(tabId, sessionId, [...warmupOutput], prepareRequestId);
-      window.setTimeout(() => {
-        stopTerminalWarmupCapture(tabId);
-      }, 3000);
     } catch (nextError) {
       progressFinished = true;
       stopWarmupCapture?.();
@@ -9282,7 +9262,7 @@ export function WorkspaceShell() {
                           initialRequestId={tab.requestId}
                           onCurrentDirectoryChange={updateTerminalDirectory}
                           onPromptDirectorySnapshotChange={updateTerminalPromptDirectorySnapshotReader}
-                          onRecentOutput={appendTerminalRecentOutput}
+                          onRecentOutput={recentOutput.append}
                           onSearchClose={closeTerminalSearch}
                           onSearchCaseSensitiveToggle={toggleTerminalSearchCaseSensitive}
                           onSearchQueryChange={updateTerminalSearchQuery}
@@ -9365,7 +9345,7 @@ export function WorkspaceShell() {
                               initialSessionId={tab.sessionId}
                               initialOutput={tab.warmupOutput}
                               initialRequestId={tab.requestId}
-                              onRecentOutput={appendTerminalRecentOutput}
+                              onRecentOutput={recentOutput.append}
                               onSearchClose={closeTerminalSearch}
                               onSearchCaseSensitiveToggle={toggleTerminalSearchCaseSensitive}
                               onSearchQueryChange={updateTerminalSearchQuery}
@@ -10277,7 +10257,7 @@ export function WorkspaceShell() {
         open={Boolean(pendingRemoteFileConflictTab)}
         onOpenChange={(open) => {
           if (!open) {
-            setPendingRemoteFileConflictId(null);
+            setPendingRemoteFileConflict(null);
           }
         }}
       >
@@ -10309,7 +10289,7 @@ export function WorkspaceShell() {
                   if (pendingRemoteFileConflictTab) {
                     reloadRemoteFile(pendingRemoteFileConflictTab.id);
                   }
-                  setPendingRemoteFileConflictId(null);
+                  setPendingRemoteFileConflict(null);
                 }}
               >
                 重新加载
@@ -10321,7 +10301,7 @@ export function WorkspaceShell() {
                   if (pendingRemoteFileConflictTab) {
                     saveRemoteFile(pendingRemoteFileConflictTab.id, true);
                   }
-                  setPendingRemoteFileConflictId(null);
+                  setPendingRemoteFileConflict(null);
                 }}
               >
                 覆盖保存
@@ -13717,17 +13697,6 @@ function buildAiContextBlock({
   };
 }
 
-function tailStringByChars(value: string, maxChars: number) {
-  const chars = Array.from(value);
-  return chars.length <= maxChars ? value : chars.slice(chars.length - maxChars).join("");
-}
-
-function stripTerminalControlText(value: string) {
-  return value
-    .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
-}
-
 function mouseDragDistance(drag: WorkbenchTabMouseDrag, currentX: number, currentY: number) {
   return Math.hypot(currentX - drag.startX, currentY - drag.startY);
 }
@@ -14236,51 +14205,20 @@ function setsEqual<T>(left: ReadonlySet<T>, right: ReadonlySet<T>) {
   return Array.from(left).every((value) => right.has(value));
 }
 
-function scheduleIdleTask(callback: () => void, timeoutMs: number): () => void {
-  const idleWindow = window as Window & {
-    requestIdleCallback?: (
-      callback: IdleRequestCallback,
-      options?: IdleRequestOptions,
-    ) => number;
-    cancelIdleCallback?: (handle: number) => void;
-  };
-
-  if (typeof idleWindow.requestIdleCallback === "function") {
-    const handle = idleWindow.requestIdleCallback(() => callback(), { timeout: timeoutMs });
-    return () => idleWindow.cancelIdleCallback?.(handle);
-  }
-
-  const timer = window.setTimeout(callback, timeoutMs);
-  return () => window.clearTimeout(timer);
-}
-
-function scheduleWorkspaceModulePrewarm(): () => void {
-  let canceled = false;
-  const cancelBatchTasks = WORKSPACE_IDLE_PREWARM_BATCHES.map((batch) =>
-    scheduleIdleTask(() => {
-      void prewarmLazyModuleBatch(batch.loaders, () => canceled);
-    }, batch.timeoutMs),
-  );
-
+function scheduleIdleTask(callback: () => void, delayMs: number): () => void {
+  // An idle callback's timeout is a deadline. Wait out the startup delay first.
+  let idleHandle: number | undefined;
+  const timer = window.setTimeout(() => {
+    if (typeof window.requestIdleCallback === "function") {
+      idleHandle = window.requestIdleCallback(callback, { timeout: 1000 });
+    } else {
+      callback();
+    }
+  }, delayMs);
   return () => {
-    canceled = true;
-    for (const cancelBatchTask of cancelBatchTasks) {
-      cancelBatchTask();
-    }
+    window.clearTimeout(timer);
+    if (idleHandle !== undefined) window.cancelIdleCallback?.(idleHandle);
   };
-}
-
-async function prewarmLazyModuleBatch(
-  loaders: LazyModuleLoader[],
-  isCanceled: () => boolean,
-) {
-  for (const loader of loaders) {
-    if (isCanceled()) {
-      return;
-    }
-    await loader().catch(() => undefined);
-    await yieldToBrowser();
-  }
 }
 
 function transferSessionName(connection: ConnectionProfile) {

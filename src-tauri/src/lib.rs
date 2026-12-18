@@ -20,6 +20,7 @@ mod rdp;
 mod remote_exec_pool;
 mod remote_files;
 mod remote_monitor;
+mod remote_session_cache;
 mod scheduled_tasks;
 mod secure_bundle;
 mod ssh_config;
@@ -74,6 +75,10 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            app.state::<remote_monitor::RemoteMonitorManager>()
+                .start_idle_reaper();
+            app.state::<remote_files::RemoteFileManager>()
+                .start_idle_reaper();
             if let Err(error) = storage_sqlite::mark_running_ai_tasks_interrupted(app.handle()) {
                 eprintln!("[ai-agent] task recovery failed: {}", error.raw_message);
             }
@@ -157,6 +162,7 @@ pub fn run() {
             commands::terminal_write,
             commands::terminal_resize,
             commands::terminal_close,
+            commands::terminal_output_ack,
             commands::terminal_recent_output,
             commands::get_supported_window_materials,
             commands::set_window_material,

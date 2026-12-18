@@ -23,14 +23,14 @@ import type { ConnectionProfile } from "../connections/connectionTypes";
 import {
   terminalClose,
   terminalConnect,
+  terminalOutputAck,
   terminalResize,
   terminalWrite,
 } from "../../shared/tauri/commands";
 import { copyTextToClipboard, readTextFromClipboard } from "../../shared/clipboard";
 import {
-  listenTerminalConnectProgress,
-  listenTerminalOutput,
-  listenTerminalStateChanged,
+  ensureTerminalListeners,
+  terminalEvents,
 } from "../../shared/tauri/events";
 import { hasTauriRuntime } from "../../shared/tauri/runtime";
 import { extractOsc7Directories } from "./osc7";
@@ -45,9 +45,11 @@ import {
   getTerminalSemanticHighlightPalette,
   type TerminalSemanticHighlighter,
 } from "./terminalSemanticHighlight";
+import { TerminalStream } from "./terminalStream";
 import { normalizeStartupOutput } from "./terminalStartupOutput";
 import {
   createTerminalOutputSchedule,
+  TerminalOutputAcks,
   TerminalOutputQueue,
 } from "./terminalOutputFlow";
 import { Tooltip } from "../../shared/ui/Tooltip";
@@ -161,26 +163,19 @@ export function TerminalPanel({
   const searchAddonRef = useRef<SearchAddon | null>(null);
   const semanticHighlighterRef = useRef<TerminalSemanticHighlighter | null>(null);
   const sessionIdRef = useRef<string | null>(null);
-  const activeRequestIdRef = useRef<string | null>(initialRequestId || tabId);
   const osc7BufferRef = useRef("");
   const inputDirectoryStateRef = useRef(createTerminalInputDirectoryState());
   const inputHistoryStateRef = useRef(createTerminalInputHistoryState());
   const homeDirectoryRef = useRef<string | null>(null);
-  const initialOutputWrittenLengthRef = useRef(0);
   const startedRef = useRef(false);
-  const decoderRef = useRef(new TextDecoder());
   const onWarmupCaptureReadyRef = useRef(onWarmupCaptureReady);
   const onSessionIdChangeRef = useRef(onSessionIdChange);
   const onTerminalInputCommandRef = useRef(onTerminalInputCommand);
   const onUserInputRef = useRef(onUserInput);
-  const reconnectingPreviousSessionIdRef = useRef<string | null>(null);
   const reconnectingRef = useRef(false);
-  const startupOutputBufferRef = useRef("");
-  const startupOutputBufferingRef = useRef(false);
-  const startupOutputFlushTimerRef = useRef<number | null>(null);
-  const terminalOutputListenerReadyRef = useRef(false);
   const listenersReadyRef = useRef(!hasTauriRuntime());
-  const terminalOutputWriterRef = useRef<((decoded: string) => void) | null>(null);
+  const streamRef = useRef<TerminalStream | null>(null);
+  const attachStreamRef = useRef<((session: string, request: string) => TerminalStream) | null>(null);
   const terminalOutputQueueRef = useRef<TerminalOutputQueue | null>(null);
   const lastSyncedSizeRef = useRef<string | null>(null);
   const pendingResizeTimerRef = useRef<number | null>(null);
@@ -258,8 +253,6 @@ export function TerminalPanel({
     if (!hostRef.current) {
       return;
     }
-
-    activeRequestIdRef.current = initialRequestId || tabId;
 
     const terminal = new Terminal({
       allowProposedApi: true,
@@ -355,34 +348,19 @@ export function TerminalPanel({
     semanticHighlighterRef.current = semanticHighlighter;
     fitAndSyncTerminalSize(terminal, fitAddon, sessionIdRef.current, lastSyncedSizeRef);
     startedRef.current = false;
-    initialOutputWrittenLengthRef.current = 0;
-    startupOutputBufferRef.current = "";
-    startupOutputBufferingRef.current = Boolean(initialRequestId);
     const terminalOutputQueue = new TerminalOutputQueue({
       maxBatchChars: TERMINAL_OUTPUT_BATCH_MAX_CHARS,
       onBatch: (batch) => onRecentOutput?.(tabId, batch),
+      onError: (error) => {
+        console.error("终端写入失败", error);
+        setStatus("终端写入失败");
+      },
       schedule: createTerminalOutputSchedule(TERMINAL_OUTPUT_BATCH_MAX_WAIT_MS),
       write: (data, onParsed) => terminal.write(data, onParsed),
     });
     terminalOutputQueueRef.current = terminalOutputQueue;
 
-    const flushStartupOutput = () => {
-      if (startupOutputFlushTimerRef.current !== null) {
-        window.clearTimeout(startupOutputFlushTimerRef.current);
-        startupOutputFlushTimerRef.current = null;
-      }
-      const bufferedOutput = startupOutputBufferRef.current;
-      startupOutputBufferRef.current = "";
-      if (terminalOutputListenerReadyRef.current) {
-        onWarmupCaptureReadyRef.current?.(tabId);
-      }
-      startupOutputBufferingRef.current = false;
-      if (bufferedOutput) {
-        terminalOutputQueue.enqueue(normalizeStartupOutput(bufferedOutput));
-      }
-    };
-
-    const writeDecodedOutput = (decoded: string) => {
+    const onDecoded = (decoded: string) => {
       const currentDirectory = extractOsc7Directories(`${osc7BufferRef.current}${decoded}`);
       osc7BufferRef.current = currentDirectory.buffer;
       currentDirectory.paths.forEach((path) => {
@@ -392,43 +370,61 @@ export function TerminalPanel({
         };
         onCurrentDirectoryChange?.(tabId, path);
       });
-      if (startupOutputBufferingRef.current) {
-        startupOutputBufferRef.current += decoded;
-        return;
-      }
-      terminalOutputQueue.enqueue(decoded);
     };
 
-    terminalOutputWriterRef.current = writeDecodedOutput;
+    const attachStream = (session: string, request: string) => {
+      const stream = new TerminalStream({
+        events: terminalEvents,
+        queue: terminalOutputQueue,
+        acks: new TerminalOutputAcks((cursor) => terminalOutputAck(session, cursor)),
+        requestId: request,
+        sessionId: session,
+        normalize: request === initialRequestId ? normalizeStartupOutput : (value) => value,
+        onDecoded,
+        onHandoff: () => onWarmupCaptureReadyRef.current?.(tabId),
+        onClosed: (event, retiring) => {
+          sessionIdRef.current = null;
+          setSessionId(null);
+          if (retiring) return;
+          const suffix = event.exit_status === null ? "" : `，退出码 ${event.exit_status.toString()}`;
+          setStatus(`已断开${suffix}`);
+          void terminalOutputQueue.whenParsed().then((parsed) => {
+            if (parsed && terminalRef.current === terminal) {
+              terminal.writeln(`\r\n[会话已断开${suffix}${connection ? "，按 Enter 重新连接" : ""}]`);
+            }
+          });
+        },
+      });
+      streamRef.current = stream;
+      return stream;
+    };
+    attachStreamRef.current = attachStream;
     const searchResultsDisposable = searchAddon.onDidChangeResults((event) => {
       setSearchResultLabel(formatSearchResultLabel(event.resultIndex, event.resultCount));
     });
-    if (startupOutputBufferingRef.current) {
-      startupOutputFlushTimerRef.current = window.setTimeout(
-        flushStartupOutput,
-        STARTUP_OUTPUT_BUFFER_MS,
-      );
-    }
-
+    let startupTimer: number | undefined;
     if (initialSessionId) {
       sessionIdRef.current = initialSessionId;
       setSessionId(initialSessionId);
       setStatus(hasTauriRuntime() ? "已连接" : "预览");
-      if (initialOutput.length > 0) {
-        writeDecodedOutput(decoderRef.current.decode(Uint8Array.from(initialOutput), { stream: true }));
-        initialOutputWrittenLengthRef.current = initialOutput.length;
+      const stream = attachStream(initialSessionId, initialRequestId || tabId);
+      stream.appendInitial(initialOutput);
+      if (initialRequestId && terminalEvents.hasCapture(initialRequestId)) {
+        startupTimer = window.setTimeout(() => stream.finishStartup(), STARTUP_OUTPUT_BUFFER_MS);
+      } else {
+        stream.finishStartup();
       }
       fitAndSyncTerminalSize(terminal, fitAddon, sessionIdRef.current, lastSyncedSizeRef);
     }
 
     const dataDisposable = terminal.onData((data) => {
+      if (reconnectingRef.current) return;
       const activeSessionId = sessionIdRef.current;
       if (!activeSessionId) {
         if (
           connection &&
           listenersReadyRef.current &&
-          isTerminalEnterInput(data) &&
-          !reconnectingRef.current
+          isTerminalEnterInput(data)
         ) {
           void reconnectCurrentTerminal();
         }
@@ -492,63 +488,12 @@ export function TerminalPanel({
     });
     resizeObserver.observe(hostRef.current);
 
-    let stopOutputListener: (() => void) | undefined;
-    let stopStateListener: (() => void) | undefined;
-    let stopProgressListener: (() => void) | undefined;
     let disposed = false;
     if (hasTauriRuntime()) {
       setListenersReady(false);
-      terminalOutputListenerReadyRef.current = false;
-      const outputListener = listenTerminalOutput((event) => {
-        if (startupOutputBufferingRef.current && event.request_id === initialRequestId) {
-          return;
-        }
-        if (!matchesTerminalEvent(event, sessionIdRef.current, activeRequestIdRef.current)) {
-          return;
-        }
-        const decoded = decoderRef.current.decode(Uint8Array.from(event.data), { stream: true });
-        writeDecodedOutput(decoded);
-      });
-
-      const stateListener = listenTerminalStateChanged((event) => {
-        if (!matchesTerminalEvent(event, sessionIdRef.current, activeRequestIdRef.current)) {
-          return;
-        }
-        sessionIdRef.current = null;
-        setSessionId(null);
-        const suffix =
-          event.exit_status === null ? "" : `，退出码 ${event.exit_status.toString()}`;
-        setStatus(`已断开${suffix}`);
-        terminal.writeln(
-          `\r\n[会话已断开${suffix}${connection ? "，按 Enter 重新连接" : ""}]`,
-        );
-      });
-
-      const progressListener = listenTerminalConnectProgress((event) => {
-        if (event.request_id !== activeRequestIdRef.current) {
-          return;
-        }
-        terminal.writeln(`\r\n${event.message}`);
-      });
-
-      void Promise.all([outputListener, stateListener, progressListener]).then(
-        ([unlistenOutput, unlistenState, unlistenProgress]) => {
-          if (disposed) {
-            unlistenOutput();
-            unlistenState();
-            unlistenProgress();
-            return;
-          }
-          stopOutputListener = unlistenOutput;
-          stopStateListener = unlistenState;
-          stopProgressListener = unlistenProgress;
-          terminalOutputListenerReadyRef.current = true;
-          if (!startupOutputBufferingRef.current) {
-            onWarmupCaptureReadyRef.current?.(tabId);
-          }
-          setListenersReady(true);
-        },
-      ).catch((error: unknown) => {
+      void ensureTerminalListeners().then(() => {
+        if (!disposed) setListenersReady(true);
+      }).catch((error: unknown) => {
         if (disposed) {
           return;
         }
@@ -560,23 +505,15 @@ export function TerminalPanel({
     return () => {
       disposed = true;
       // 终端会话由标签关闭流程统一回收，分屏移动不能中断 PTY。
-      reconnectingPreviousSessionIdRef.current = null;
-      stopOutputListener?.();
-      stopStateListener?.();
-      stopProgressListener?.();
+      window.clearTimeout(startupTimer);
+      streamRef.current?.dispose();
+      streamRef.current = null;
+      attachStreamRef.current = null;
       suppressNextNativePasteRef.current = false;
-      if (startupOutputFlushTimerRef.current !== null) {
-        window.clearTimeout(startupOutputFlushTimerRef.current);
-        startupOutputFlushTimerRef.current = null;
-      }
-      startupOutputBufferRef.current = "";
-      startupOutputBufferingRef.current = false;
-      terminalOutputListenerReadyRef.current = false;
       terminalOutputQueue.dispose();
       if (terminalOutputQueueRef.current === terminalOutputQueue) {
         terminalOutputQueueRef.current = null;
       }
-      terminalOutputWriterRef.current = null;
       clearPendingTerminalResizeSync(pendingResizeTimerRef);
       hostRef.current?.removeEventListener("paste", blockSuppressedNativePaste, true);
       hostRef.current?.removeEventListener("keydown", interceptCtrlVPaste, true);
@@ -676,20 +613,7 @@ export function TerminalPanel({
       return;
     }
 
-    const writtenLength = initialOutputWrittenLengthRef.current;
-    if (initialOutput.length <= writtenLength) {
-      return;
-    }
-
-    const nextBytes = initialOutput.slice(writtenLength);
-    const decoded = decoderRef.current.decode(Uint8Array.from(nextBytes), { stream: true });
-    const writeOutput = terminalOutputWriterRef.current;
-    if (writeOutput) {
-      writeOutput(decoded);
-    } else {
-      terminal.write(decoded);
-    }
-    initialOutputWrittenLengthRef.current = initialOutput.length;
+    streamRef.current?.appendInitial(initialOutput);
   }, [initialOutput, initialSessionId]);
 
   useEffect(() => {
@@ -763,7 +687,10 @@ export function TerminalPanel({
     }
 
     const connectRequestId = tabId;
-    activeRequestIdRef.current = connectRequestId;
+    const stopCapture = terminalEvents.capture(connectRequestId);
+    const stopProgress = terminalEvents.onProgress(connectRequestId, (event) => {
+      if (terminalRef.current === terminal) terminal.writeln(`\r\n${event.message}`);
+    });
     fitAndSyncTerminalSize(terminal, fitAddon, sessionIdRef.current, lastSyncedSizeRef);
     terminal.clear();
     terminal.writeln(`连接 ${connection.username}@${connection.host}:${connection.port} ...`);
@@ -782,16 +709,26 @@ export function TerminalPanel({
       username: connection.username,
     })
       .then((nextSessionId) => {
+        if (terminalRef.current !== terminal) {
+          void terminalClose(nextSessionId).catch(() => {});
+          return;
+        }
         sessionIdRef.current = nextSessionId;
         setSessionId(nextSessionId);
         onSessionIdChangeRef.current?.(tabId, nextSessionId, connectRequestId);
         setStatus("已连接");
+        attachStreamRef.current?.(nextSessionId, connectRequestId).finishStartup();
         terminal.focus();
       })
       .catch((error) => {
+        if (terminalRef.current !== terminal) return;
         setSessionId(null);
         setStatus("连接失败");
         terminal.writeln(`\r\n连接失败: ${formatError(error)}`);
+      })
+      .finally(() => {
+        stopCapture();
+        stopProgress();
       });
   }, [autoConnect, connection, listenersReady, tabId]);
 
@@ -863,33 +800,22 @@ export function TerminalPanel({
     reconnectingRef.current = true;
     setReconnecting(true);
 
-    const previousSessionId = sessionIdRef.current;
-    const previousRequestId = activeRequestIdRef.current;
+    const queue = terminalOutputQueueRef.current;
+    const previousStream = streamRef.current;
     const reconnectRequestId = `${tabId}-reconnect-${Date.now().toString()}`;
-    const homeDirectory = inferRemoteHomeDirectory(connection.username);
-
-    reconnectingPreviousSessionIdRef.current = previousSessionId;
-    activeRequestIdRef.current = reconnectRequestId;
-    sessionIdRef.current = null;
-    setSessionId(null);
-    setStatus("重新连接中");
-    terminalOutputQueueRef.current?.clear();
-    clearPendingTerminalResizeSync(pendingResizeTimerRef);
-    startupOutputBufferRef.current = "";
-    startupOutputBufferingRef.current = false;
-    osc7BufferRef.current = "";
-    inputDirectoryStateRef.current = createTerminalInputDirectoryState({
-      currentDirectory: null,
-      homeDirectory,
+    const stopCapture = terminalEvents.capture(reconnectRequestId);
+    const stopProgress = terminalEvents.onProgress(reconnectRequestId, (event) => {
+      if (terminalRef.current === terminal) terminal.writeln(`\r\n${event.message}`);
     });
-    inputHistoryStateRef.current = createTerminalInputHistoryState();
-    homeDirectoryRef.current = homeDirectory;
-    lastSyncedSizeRef.current = null;
-
-    fitAndSyncTerminalSize(terminal, fitAddon, null, lastSyncedSizeRef);
-    terminal.writeln(`\r\n[重新连接 ${connection.username}@${connection.host}:${connection.port} ...]`);
 
     try {
+      previousStream?.finishStartup();
+      if (!queue || !(await queue.whenParsed()) || terminalRef.current !== terminal) return;
+      setStatus("重新连接中");
+      clearPendingTerminalResizeSync(pendingResizeTimerRef);
+      fitAndSyncTerminalSize(terminal, fitAddon, null, lastSyncedSizeRef);
+      terminal.writeln(`\r\n[重新连接 ${connection.username}@${connection.host}:${connection.port} ...]`);
+
       const nextSessionId = await terminalConnect({
         cols: terminal.cols,
         connection_id: connection.id,
@@ -907,29 +833,44 @@ export function TerminalPanel({
         await terminalClose(nextSessionId).catch(() => {});
         return;
       }
-
-      reconnectingPreviousSessionIdRef.current = null;
+      // Keep the previous route alive until the replacement succeeds. Its
+      // decoder and queued parser callbacks still belong to the old session.
+      const previousSessionId = sessionIdRef.current;
+      if (previousStream && previousSessionId && previousSessionId !== nextSessionId) {
+        try {
+          await previousStream.retire(() => terminalClose(previousSessionId));
+        } catch (error) {
+          await terminalClose(nextSessionId).catch(() => {});
+          throw error;
+        }
+      }
+      if (!(await queue.whenParsed()) || terminalRef.current !== terminal) {
+        await terminalClose(nextSessionId).catch(() => {});
+        return;
+      }
+      const homeDirectory = inferRemoteHomeDirectory(connection.username);
+      osc7BufferRef.current = "";
+      inputDirectoryStateRef.current = createTerminalInputDirectoryState({
+        currentDirectory: null,
+        homeDirectory,
+      });
+      inputHistoryStateRef.current = createTerminalInputHistoryState();
+      homeDirectoryRef.current = homeDirectory;
+      lastSyncedSizeRef.current = null;
       sessionIdRef.current = nextSessionId;
       setSessionId(nextSessionId);
       onSessionIdChangeRef.current?.(tabId, nextSessionId, reconnectRequestId);
       setStatus("已连接");
       fitAndSyncTerminalSize(terminal, fitAddon, nextSessionId, lastSyncedSizeRef);
+      attachStreamRef.current?.(nextSessionId, reconnectRequestId).finishStartup();
       terminal.focus();
-
-      if (previousSessionId && previousSessionId !== nextSessionId) {
-        void terminalClose(previousSessionId).catch(() => {});
-      }
     } catch (error) {
-      if (terminalRef.current !== terminal) {
-        return;
-      }
-      reconnectingPreviousSessionIdRef.current = null;
-      activeRequestIdRef.current = previousRequestId;
-      sessionIdRef.current = previousSessionId;
-      setSessionId(previousSessionId);
+      if (!(await queue?.whenParsed()) || terminalRef.current !== terminal) return;
       setStatus("重新连接失败");
       terminal.writeln(`\r\n[重新连接失败: ${formatError(error)}]`);
     } finally {
+      stopCapture();
+      stopProgress();
       reconnectingRef.current = false;
       if (terminalRef.current === terminal) {
         setReconnecting(false);
@@ -1454,16 +1395,5 @@ function isTerminalPasteShortcut(event: KeyboardEvent) {
     !event.altKey &&
     !event.shiftKey &&
     (event.ctrlKey || event.metaKey)
-  );
-}
-
-function matchesTerminalEvent(
-  event: { request_id: string | null; session_id: string },
-  sessionId: string | null,
-  activeRequestId: string | null,
-) {
-  return (
-    (Boolean(sessionId) && event.session_id === sessionId) ||
-    (Boolean(activeRequestId) && event.request_id === activeRequestId)
   );
 }

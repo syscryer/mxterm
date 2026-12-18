@@ -46,6 +46,7 @@ terminalConnect(request: TerminalConnectRequest): Promise<string>
 terminalWrite(sessionId: string, data: string): Promise<void>
 terminalResize(sessionId: string, cols: number, rows: number): Promise<void>
 terminalClose(sessionId: string): Promise<void>
+terminalOutputAck(sessionId: string, cursor: number): Promise<void>
 telnetTerminalOpen(request: TelnetTerminalOpenRequest): Promise<string>
 serialListPorts(): Promise<SerialPortEntry[]>
 serialTerminalOpen(request: SerialTerminalOpenRequest): Promise<string>
@@ -225,11 +226,14 @@ type SerialTerminalOpenRequest = {
   tab's runtime `sessionId` and `requestId` after success, and keep event
   matching scoped to the active session/request so stale close/output events
   from the old PTY cannot mark the reconnected tab disconnected.
+- Install a single Tauri listener per terminal event in each workspace webview. Route startup output and early closure to the request capture. Once mounted, route live events by session ID. At handoff, consume any captured bytes beyond the last committed `initialOutput` length before releasing capture. A fixed timer must never drop the capture before the panel mounts.
 - During terminal handoff, match terminal output/state events by `request_id` as well as by `session_id`; shell prompts can arrive before the frontend receives the returned session id.
 - Keep the terminal handoff warmup listener alive briefly after replacing the connecting tab, and make `TerminalPanel` consume appended `initialOutput` bytes. Otherwise the remote prompt can land between `terminalConnect` resolving and the xterm listener mounting, leaving a connected but visually blank terminal while remote file browsing works. While the startup buffer is active, `TerminalPanel` must ignore live output events whose `request_id` equals `initialRequestId`; stop warmup capture only after the startup buffer has flushed and the mounted output listener is ready, so one startup byte stream cannot be rendered through both paths.
 - `TerminalPanel` should buffer startup handoff output briefly and write it as one ordered batch with early live events. If the combined startup batch contains a duplicated leading shell prompt before a login banner / motd and the same prompt appears again at the end, remove only that leading duplicate before writing to xterm. If the prompt is joined to the first banner line, such as `root@host:~# Welcome to ...`, strip only the prompt prefix and keep the banner text. If warmup and live capture the same leading login banner block before the first prompt, keep one copy of that startup banner. If warmup and live capture produce adjacent duplicate prompts such as `[root@host ~]# [root@host ~]#`, collapse them to a single prompt before writing.
-- Interactive output must enter `TerminalOutputQueue` before xterm. Keep a bounded batch size, allow at most one `terminal.write(data, onParsed)` call in flight, and schedule the next batch only from the xterm parser callback. Reconnect and unmount must clear or dispose data that has not started writing; writer failure must stop the queue instead of continuing against a disposed terminal.
-- Update the workspace recent-output projection from accepted xterm batches, not from every raw `terminal:output` event. Semantic highlighting triggered by `onWriteParsed` must use a bounded timer and cancel it on dispose; do not rescan the recent buffer through an unbounded microtask chain during sustained output.
+- Interactive output must enter `TerminalOutputQueue` before xterm. Keep a bounded batch size, allow at most one `terminal.write(data, onParsed)` call in flight, and schedule the next batch only from the xterm parser callback. Unmount and writer failure cancel pending writes and parser checkpoints. On disconnect, flush the decoder and await parser completion before writing the notice. During reconnect, keep the original route until the new connection succeeds and the original reader sends its closed event. Drain the old queue before attaching the replacement. If the reader fails to close within 10 seconds, report the error and close the replacement.
+- Treat `output_cursor` as an optional cumulative credit counter. Schedule a checkpoint every 64 KiB of credit and call `terminalOutputAck` only when xterm finishes parsing the corresponding prefix. Cancel outstanding retries when detaching the stream.
+- Append accepted xterm batches to a bounded per-tab AI output cache outside React state. Release closed tabs. Read the latest 12,000 Unicode code points on demand for a new Agent request or explicit context insertion. The open context menu subscribes only to changes in text availability. Keep the manual insertion limit of 8,000 characters.
+- Semantic highlighting triggered by `onWriteParsed` must use a bounded timer and cancel it on dispose; do not rescan the recent buffer through an unbounded microtask chain during sustained output.
 - Local Windows terminals must call `getWindowsPtyInfo()` and pass the mapped `{ backend, buildNumber }` object to `TerminalPanel`. xterm uses the build number to decide ConPTY reflow behavior; a bare `{ backend: "conpty" }` can keep older wrapping heuristics enabled on modern Windows builds.
 - Do not store terminal session runtime state inside a `ConnectionProfile`. Connection profiles are persistent data; terminal tabs and session ids are runtime state.
 - Do not log passwords, private-key passphrases, or full command payloads.
@@ -299,7 +303,7 @@ type SerialTerminalOpenRequest = {
 - Run `node scripts/check-terminal-startup-output-source.mjs` after changing `TerminalPanel` startup output buffering or prompt deduplication.
 - Run `node scripts/check-terminal-interactive-pty-source.mjs` after changing `TerminalPanel` xterm options or local Windows terminal creation props.
 - Run `node scripts/check-terminal-resize-debounce-source.mjs` after changing `TerminalPanel` fit / resize observer / backend resize synchronization.
-- Run `node --test scripts/terminal-output-flow.test.mjs` after changing terminal output batching, xterm write scheduling, Docker text buffering, or their lifecycle cleanup.
+- Run `node --test scripts/terminal-output-flow.test.mjs scripts/terminal-stream.test.mjs` after changing terminal output batching, xterm write scheduling, Docker text buffering, or their lifecycle cleanup.
 - Run `node scripts/check-remote-file-editor-source.mjs` after changing `ConnectionDialog`, `WorkspaceShell` dialog test handlers, or connection command wrappers so the no-save dialog-test guard is checked.
 - Run `node scripts/check-remote-file-editor-source.mjs` after changing workspace terminal tab creation, so the same-connection new terminal path stays separate from the connection-preparation page.
 - Run `node scripts/check-workspace-ssh-activation-source.mjs` after changing workspace terminal tab creation or top-level workspace switching, so opening SSH from the local terminal workspace still reveals the SSH session.
@@ -347,7 +351,13 @@ listenTerminalOutput((event) => terminal.write(decode(event.data)));
 #### Correct
 
 ```tsx
-listenTerminalOutput((event) => terminalOutputQueue.enqueue(decode(event.data)));
+terminalEvents.bind(sessionId, {
+  output(event) {
+    terminalOutputQueue.enqueue(decode(event.data));
+    acks.track(terminalOutputQueue, event.output_cursor);
+  },
+  closed: finishStream,
+});
 ```
 
 ## Scenario: Remote File List Wrapper
@@ -387,7 +397,7 @@ invoke<RemoteFileEntry[]>("remote_file_list", {
 - `connectionId` is the persistent `ConnectionProfile.id`; do not send passwords, private-key passphrases, or raw SSH credential fields with file-list requests.
 - `path` is optional. Empty or missing path is allowed and is interpreted by Rust as the remote shell's default `.` path.
 - Response entries use the serialized `type` field, not Rust's internal `kind` field name.
-- Directories render before symlinks, files, and other entries. The frontend may sort defensively, but should not rely on receiving unsorted output.
+- Directories render before symlinks, files, and other entries. Apply the frontend locale comparison once when caching a directory listing. Hidden-file filtering and tree expansion preserve the cached order.
 - `TerminalPanel` may report current directory via `onCurrentDirectoryChange(tabId, path)` when terminal output contains `OSC 7` or when the user enters a simple `cd` command that can be resolved locally. When the file-panel locate action needs a fallback and `OSC 7` is absent, `WorkspaceShell` may ask the active tab for a locate-time xterm snapshot and inspect a few already-rendered lines for a high-confidence shell prompt path such as `user@host:/path$`.
 - The file panel must not automatically reload remote files on every terminal directory change. The toolbar locate action is manual: clicking it uses the active tab's stored path first and may fall back to a locate-time prompt snapshot only for that click. If no path can be resolved, the locate action must stay disabled or show an explanatory tooltip; it must not ask `TerminalPanel` to write any command.
 - When no Tauri runtime exists, preview-only fallback entries are acceptable so browser layout checks remain inspectable.
@@ -687,7 +697,9 @@ type RemoteFileTransferProgressEvent = {
 | Read returns or errors as binary / not UTF-8 / too large | Do not mount Monaco for editable content; show a non-editable state and preserve the file path context. |
 | File is opened twice | Activate the existing tab instead of creating duplicate Monaco models. |
 | Monaco content changes | Mark the tab dirty and keep `savedContent` plus last metadata unchanged until save succeeds. |
-| Save succeeds | Clear dirty state, update metadata, update saved content, and refresh the affected remote directory. |
+| Edit during a save | Keep the save in progress, prevent duplicate writes, and preserve close confirmation even when undo returns to the previous saved version. |
+| Save succeeds | Store the exact submitted content and returned metadata. Clear dirty state only if the current content still matches that snapshot. Refresh the affected directory. |
+| Tab closes and the same path reopens during a save | Keep the new tab independent of the previous write result, including errors and conflict prompts. |
 | Save returns `remote_file_conflict` | Keep local edits, show conflict UI, and offer reload, overwrite, or cancel. |
 | Save fails for another reason | Keep local edits dirty and show the error without closing the tab. |
 | Dirty tab close is requested | Show a confirmation dialog with save/discard/cancel semantics or an equivalent safe flow. |

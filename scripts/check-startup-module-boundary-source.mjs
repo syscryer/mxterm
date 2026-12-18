@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 
+const paneSource = readFileSync("src/features/connections/ConnectionPane.tsx", "utf8");
 const appSource = readFileSync("src/App.tsx", "utf8");
 const mainSource = readFileSync("src/main.tsx", "utf8");
 const shellSource = readFileSync("src/features/layout/WorkspaceShell.tsx", "utf8");
@@ -74,6 +75,9 @@ const startupHeavyImports = [
   ["../tools/DockerToolPanel", "DockerToolPanel"],
   ["../commands/CommandLibraryPanel", "CommandLibraryPanel"],
   ["../terminal/TerminalPanel", "TerminalPanel"],
+  ["../ai/AiAssistantPanelHost", "AiAssistantPanelHost"],
+  ["../editor/RemoteFileEditor", "RemoteFileEditor"],
+  ["../settings/terminalColorSchemesData", "Terminal theme catalog"],
   ["./VncViewerSurface", "VncViewerSurface"],
 ];
 
@@ -98,9 +102,15 @@ assertIncludes(
 );
 assertIncludes(
   shellSource,
-  "preloadSettingsViewComponent,",
-  "SettingsView idle prewarm must resolve the component, not only fetch its module.",
+  "onPreloadSettings: preloadSettingsOnIntent",
+  "Settings entry intent must prewarm the resolved component.",
 );
+for (const event of ["onFocus", "onPointerEnter"]) {
+  assertIncludes(paneSource, `${event}={onPreloadSettings}`, "Prewarm settings on keyboard and pointer intent.");
+}
+assertIncludes(shellSource, "if (!hasSshSession) return;", "Guard remote file prewarm with a connected SSH session.");
+assertIncludes(shellSource, "settings.terminalTheme.scheme === defaultTerminalColorSchemeId",
+  "The inline default terminal theme should not trigger a catalog download.");
 assertIncludes(
   shellSource,
   "const SettingsViewComponent = LoadedSettingsView ?? SettingsView;",

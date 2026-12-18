@@ -38,11 +38,13 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type ClipboardEvent,
   type ReactNode,
 } from "react";
 
+import type { RecentTerminalOutput } from "../terminal/terminalRecentOutput";
 import { copyTextToClipboard } from "../../shared/clipboard";
 import {
   aiChatSessionClear,
@@ -118,7 +120,7 @@ export interface AiAssistantPanelProps {
   contextRequestKey?: number;
   initialContexts?: AiContextBlock[];
   recentCommands: CommandHistoryEntry[];
-  recentTerminalOutput?: string | null;
+  recentTerminalOutput?: RecentTerminalOutput | null;
   sendShortcutBinding?: string | null;
   runningSendBehavior?: AiSettings["runningSendBehavior"];
   terminalDirectory?: string | null;
@@ -144,7 +146,8 @@ const selectedModelsStorageKey = "mxterm.ai.selectedModelsByProvider";
 const selectedReasoningLevelsStorageKey = "mxterm.ai.selectedReasoningLevelsByModel";
 const selectedLocalWorkspaceStorageKey = "mxterm.ai.selectedLocalWorkspace";
 const selectedRemoteWorkspacesStorageKey = "mxterm.ai.selectedRemoteWorkspacesByConnection";
-const agentTerminalOutputLimit = 20000;
+const noOutputSubscription = () => () => {};
+const noOutputAvailable = () => false;
 const maxImageAttachmentBytes = 12 * 1024 * 1024;
 const maxImageAttachments = 4;
 const maxTextAttachments = 8;
@@ -251,6 +254,11 @@ export function AiAssistantPanel({
   const [historyScopeOpen, setHistoryScopeOpen] = useState(false);
   const [historyScopeQuery, setHistoryScopeQuery] = useState("");
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const menuOutput = active && contextMenuOpen ? recentTerminalOutput : null;
+  const hasRecentOutput = useSyncExternalStore(
+    menuOutput?.subscribe ?? noOutputSubscription,
+    menuOutput?.hasText ?? noOutputAvailable,
+  );
   const [remoteWorkspaceDialogOpen, setRemoteWorkspaceDialogOpen] = useState(false);
   const [remoteWorkspaceDraft, setRemoteWorkspaceDraft] = useState("");
   const [remoteWorkspaceError, setRemoteWorkspaceError] = useState<string | null>(null);
@@ -716,7 +724,9 @@ export function AiAssistantPanel({
     setError(null);
     setNotice(null);
     const current = readAiScopeState(scopeKey);
-    const terminalOutput = (recentTerminalOutput || "").trim();
+    const terminalOutput = agentModeEnabled && !current.streamState?.request
+      ? recentTerminalOutput?.read().trim()
+      : null;
     const request: AiChatStreamStartRequest = {
       provider_config_id: selectedProvider.id,
       session_id: current.activeSessionId,
@@ -733,7 +743,7 @@ export function AiAssistantPanel({
             local_workspace_path: localWorkspace,
             mode: effectiveAgentMode,
             working_directory: connection ? effectiveRemoteWorkspace : terminalDirectory ?? null,
-            terminal_output: terminalOutput ? tailByChars(terminalOutput, agentTerminalOutputLimit) : null,
+            terminal_output: terminalOutput || null,
             terminal_session_id: terminalSessionId ?? null,
           }
         : null,
@@ -1054,7 +1064,7 @@ export function AiAssistantPanel({
   }
 
   function addRecentTerminalOutputContext() {
-    const content = (recentTerminalOutput || "").trim();
+    const content = recentTerminalOutput?.read().trim();
     if (!content) {
       return;
     }
@@ -2075,7 +2085,7 @@ export function AiAssistantPanel({
         </button>
         <button
           className="ai-context-menu-item"
-          disabled={!recentTerminalOutput?.trim()}
+          disabled={!hasRecentOutput}
           role="menuitem"
           type="button"
           onClick={() => {
