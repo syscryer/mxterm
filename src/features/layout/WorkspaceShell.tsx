@@ -209,7 +209,23 @@ function preloadSettingsOnIntent() {
   void preloadSettingsViewComponent().catch(() => undefined);
 }
 
+import { useRemoteFileEditorTabs } from "../editor/useRemoteFileEditorTabs";
+import { RemoteFileDocument } from "../editor/remoteFileDocument";
+import { createRemoteFileEditorActions } from "../editor/remoteFileEditorActions";
 import type { RemoteFileEditorTab } from "../editor/remoteFileEditorTypes";
+import {
+  createRemoteFileDeleteTarget,
+  createRemoteFileTabRename,
+  isClosableSavedRemoteFileTab,
+  isValidRemoteBaseName,
+  joinRemotePath,
+  remoteFileDeleteDescription,
+  remoteFileName,
+  remoteFileNameValidationMessage,
+  remoteFileTabId,
+  uniqueRemoteParentPaths,
+  type RemoteFileDeleteTarget,
+} from "../files/remoteFileActions";
 import { RemoteFileIcon } from "../files/RemoteFileIcon";
 import { defaultToolPanelTools } from "../../shared/ui/ToolPanelTabs";
 import type { RemoteFileTool, RemoteFileUploadItem } from "../files/RemoteFilePanel";
@@ -237,7 +253,6 @@ import {
 } from "../files/remoteFileMetadataPresentation";
 import type { AiContextBlock } from "../ai/aiTypes";
 import {
-  isRemotePathStrictDescendant,
   normalizeRemotePath,
   remotePathParent,
 } from "../files/remoteFilePaths";
@@ -621,11 +636,6 @@ type RemoteFileTextAction =
   | { action: "create-directory"; connectionId: string; parentPath: string }
   | { action: "create-file"; connectionId: string; parentPath: string }
   | { action: "rename"; connectionId: string; entry: RemoteFileEntry };
-
-interface RemoteFileDeleteTarget {
-  connectionId: string;
-  entries: RemoteFileEntry[];
-}
 
 type ConnectionFilter = "recent" | "all" | "favorites";
 
@@ -1027,7 +1037,7 @@ export function WorkspaceShell() {
   const terminalPromptDirectorySnapshotReadersRef = useRef(
     new Map<string, TerminalPromptDirectorySnapshotReader>(),
   );
-  const [remoteFileTabs, setRemoteFileTabs] = useState<RemoteFileEditorTab[]>([]);
+  const [remoteFileTabs, setRemoteFileTabs] = useRemoteFileEditorTabs();
   const [activeRemoteFileTabId, setActiveRemoteFileTabId] = useState<string | null>(null);
   const [terminalFileLayoutByConnectionId, setTerminalFileLayoutByConnectionId] =
     useState<Record<string, RemoteFileOpenMode>>({});
@@ -1045,7 +1055,6 @@ export function WorkspaceShell() {
   const [pendingConnectionSessionCloseIds, setPendingConnectionSessionCloseIds] =
     useState<string[] | null>(null);
   const [pendingRemoteFileConflict, setPendingRemoteFileConflict] = useState<RemoteFileMetadata | null>(null);
-  const savingRemoteFilesRef = useRef(new WeakSet<RemoteFileMetadata>());
   const [remoteFileDeleteTarget, setRemoteFileDeleteTarget] =
     useState<RemoteFileDeleteTarget | null>(null);
   const [remoteFileTextAction, setRemoteFileTextAction] = useState<RemoteFileTextAction | null>(null);
@@ -2268,15 +2277,9 @@ export function WorkspaceShell() {
   const pendingRemoteFileConflictTab = pendingRemoteFileConflict
     ? remoteFileTabs.find((tab) => tab.metadata === pendingRemoteFileConflict && tab.saveState === "conflict") || null
     : null;
-  const remoteFileDeleteEntries = remoteFileDeleteTarget
-    ? collapseRemoteFileDeleteEntries(remoteFileDeleteTarget.entries)
-    : [];
+  const remoteFileDeleteEntries = remoteFileDeleteTarget?.entries ?? [];
   const remoteFileDeleteAffectedTabs = remoteFileDeleteTarget
-    ? remoteFileTabs.filter((tab) =>
-        remoteFileDeleteEntries.some((entry) =>
-          isRemoteFileTabUnderEntry(tab, remoteFileDeleteTarget.connectionId, entry.path),
-        ),
-      )
+    ? remoteFileTabs.filter(remoteFileDeleteTarget.includesTab)
     : [];
   const remoteFileDeleteDirtyCount = remoteFileDeleteAffectedTabs.filter((tab) => tab.dirty).length;
   const shouldSuppressRdpEmbeddedHost =
@@ -2769,17 +2772,6 @@ export function WorkspaceShell() {
     return terminalDirectoriesRef.current[tabId] || null;
   }, [updateTerminalDirectory]);
 
-  function remoteFileTabId(connectionId: string, path: string) {
-    return `file:${connectionId}:${normalizeRemotePath(path)}`;
-  }
-
-  function updateRemoteFileTab(
-    tabId: string,
-    updater: (tab: RemoteFileEditorTab) => RemoteFileEditorTab,
-  ) {
-    setRemoteFileTabs((tabs) => tabs.map((tab) => (tab.id === tabId ? updater(tab) : tab)));
-  }
-
   function triggerRemoteFileRefresh(connectionId: string, path: string) {
     setRemoteFileRefreshRequest((request) => ({
       connectionId,
@@ -3122,14 +3114,13 @@ export function WorkspaceShell() {
     const tab: RemoteFileEditorTab = {
       connectionId: activeConnection.id,
       connectionName: activeConnection.name,
-      content: "",
+      document: new RemoteFileDocument(),
       dirty: false,
       error: null,
       id: remoteFileTabId(activeConnection.id, path),
       metadata: null,
       name: entry.name,
       path,
-      savedContent: "",
       saveState: "loading",
       statusMessage: "读取中",
     };
@@ -3137,7 +3128,7 @@ export function WorkspaceShell() {
     setRemoteFileTabs((tabs) => [...tabs, tab]);
     activateRemoteFileTab(tab);
 
-    void loadRemoteFileTab(activeConnection, path, tab.id);
+    void loadRemoteFileTab(tab);
   }
 
   function locateRemoteFileFolder(tabId: string) {
@@ -3152,151 +3143,25 @@ export function WorkspaceShell() {
     triggerRemoteFileLocate(tab.connectionId, remotePathParent(tab.path));
   }
 
-  async function loadRemoteFileTab(connection: ConnectionProfile, path: string, tabId: string) {
-    try {
-      const result = hasTauriRuntime()
-        ? await remoteFileRead(connection.id, path)
-        : previewRemoteFileRead(connection, path);
-      updateRemoteFileTab(tabId, (tab) => ({
-        ...tab,
-        content: result.content,
-        dirty: false,
-        error: null,
-        metadata: result.metadata,
-        name: result.name,
-        path: result.path,
-        savedContent: result.content,
-        saveState: "ready",
-        statusMessage: "就绪",
-      }));
-    } catch (error) {
-      updateRemoteFileTab(tabId, (tab) => ({
-        ...tab,
-        content: "",
-        dirty: false,
-        error: formatError(error),
-        saveState: "error",
-        statusMessage: formatError(error),
-      }));
-    }
-  }
-
-  function handleRemoteFileChange(tabId: string, content: string) {
-    updateRemoteFileTab(tabId, (tab) => {
-      if (tab.saveState === "saving") {
-        // Even undoing to the previous version can leave a change after this write succeeds.
-        return { ...tab, content, dirty: true };
-      }
-      const dirty = content !== tab.savedContent;
-      return {
-        ...tab,
-        content,
-        dirty,
-        saveState: dirty ? "dirty" : "ready",
-        statusMessage: dirty ? "已修改" : "就绪",
-      };
-    });
-  }
-
-  async function saveRemoteFile(tabId: string, overwrite = false) {
-    const tab = remoteFileTabs.find((item) => item.id === tabId);
-    if (!tab?.metadata || tab.saveState === "loading" || tab.saveState === "saving") {
-      return;
-    }
-
-    // Each read/write returns a fresh metadata object. Edits and renames retain it,
-    // but reopening the same path must never accept the previous tab's response.
-    const { content, metadata } = tab;
-    const saving = savingRemoteFilesRef.current;
-    if (saving.has(metadata)) {
-      return;
-    }
-    saving.add(metadata);
-    function updateVersion(updater: (item: RemoteFileEditorTab) => RemoteFileEditorTab) {
-      setRemoteFileTabs((tabs) => tabs.map((item) => item.metadata === metadata ? updater(item) : item));
-    }
-
-    updateVersion((item) => ({
-      ...item,
-      error: null,
-      saveState: "saving",
-      statusMessage: "保存中",
-    }));
-
-    try {
-      const result = hasTauriRuntime()
-        ? await remoteFileWrite({
-            connectionId: tab.connectionId,
-            content,
-            expectedMtime: metadata.mtime,
-            expectedSize: metadata.size,
-            overwrite,
-            path: tab.path,
-          })
-        : {
-            metadata: {
-              ...metadata,
-              mtime: Date.now(),
-              size: new TextEncoder().encode(content).length,
-            },
-          };
-      updateVersion((item) => {
-        const dirty = item.content !== content;
-        return {
-          ...item,
-          dirty,
-          error: null,
-          metadata: result.metadata,
-          savedContent: content,
-          saveState: dirty ? "dirty" : "saved",
-          statusMessage: dirty ? "已修改" : "已保存",
-        };
-      });
-      triggerRemoteFileRefresh(tab.connectionId, remotePathParent(tab.path));
-    } catch (error) {
-      const conflict = isRemoteFileConflict(error);
-      const message = formatError(error);
-      updateVersion((item) => ({
-        ...item,
-        dirty: item.content !== item.savedContent,
-        error: message,
-        saveState: conflict ? "conflict" : "error",
-        statusMessage: conflict ? "远端已变化" : message,
-      }));
-      if (conflict) {
-        setPendingRemoteFileConflict(metadata);
-      }
-    } finally {
-      saving.delete(metadata);
-    }
-  }
-
-  function reloadRemoteFile(tabId: string) {
-    const tab = remoteFileTabs.find((item) => item.id === tabId);
-    const connection = tab ? connectionById.get(tab.connectionId) : null;
-    if (!tab || !connection) {
-      return;
-    }
-
-    updateRemoteFileTab(tabId, (item) => ({
-      ...item,
-      error: null,
-      saveState: "loading",
-      statusMessage: "读取中",
-    }));
-    void loadRemoteFileTab(connection, tab.path, tabId);
-  }
-
-  function discardRemoteFileChanges(tabId: string) {
-    updateRemoteFileTab(tabId, (tab) => ({
-      ...tab,
-      content: tab.savedContent,
-      dirty: false,
-      error: null,
-      saveState: "ready",
-      statusMessage: "已放弃更改",
-    }));
-  }
+  const {
+    loadRemoteFileTab,
+    handleRemoteFileChange,
+    saveRemoteFile,
+    reloadRemoteFile,
+    discardRemoteFileChanges,
+  } = createRemoteFileEditorActions({
+    tabs: remoteFileTabs,
+    setTabs: setRemoteFileTabs,
+    read: async (tab) => hasTauriRuntime()
+      ? remoteFileRead(tab.connectionId, tab.path)
+      : previewRemoteFileRead(tab.connectionName, tab.path),
+    write: async (input, metadata) => hasTauriRuntime()
+      ? (await remoteFileWrite(input)).metadata
+      : { ...metadata, mtime: Date.now(), size: new TextEncoder().encode(input.content).length },
+    onSaved: (tab) => triggerRemoteFileRefresh(tab.connectionId, remotePathParent(tab.path)),
+    onConflict: setPendingRemoteFileConflict,
+    formatError,
+  });
 
   function clearRemoteFileSessionStateForConnections(closingConnectionIds: Set<string>) {
     const nextRemoteFileTabs = remoteFileTabs.filter(
@@ -3467,11 +3332,8 @@ export function WorkspaceShell() {
     if (!activeConnection) {
       return;
     }
-    const normalizedEntries = collapseRemoteFileDeleteEntries(entries);
-    if (normalizedEntries.length === 0) {
-      return;
-    }
-    setRemoteFileDeleteTarget({ connectionId: activeConnection.id, entries: normalizedEntries });
+    const target = createRemoteFileDeleteTarget(activeConnection.id, entries);
+    if (target.entries.length > 0) setRemoteFileDeleteTarget(target);
   }
 
   async function submitRemoteFileTextAction(event: FormEvent<HTMLFormElement>) {
@@ -3529,30 +3391,16 @@ export function WorkspaceShell() {
   }
 
   function renameRemoteFileTabs(connectionId: string, oldPath: string, newPath: string) {
-    const normalizedOldPath = normalizeRemotePath(oldPath);
-    const normalizedNewPath = normalizeRemotePath(newPath);
-    setRemoteFileTabs((tabs) =>
-      tabs.map((tab) => {
-        if (
-          tab.connectionId !== connectionId ||
-          (tab.path !== normalizedOldPath && !isRemotePathStrictDescendant(tab.path, normalizedOldPath))
-        ) {
-          return tab;
-        }
-        const nextPath = tab.path === normalizedOldPath
-          ? normalizedNewPath
-          : joinRemotePath(normalizedNewPath, tab.path.slice(normalizedOldPath.length + 1));
-        return {
-          ...tab,
-          id: remoteFileTabId(connectionId, nextPath),
-          name: remoteFileName(nextPath),
-          path: nextPath,
-        };
-      }),
-    );
-    if (activeRemoteFileTabId === remoteFileTabId(connectionId, normalizedOldPath)) {
-      setActiveRemoteFileTabId(remoteFileTabId(connectionId, normalizedNewPath));
-    }
+    const rename = createRemoteFileTabRename(connectionId, oldPath, newPath);
+    setRemoteFileTabs((tabs) => tabs.map(rename.tab));
+    setActiveRemoteFileTabId(rename.id);
+    setPendingRemoteFileCloseId(rename.id);
+    setActiveUnifiedTabByConnectionId((current) => {
+      const active = current[connectionId];
+      if (active?.kind !== "file") return current;
+      const id = rename.id(active.id);
+      return id === active.id ? current : { ...current, [connectionId]: { ...active, id } };
+    });
   }
 
   async function confirmRemoteFileDelete() {
@@ -3560,7 +3408,7 @@ export function WorkspaceShell() {
     if (!target) {
       return;
     }
-    const entries = collapseRemoteFileDeleteEntries(target.entries);
+    const { entries } = target;
     if (entries.length === 0) {
       setRemoteFileDeleteTarget(null);
       return;
@@ -3578,12 +3426,7 @@ export function WorkspaceShell() {
     for (const parentPath of uniqueRemoteParentPaths(entries)) {
       triggerRemoteFileRefresh(target.connectionId, parentPath);
     }
-    const nextRemoteFileTabs = remoteFileTabs.filter(
-      (tab) =>
-        !entries.some((entry) =>
-          isRemoteFileTabUnderEntry(tab, target.connectionId, entry.path),
-        ),
-    );
+    const nextRemoteFileTabs = remoteFileTabs.filter((tab) => !target.includesTab(tab));
     const removedActiveRemoteFileTab = Boolean(
       activeRemoteFileTabId &&
         remoteFileTabs.some((tab) => tab.id === activeRemoteFileTabId) &&
@@ -5415,6 +5258,26 @@ export function WorkspaceShell() {
       style: pane ? terminalSplitContentStyle(pane.bounds) : undefined,
       visible: isTerminalPanelVisible(binding.tabId, binding.kind),
     };
+  }
+
+  function renderRemoteFileEditors() {
+    return remoteFileTabs.map((tab) => (
+      <RemoteFileEditor
+        active={isRemoteFileEditorActive(tab.id)}
+        desktopPlatform={desktopPlatform}
+        fontFamily={terminalFontFamily}
+        fontSize={settings.appearance.terminalFontSize}
+        key={tab.id}
+        tab={tab}
+        themeMode={settings.appearance.themeMode}
+        onChange={handleRemoteFileChange}
+        onClose={closeRemoteFileTab}
+        onDiscard={discardRemoteFileChanges}
+        onLocateFolder={locateRemoteFileFolder}
+        onReload={reloadRemoteFile}
+        onSave={saveRemoteFile}
+      />
+    ));
   }
 
   function isRemoteFileEditorActive(tabId: string) {
@@ -8942,23 +8805,7 @@ export function WorkspaceShell() {
 
                   <section className="remote-editor-stack" aria-label="文件编辑器">
                     <Suspense fallback={<RemoteEditorLoadingFallback />}>
-                      {remoteFileTabs.map((tab) => (
-                        <RemoteFileEditor
-                          active={isRemoteFileEditorActive(tab.id)}
-                          desktopPlatform={desktopPlatform}
-                          fontFamily={terminalFontFamily}
-                          fontSize={settings.appearance.terminalFontSize}
-                          key={tab.id}
-                          tab={tab}
-                          themeMode={settings.appearance.themeMode}
-                          onChange={handleRemoteFileChange}
-                          onClose={closeRemoteFileTab}
-                          onDiscard={discardRemoteFileChanges}
-                          onLocateFolder={locateRemoteFileFolder}
-                          onReload={reloadRemoteFile}
-                          onSave={saveRemoteFile}
-                        />
-                      ))}
+                      {renderRemoteFileEditors()}
                     </Suspense>
                   </section>
                 </section>
@@ -9174,23 +9021,7 @@ export function WorkspaceShell() {
                   ) : null}
                   {isActiveTerminalFileUnified ? (
                     <Suspense fallback={<RemoteEditorLoadingFallback />}>
-                      {remoteFileTabs.map((tab) => (
-                        <RemoteFileEditor
-                          active={isRemoteFileEditorActive(tab.id)}
-                          desktopPlatform={desktopPlatform}
-                          fontFamily={terminalFontFamily}
-                          fontSize={settings.appearance.terminalFontSize}
-                          key={tab.id}
-                          tab={tab}
-                          themeMode={settings.appearance.themeMode}
-                          onChange={handleRemoteFileChange}
-                          onClose={closeRemoteFileTab}
-                          onDiscard={discardRemoteFileChanges}
-                          onLocateFolder={locateRemoteFileFolder}
-                          onReload={reloadRemoteFile}
-                          onSave={saveRemoteFile}
-                        />
-                      ))}
+                      {renderRemoteFileEditors()}
                     </Suspense>
                   ) : null}
                   {terminalTabs.map((tab) => {
@@ -13722,90 +13553,6 @@ function isCommandSenderRisky(command: string) {
   );
 }
 
-function isRemoteFileConflict(error: unknown) {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code: unknown }).code === "remote_file_conflict"
-  );
-}
-
-function isRemoteFileTabUnderEntry(
-  tab: RemoteFileEditorTab,
-  connectionId: string,
-  entryPath: string,
-) {
-  const normalizedEntryPath = normalizeRemotePath(entryPath);
-  return (
-    tab.connectionId === connectionId &&
-    (tab.path === normalizedEntryPath ||
-      isRemotePathStrictDescendant(tab.path, normalizedEntryPath))
-  );
-}
-
-function collapseRemoteFileDeleteEntries(entries: RemoteFileEntry[]) {
-  const byPath = new Map<string, RemoteFileEntry>();
-  for (const entry of entries) {
-    const path = normalizeRemotePath(entry.path);
-    byPath.set(path, { ...entry, path });
-  }
-
-  const orderedEntries = Array.from(byPath.values()).sort(
-    (left, right) => left.path.length - right.path.length || left.path.localeCompare(right.path),
-  );
-  const collapsed: RemoteFileEntry[] = [];
-  for (const entry of orderedEntries) {
-    const coveredByDirectory = collapsed.some(
-      (selected) =>
-        selected.type === "directory" &&
-        isRemotePathStrictDescendant(entry.path, selected.path),
-    );
-    if (!coveredByDirectory) {
-      collapsed.push(entry);
-    }
-  }
-  return collapsed;
-}
-
-function uniqueRemoteParentPaths(entries: RemoteFileEntry[]) {
-  return Array.from(new Set(entries.map((entry) => remotePathParent(entry.path))));
-}
-
-function remoteFileDeleteDescription(entries: RemoteFileEntry[], affectedTabs: number, dirtyTabs: number) {
-  const base =
-    entries.length === 1
-      ? `确认删除“${entries[0].path}”吗？这个操作无法撤销。`
-      : `确认删除选中的 ${entries.length.toString()} 个远程条目吗？这个操作无法撤销。`;
-  if (dirtyTabs > 0) {
-    return `${base} 将同时关闭 ${affectedTabs.toString()} 个已打开文件，其中 ${dirtyTabs.toString()} 个有未保存修改。`;
-  }
-  if (affectedTabs > 0) {
-    return `${base} 将同时关闭 ${affectedTabs.toString()} 个已打开文件。`;
-  }
-  return base;
-}
-
-function joinRemotePath(parentPath: string, name: string) {
-  const normalizedParent = normalizeRemotePath(parentPath);
-  const cleanName = name.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-  if (!cleanName) {
-    return normalizedParent;
-  }
-  return normalizeRemotePath(
-    normalizedParent === "/" ? `/${cleanName}` : `${normalizedParent}/${cleanName}`,
-  );
-}
-
-function remoteFileName(path: string) {
-  const normalizedPath = normalizeRemotePath(path);
-  if (normalizedPath === "/") {
-    return "/";
-  }
-  const parts = normalizedPath.split("/").filter(Boolean);
-  return parts[parts.length - 1] || normalizedPath;
-}
-
 function localPathName(path: string) {
   const normalizedPath = path.replace(/\\/g, "/").replace(/\/+$/, "");
   return normalizedPath.split("/").filter(Boolean).pop() || "upload";
@@ -13824,11 +13571,11 @@ function previewRemoteFileMetadata(path: string): RemoteFileMetadata {
 }
 
 function previewRemoteFileRead(
-  connection: ConnectionProfile,
+  connectionName: string,
   path: string,
 ): RemoteFileReadResult {
   const normalizedPath = normalizeRemotePath(path);
-  const content = previewRemoteFileContent(normalizedPath, connection.name);
+  const content = previewRemoteFileContent(normalizedPath, connectionName);
   const metadata: RemoteFileMetadata = {
     mtime: Date.now(),
     name: remoteFileName(normalizedPath),
@@ -13887,31 +13634,8 @@ function toRemoteFileConflictPolicy(
   return policy === "ask" ? "rename" : policy;
 }
 
-function isClosableSavedRemoteFileTab(tab: RemoteFileEditorTab) {
-  return !tab.dirty && (tab.saveState === "ready" || tab.saveState === "saved");
-}
-
 async function copyText(text: string) {
   await copyTextToClipboard(text);
-}
-
-function isValidRemoteBaseName(name: string) {
-  const trimmed = name.trim();
-  return Boolean(trimmed) && trimmed !== "." && trimmed !== ".." && !/[\\/]/.test(trimmed);
-}
-
-function remoteFileNameValidationMessage(name: string) {
-  const trimmed = name.trim();
-  if (!trimmed) {
-    return "请输入名称。";
-  }
-  if (trimmed === "." || trimmed === "..") {
-    return "名称不能是 . 或 ..。";
-  }
-  if (/[\\/]/.test(trimmed)) {
-    return "这里只能填写名称，不能包含路径。";
-  }
-  return "请输入有效名称。";
 }
 
 function getFileRelativePath(file: File) {

@@ -12751,6 +12751,7 @@ body.vnc-runner-window-body {
 }
 
 .remote-file-tree {
+  overflow-anchor: none;
   min-width: max-content;
   min-height: 100%;
 }
@@ -16742,6 +16743,12 @@ body.vnc-runner-window-body {
   color: var(--mx-subtle);
   font-size: 12px;
   line-height: 1.45;
+}
+
+.remote-file-empty-row {
+  height: 26px;
+  padding-block: 4px;
+  white-space: nowrap;
 }
 
 .file-panel-error {

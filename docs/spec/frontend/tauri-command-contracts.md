@@ -663,7 +663,9 @@ type RemoteFileTransferProgressEvent = {
 - Wrapper request keys must match Rust exactly: `connection_id`, `path`, `content`, `expected_mtime`, `expected_size`, `overwrite`, `new_path`, `recursive`, `conflict_policy`, `target_dir`, `root_name`, `archive_content`, `local_path`, `file_name`, `chunk`, `keep_archive`, `directory`, `download_root`, `group_by_session`, `keep_archives`, `session_name`, `timestamp_directory`, `timestamp_name`, and `transfer_id`.
 - `connectionId` is always the saved `ConnectionProfile.id`. Do not send host, username, password, private-key path, or passphrase from React for file editor commands.
 - `WorkspaceShell` owns open file tabs and must de-duplicate by `connectionId + path`; opening the same file again activates the existing tab.
-- `RemoteFileEditor` owns Monaco lifecycle only. Command calls, dirty close confirmation, save conflict dialogs, and tree refresh orchestration stay in `WorkspaceShell` / file panel integration.
+- Only the lazy `RemoteFileEditor` loads Monaco at runtime. Each open tab retains its editor and model across layout changes and renames. Release both on close, successful reload, or discard. Keep command calls, close confirmation, conflict dialogs, and tree refresh in the workspace integration.
+- Monaco owns the working text. Track the saved version and notify React on dirty transitions. Take the write snapshot once at save time. For equal-length edits that may restore the saved text, compare after an idle pause or at save time. Never copy the full text on every keystroke.
+- Match asynchronous read and write responses to the original document instance. A reopened path must not inherit content, metadata, errors, or conflict dialogs from an earlier instance.
 - Save must send the last opened/saved `metadata.mtime` and `metadata.size` as `expectedMtime` and `expectedSize`. Use `overwrite: true` only after the user chooses to overwrite a conflict.
 - Dirty file close must use the project dialog pattern, not `window.confirm`, so unsaved edits are not silently lost and styling stays consistent.
 - Binary or too-large read failures must not create an editable Monaco model. Keep the tab content safe and show retry/close or download-oriented UI.
@@ -695,6 +697,7 @@ type RemoteFileTransferProgressEvent = {
 | `connectionId` is blank or unknown | Show the command error and keep the tab/tree state intact. Do not retry with credential fields from React. |
 | `path` is blank for read/write/create/rename/delete/upload/download | Surface the Rust `remote_file_path_missing` message near the initiating UI. |
 | Read returns or errors as binary / not UTF-8 / too large | Do not mount Monaco for editable content; show a non-editable state and preserve the file path context. |
+| Reload fails | Preserve the current model, edits, dirty flag and metadata. Keep the editor read-only until retry succeeds and block writes from both the toolbar and keyboard. |
 | File is opened twice | Activate the existing tab instead of creating duplicate Monaco models. |
 | Monaco content changes | Mark the tab dirty and keep `savedContent` plus last metadata unchanged until save succeeds. |
 | Edit during a save | Keep the save in progress, prevent duplicate writes, and preserve close confirmation even when undo returns to the previous saved version. |

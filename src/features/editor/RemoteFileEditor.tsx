@@ -47,7 +47,7 @@ interface RemoteFileEditorProps {
   fontSize: number;
   tab: RemoteFileEditorTab;
   themeMode: ThemeMode;
-  onChange: (tabId: string, content: string) => void;
+  onChange: (document: RemoteFileEditorTab["document"], dirty: boolean) => void;
   onClose: (tabId: string) => void;
   onDiscard: (tabId: string) => void;
   onLocateFolder: (tabId: string) => void;
@@ -71,10 +71,11 @@ export function RemoteFileEditor({
 }: RemoteFileEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const modelRef = useRef<monaco.editor.ITextModel | null>(null);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
-  const applyingContentRef = useRef(false);
+  const hasDocument = Boolean(tab.metadata);
+  const readFailed = tab.saveState === "read-error";
+  const readOnly = tab.saveState === "loading" || readFailed;
   const layoutFrameRef = useRef<number | null>(null);
   const [systemPrefersDark, setSystemPrefersDark] = useState(readSystemPrefersDark);
   const editorTheme = resolveRemoteEditorTheme(desktopPlatform, themeMode, systemPrefersDark);
@@ -98,15 +99,26 @@ export function RemoteFileEditor({
   }, []);
 
   useEffect(() => {
-    if (!hostRef.current) {
-      return;
-    }
-
-    const uri = monaco.Uri.parse(`mxterm-remote://${encodeURIComponent(tab.connectionId)}${tab.path}`);
-    const model =
-      monaco.editor.getModel(uri) ||
-      monaco.editor.createModel(tab.content, remoteFileLanguageForPath(tab.path), uri);
-    const editor = monaco.editor.create(hostRef.current, {
+    if (!hostRef.current || !hasDocument) return;
+    const file = tab.document;
+    const language = remoteFileLanguageForPath(tab.path);
+    const model = file.getOrCreateModel((content) => monaco.editor.createModel(
+      content,
+      language,
+      monaco.Uri.from({
+        scheme: "mxterm-remote",
+        authority: encodeURIComponent(tab.connectionId),
+        path: tab.path,
+        query: file.resourceId,
+      }),
+    ));
+    if (model.getLanguageId() !== language) monaco.editor.setModelLanguage(model, language);
+    // Layout switches move the existing Monaco container, including its cursor,
+    // undo stack and pending editor contributions, to the new React host.
+    const container = file.editor?.getContainerDomNode() ?? document.createElement("div");
+    container.classList.add("remote-file-monaco");
+    hostRef.current.appendChild(container);
+    const editor = file.editor ?? monaco.editor.create(container, {
       automaticLayout: true,
       contextmenu: true,
       cursorBlinking: "smooth",
@@ -116,6 +128,7 @@ export function RemoteFileEditor({
       lineNumbers: "on",
       minimap: { enabled: false },
       model,
+      readOnly,
       padding: { top: 10, bottom: 10 },
       renderLineHighlight: "line",
       scrollBeyondLastLine: false,
@@ -124,14 +137,16 @@ export function RemoteFileEditor({
       wordWrap: "off",
     });
 
-    modelRef.current = model;
+    file.editor = editor;
     editorRef.current = editor;
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => onSaveRef.current(tab.id));
-    const changeDisposable = model.onDidChangeContent(() => {
-      if (!applyingContentRef.current) {
-        onChangeRef.current(tab.id, model.getValue());
-      }
+    const saveAction = editor.addAction({
+      id: "mxterm.save",
+      label: "保存",
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
+      run: () => onSaveRef.current(tab.id),
     });
+    const notify = (dirty: boolean) => onChangeRef.current(file, dirty);
+    const changeDisposable = model.onDidChangeContent(() => file.onEdit(notify));
 
     return () => {
       if (layoutFrameRef.current !== null) {
@@ -139,12 +154,11 @@ export function RemoteFileEditor({
         layoutFrameRef.current = null;
       }
       changeDisposable.dispose();
-      editor.dispose();
-      model.dispose();
+      saveAction.dispose();
+      container.remove();
       editorRef.current = null;
-      modelRef.current = null;
     };
-  }, [scheduleEditorLayout, tab.connectionId, tab.id, tab.path]);
+  }, [hasDocument, tab.document, tab.connectionId, tab.id, tab.path]);
 
   useEffect(() => {
     monaco.editor.setTheme(editorTheme);
@@ -164,28 +178,8 @@ export function RemoteFileEditor({
   }, [desktopPlatform, themeMode]);
 
   useEffect(() => {
-    const model = modelRef.current;
-    if (!model || model.getValue() === tab.content) {
-      return;
-    }
-
-    applyingContentRef.current = true;
-    model.setValue(tab.content);
-    applyingContentRef.current = false;
-    scheduleEditorLayout();
-  }, [scheduleEditorLayout, tab.content]);
-
-  useEffect(() => {
-    const model = modelRef.current;
-    if (!model) {
-      return;
-    }
-    const language = remoteFileLanguageForPath(tab.path);
-    if (model.getLanguageId() !== language) {
-      monaco.editor.setModelLanguage(model, language);
-    }
-    scheduleEditorLayout();
-  }, [scheduleEditorLayout, tab.path]);
+    editorRef.current?.updateOptions({ readOnly });
+  }, [readOnly]);
 
   useEffect(() => {
     const editor = editorRef.current;
@@ -202,7 +196,7 @@ export function RemoteFileEditor({
       scheduleEditorLayout();
       editorRef.current?.focus();
     }
-  }, [active, scheduleEditorLayout]);
+  }, [active, hasDocument, scheduleEditorLayout, tab.document, tab.path]);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -215,21 +209,21 @@ export function RemoteFileEditor({
     scheduleEditorLayout();
 
     return () => observer.disconnect();
-  }, [scheduleEditorLayout]);
+  }, [hasDocument, scheduleEditorLayout]);
 
   return (
     <section
       className={`remote-file-editor ${active ? "" : "is-hidden"}`}
       aria-label={`${tab.name} 文件编辑器`}
     >
-      <header className="remote-file-editor-compactbar" data-state={tab.saveState}>
+      <header className="remote-file-editor-compactbar" data-state={readFailed ? "error" : tab.saveState}>
         <div className="remote-file-editor-path" title={tab.path}>
           <span className="remote-file-editor-path-text">{tab.path}</span>
-          <span className="remote-file-editor-status" data-state={tab.saveState} aria-live="polite">
+          <span className="remote-file-editor-status" data-state={readFailed ? "error" : tab.saveState} aria-live="polite">
             {tab.saveState === "loading" || tab.saveState === "saving" ? (
               <Loader2 className="ui-icon spin" aria-hidden="true" />
             ) : null}
-            {tab.saveState === "error" || tab.saveState === "conflict" ? (
+            {readFailed || tab.saveState === "error" || tab.saveState === "conflict" ? (
               <AlertTriangle className="ui-icon" aria-hidden="true" />
             ) : null}
             <span>{remoteFileStatusLabel(tab)}</span>
@@ -251,7 +245,7 @@ export function RemoteFileEditor({
               className="mini-action"
               type="button"
               aria-label="保存"
-              disabled={tab.saveState === "loading" || tab.saveState === "saving" || !tab.dirty}
+              disabled={readOnly || tab.saveState === "saving" || !tab.dirty}
               onClick={() => onSave(tab.id)}
             >
               {tab.saveState === "saving" ? (
@@ -277,7 +271,7 @@ export function RemoteFileEditor({
               className="mini-action"
               type="button"
               aria-label="放弃更改"
-              disabled={!tab.dirty || tab.saveState === "saving"}
+              disabled={readOnly || !tab.dirty || tab.saveState === "saving"}
               onClick={() => onDiscard(tab.id)}
             >
               <RotateCcw className="ui-icon" aria-hidden="true" />
@@ -288,6 +282,7 @@ export function RemoteFileEditor({
               className="mini-action"
               type="button"
               aria-label="查找"
+              disabled={!hasDocument}
               onClick={() => void editorRef.current?.getAction("actions.find")?.run()}
             >
               <Search className="ui-icon" aria-hidden="true" />
@@ -300,7 +295,13 @@ export function RemoteFileEditor({
           </Tooltip>
         </div>
       </header>
-      <div className="remote-file-monaco" ref={hostRef} />
+      {hasDocument ? (
+        <div className="remote-file-monaco" ref={hostRef} />
+      ) : (
+        <p className="file-panel-empty" role="status">
+          {readFailed ? `${tab.error} 可点击“重新加载”重试或关闭文件。` : "读取中…"}
+        </p>
+      )}
     </section>
   );
 }

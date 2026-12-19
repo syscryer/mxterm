@@ -469,7 +469,8 @@ impl RemoteExecSessionPool {
                     )
                 })
                 .collect::<Vec<_>>();
-            candidates.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+            candidates
+                .sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
 
             candidates
                 .into_iter()
@@ -610,8 +611,7 @@ mod tests {
         RemoteExecSessionPool, RemoteExecSessionPoolOptions, RemoteExecUseGuard,
     };
     use crate::connections::{
-        ConnectionAdvancedConfig, ConnectionAuthKind, ConnectionJumpConfig,
-        ConnectionProxyConfig,
+        ConnectionAdvancedConfig, ConnectionAuthKind, ConnectionJumpConfig, ConnectionProxyConfig,
     };
     use crate::known_hosts::host_key_info;
     use crate::ssh_config::ResolvedSshConfig;
@@ -656,7 +656,11 @@ mod tests {
         ) -> Result<(), Self::Error> {
             session.channel_success(channel)?;
             let command_text = String::from_utf8_lossy(command).to_string();
-            self.state.seen_commands.lock().unwrap().push(command_text.clone());
+            self.state
+                .seen_commands
+                .lock()
+                .unwrap()
+                .push(command_text.clone());
 
             match command_text.as_str() {
                 "first_wait" => {
@@ -838,7 +842,9 @@ mod tests {
                         let host = cfg_a.host.clone();
                         let key = key_a.clone();
                         let state = state_a.clone();
-                        async move { Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await) }
+                        async move {
+                            Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await)
+                        }
                     })
                     .await
             });
@@ -849,9 +855,14 @@ mod tests {
 
             let second = tokio::time::timeout(
                 Duration::from_secs(3),
-                pool.exec_with_connector(&config, "second_release", RemoteExecRetry::None, || async {
-                    panic!("second command should reuse existing pooled connection");
-                }),
+                pool.exec_with_connector(
+                    &config,
+                    "second_release",
+                    RemoteExecRetry::None,
+                    || async {
+                        panic!("second command should reuse existing pooled connection");
+                    },
+                ),
             )
             .await
             .unwrap()
@@ -892,14 +903,21 @@ mod tests {
             let slow_task = tokio::spawn(async move {
                 tokio::time::timeout(
                     Duration::from_millis(200),
-                    pool_slow.exec_with_connector(&cfg_slow, "slow_hang", RemoteExecRetry::None, || {
-                        let root = root_slow.clone();
-                        let secrets = Arc::clone(&secrets_slow);
-                        let host = cfg_slow.host.clone();
-                        let key = key_slow.clone();
-                        let state = state_slow.clone();
-                        async move { Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await) }
-                    }),
+                    pool_slow.exec_with_connector(
+                        &cfg_slow,
+                        "slow_hang",
+                        RemoteExecRetry::None,
+                        || {
+                            let root = root_slow.clone();
+                            let secrets = Arc::clone(&secrets_slow);
+                            let host = cfg_slow.host.clone();
+                            let key = key_slow.clone();
+                            let state = state_slow.clone();
+                            async move {
+                                Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await)
+                            }
+                        },
+                    ),
                 )
                 .await
             });
@@ -912,9 +930,14 @@ mod tests {
             let cfg_fast = config.clone();
             let fast_task = tokio::spawn(async move {
                 pool_fast
-                    .exec_with_connector(&cfg_fast, "fast_sibling", RemoteExecRetry::None, || async {
-                        panic!("sibling should share existing connection");
-                    })
+                    .exec_with_connector(
+                        &cfg_fast,
+                        "fast_sibling",
+                        RemoteExecRetry::None,
+                        || async {
+                            panic!("sibling should share existing connection");
+                        },
+                    )
                     .await
             });
 
@@ -974,7 +997,9 @@ mod tests {
                         let host = cfg_a.host.clone();
                         let key = key_a.clone();
                         let state = state_a_clone.clone();
-                        async move { Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await) }
+                        async move {
+                            Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await)
+                        }
                     })
                     .await
             });
@@ -985,20 +1010,23 @@ mod tests {
 
             // Adding another connection when cache size is 1 must skip busy conn-busy
             // without blocking on its in-flight channel.
-            let fresh_b = tokio::time::timeout(
-                Duration::from_secs(3),
-                pool.exec_with_connector(&config_b, "fast_b", RemoteExecRetry::None, || {
-                    let root = root.path().to_path_buf();
-                    let secrets = Arc::clone(&secrets);
-                    let host = config_b.host.clone();
-                    let key = key.clone();
-                    let state = state_b.clone();
-                    async move { Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await) }
-                }),
-            )
-            .await
-            .unwrap()
-            .unwrap();
+            let fresh_b =
+                tokio::time::timeout(
+                    Duration::from_secs(3),
+                    pool.exec_with_connector(&config_b, "fast_b", RemoteExecRetry::None, || {
+                        let root = root.path().to_path_buf();
+                        let secrets = Arc::clone(&secrets);
+                        let host = config_b.host.clone();
+                        let key = key.clone();
+                        let state = state_b.clone();
+                        async move {
+                            Ok(connect_virtual_exec(&root, &secrets, &host, &key, state).await)
+                        }
+                    }),
+                )
+                .await
+                .unwrap()
+                .unwrap();
             assert_eq!(fresh_b.stdout, b"OK:fast_b");
 
             // Detached eviction must return immediately and must not interrupt the

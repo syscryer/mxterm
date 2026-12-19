@@ -84,3 +84,55 @@ export function shouldShowRemoteDirectoryEmptyRow({
 }) {
   return loaded && !loading && childCount === 0;
 }
+
+export interface RemoteFileTreeRow {
+  depth: number;
+  entry: RemoteFileEntry;
+  empty?: boolean;
+}
+
+// The index covers the entire expanded tree, including rows outside the DOM.
+// Empty-folder hints consume a row but are never selection or reveal targets.
+export function buildRemoteFileTree(
+  entries: RemoteFileEntry[],
+  directoryEntries: Record<string, RemoteFileEntry[]>,
+  expanded: Record<string, boolean>,
+  showHidden: boolean,
+  loadingPath: string | null,
+) {
+  const rows: RemoteFileTreeRow[] = [];
+  const indexByPath = new Map<string, number>();
+  function append(children: RemoteFileEntry[], depth: number) {
+    for (const entry of children) {
+      indexByPath.set(normalizeRemotePath(entry.path), rows.length);
+      rows.push({ depth, entry });
+      if (entry.type !== "directory" || !expanded[entry.path]) continue;
+      const listing = directoryEntries[entry.path];
+      if (!listing) continue;
+      const visible = visibleEntries(listing, showHidden);
+      if (shouldShowRemoteDirectoryEmptyRow({
+        childCount: visible.length,
+        loaded: true,
+        loading: loadingPath === entry.path,
+      })) {
+        rows.push({ depth, entry, empty: true });
+      } else if (visible.length) {
+        append(visible, depth + 1);
+      }
+    }
+  }
+  append(entries, 0);
+  return { rows, indexByPath };
+}
+
+export function selectedEntriesInVisibleOrder(
+  selectedEntriesByPath: Record<string, RemoteFileEntry>,
+  indexByPath: Map<string, number>,
+) {
+  return Object.keys(selectedEntriesByPath).sort((a, b) => {
+    const left = indexByPath.get(a);
+    const right = indexByPath.get(b);
+    if (left === undefined && right === undefined) return a < b ? -1 : a > b ? 1 : 0;
+    return (left ?? Infinity) - (right ?? Infinity);
+  }).map((path) => selectedEntriesByPath[path]);
+}

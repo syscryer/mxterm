@@ -1,3 +1,4 @@
+import type { RemoteFileDocument } from "./remoteFileDocument";
 import type { RemoteFileMetadata } from "../files/remoteFileTypes";
 
 export type RemoteFileSaveState =
@@ -6,13 +7,14 @@ export type RemoteFileSaveState =
   | "dirty"
   | "saving"
   | "saved"
+  | "read-error"
   | "error"
   | "conflict";
 
 export interface RemoteFileEditorTab {
   connectionId: string;
   connectionName: string;
-  content: string;
+  document: RemoteFileDocument;
   dirty: boolean;
   error: string | null;
   id: string;
@@ -20,6 +22,5 @@ export interface RemoteFileEditorTab {
   name: string;
   path: string;
   saveState: RemoteFileSaveState;
-  savedContent: string;
   statusMessage: string | null;
 }

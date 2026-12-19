@@ -421,7 +421,10 @@ impl HttpState {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let key = (scope.to_string(), request_id.to_string());
-        if tasks.get(&key).is_some_and(|(active_seq, _)| *active_seq == seq) {
+        if tasks
+            .get(&key)
+            .is_some_and(|(active_seq, _)| *active_seq == seq)
+        {
             tasks.remove(&key);
         }
     }
@@ -1719,7 +1722,10 @@ mod tests {
             }
         }
 
-        let state = HttpState::new(PathBuf::from("."), mcp::hash_remote_token("mx_remote_token"));
+        let state = HttpState::new(
+            PathBuf::from("."),
+            mcp::hash_remote_token("mx_remote_token"),
+        );
         let (sse_tx, mut sse_rx) = mpsc::unbounded_channel::<String>();
         {
             let mut sessions = state.sse_sessions.lock().unwrap();
@@ -1795,9 +1801,11 @@ mod tests {
                 cancel_body.len(),
                 cancel_body
             );
-            let status_cancel =
-                raw_http_status_line(state.clone(), cancel_http.as_bytes()).await;
-            assert!(status_cancel.starts_with("HTTP/1.1 202 "), "{status_cancel}");
+            let status_cancel = raw_http_status_line(state.clone(), cancel_http.as_bytes()).await;
+            assert!(
+                status_cancel.starts_with("HTTP/1.1 202 "),
+                "{status_cancel}"
+            );
 
             tokio::task::yield_now().await;
             assert!(slow_dropped.load(Ordering::SeqCst));
@@ -1877,7 +1885,10 @@ mod tests {
 
     #[test]
     fn http_health_is_reachable_without_token_but_mcp_is_not() {
-        let state = HttpState::new(PathBuf::from("."), mcp::hash_remote_token("mx_remote_token"));
+        let state = HttpState::new(
+            PathBuf::from("."),
+            mcp::hash_remote_token("mx_remote_token"),
+        );
         tauri::async_runtime::block_on(async move {
             let health = raw_http_status_line(
                 state.clone(),

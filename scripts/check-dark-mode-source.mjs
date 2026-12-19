@@ -208,8 +208,8 @@ if (!systemConnectionRowBlock || !systemConnectionRowBlock.includes("transition:
 const terminalSchemeHoverIndex = appCss.indexOf(".terminal-scheme-card:hover {");
 const terminalSchemeHoverBlock =
   terminalSchemeHoverIndex >= 0 ? appCss.slice(terminalSchemeHoverIndex, appCss.indexOf("\n}", terminalSchemeHoverIndex)) : "";
-if (!terminalSchemeHoverBlock || !terminalSchemeHoverBlock.includes("#fbfcfe")) {
-  throw new Error("terminal scheme card light hover baseline should remain explicit for regression checks");
+if (!terminalSchemeHoverBlock || !terminalSchemeHoverBlock.includes("background: color-mix(in srgb, var(--mx-primary) 4%, var(--mx-panel))")) {
+  throw new Error("terminal scheme card light hover should use the shared primary and panel tokens");
 }
 
 for (const [label, startNeedle] of [

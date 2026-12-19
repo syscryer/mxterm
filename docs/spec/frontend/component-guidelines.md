@@ -267,6 +267,11 @@ Ant Design, Mantine, or similar libraries just to fix one modal or button.
   listing. These explicit reveal actions should also scroll the rendered target
   folder row into view after async ancestor loads complete; ordinary manual tree
   expand/collapse should not auto-scroll or replay an earlier pending reveal.
+- File trees and Docker container lists share the fixed-row viewport helpers in
+  `src/shared/ui/`. Window the DOM only. Keep a full index of expanded file rows
+  for selection and reveal, including space for empty-folder hints. Scroll to
+  offscreen paths by index before aligning the mounted button. Keep the open
+  menu, drag source, focused row and adjacent tab stops mounted during scroll.
 - Remote file selection should stay compatible with the tree's directory
   navigation model. Plain directory-row clicks expand/collapse and update the
   active directory; selection uses Explorer-style modifiers (`Ctrl` / `Meta` to

@@ -3,20 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import ts from "typescript";
 
-async function loadModule() {
-  const sourceUrl = new URL("../src/features/tools/dockerVirtualization.ts", import.meta.url);
-  const sourceText = await readFile(sourceUrl, "utf8");
-  const output = ts.transpileModule(sourceText, {
-    compilerOptions: {
-      target: ts.ScriptTarget.ES2020,
-      module: ts.ModuleKind.ESNext,
-      jsx: ts.JsxEmit.ReactJSX,
-    },
-    fileName: sourceUrl.pathname,
-  });
-  const moduleUrl = `data:text/javascript;charset=utf-8,${encodeURIComponent(output.outputText)}`;
-  return import(moduleUrl);
-}
+import { calculateDockerVirtualWindow } from "../src/features/tools/dockerVirtualization.ts";
 
 async function loadRefreshStrategyModule() {
   const sourceUrl = new URL("../src/features/tools/dockerRefreshStrategy.ts", import.meta.url);
@@ -34,8 +21,6 @@ async function loadRefreshStrategyModule() {
 }
 
 test("calculates a clipped docker container render window", async () => {
-  const { calculateDockerVirtualWindow } = await loadModule();
-
   const window = calculateDockerVirtualWindow({
     itemCount: 276,
     scrollTop: 420,
@@ -53,8 +38,6 @@ test("calculates a clipped docker container render window", async () => {
 });
 
 test("keeps the window small when the list is huge", async () => {
-  const { calculateDockerVirtualWindow } = await loadModule();
-
   const window = calculateDockerVirtualWindow({
     itemCount: 276,
     scrollTop: 8400,

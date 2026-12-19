@@ -37,7 +37,6 @@ import {
 } from "lucide-react";
 import {
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -87,7 +86,8 @@ import { TabContextMenu, type TabContextMenuAction } from "../../shared/ui/TabCo
 import { Tooltip } from "../../shared/ui/Tooltip";
 import { TunnelPanel } from "../tunnels/TunnelPanel";
 import { planDockerInitialRefresh, shouldRunDockerAutoRefresh } from "./dockerRefreshStrategy";
-import { calculateDockerVirtualWindow } from "./dockerVirtualization";
+import { useVirtualViewport } from "../../shared/ui/useVirtualViewport";
+import { calculateDockerVirtualWindow, dockerRowStep } from "./dockerVirtualization";
 import type {
   DockerContainerAction,
   DockerContainerDetail,
@@ -2289,34 +2289,7 @@ function ContainerList({
   onRunAction: (container: DockerContainerSummary, action: DockerContainerAction) => void;
 }) {
   const scrollportRef = useRef<HTMLDivElement | null>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(640);
-
-  useLayoutEffect(() => {
-    const node = scrollportRef.current;
-    if (!node) {
-      return;
-    }
-
-    const syncViewport = () => {
-      const nextViewportHeight = node.clientHeight || 640;
-      setViewportHeight((current) => (current === nextViewportHeight ? current : nextViewportHeight));
-      setScrollTop((current) => {
-        const nextScrollTop = node.scrollTop;
-        return current === nextScrollTop ? current : nextScrollTop;
-      });
-    };
-
-    syncViewport();
-    if (typeof ResizeObserver === "undefined") {
-      return;
-    }
-
-    const observer = new ResizeObserver(() => syncViewport());
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [containers.length, loading]);
-
+  const { scrollTop, viewportHeight } = useVirtualViewport(scrollportRef, dockerRowStep, containers.length);
   const virtualWindow = useMemo(
     () =>
       calculateDockerVirtualWindow({
@@ -2347,7 +2320,6 @@ function ContainerList({
       <div
         ref={scrollportRef}
         className="docker-container-scrollport"
-        onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
       >
         <div
           className="docker-container-window"

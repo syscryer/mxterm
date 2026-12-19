@@ -36,6 +36,8 @@ import {
 import type { ConnectionProfile } from "../connections/connectionTypes";
 import { remoteFileList, remoteFileMetadata } from "../../shared/tauri/commands";
 import { hasTauriRuntime } from "../../shared/tauri/runtime";
+import { calculateVirtualWindow } from "../../shared/ui/virtualWindow";
+import { useVirtualViewport } from "../../shared/ui/useVirtualViewport";
 import { Tooltip } from "../../shared/ui/Tooltip";
 import { ToolPanelTabs, defaultToolPanelTools, type ToolPanelTool } from "../../shared/ui/ToolPanelTabs";
 import { RemoteFileIcon } from "./RemoteFileIcon";
@@ -45,7 +47,8 @@ import {
   normalizeRemotePath,
   remotePathAncestors,
   remotePathParent,
-  shouldShowRemoteDirectoryEmptyRow,
+  buildRemoteFileTree,
+  selectedEntriesInVisibleOrder,
   sortRemoteFileEntries,
   visibleEntries,
 } from "./remoteFilePaths";
@@ -128,10 +131,7 @@ interface DataTransferItemWithEntry {
   webkitGetAsEntry?: () => FileSystemEntryLike | null;
 }
 
-interface RemoteFileVisibleRow {
-  depth: number;
-  entry: RemoteFileEntry;
-}
+const fileRowHeight = 26;
 
 interface RemoteFileInfoTarget {
   cacheKey: string;
@@ -251,6 +251,9 @@ function RemoteFilePanelComponent({
   const remoteFileMetadataRequestRef = useRef(new Map<string, Promise<RemoteFileEntryMetadata>>());
   const remoteFileMetadataGenerationRef = useRef(new Map<string, number>());
   const fileListRef = useRef<HTMLDivElement | null>(null);
+  const [focusedPath, setFocusedPath] = useState<string | null>(null);
+  const [menuPath, setMenuPath] = useState<string | null>(null);
+  const [dragPath, setDragPath] = useState<string | null>(null);
   const remoteFileRowRefs = useRef(new Map<string, HTMLButtonElement>());
   const connectionLoadScopeRef = useRef(0);
   const directoryLoadRequestRef = useRef(0);
@@ -271,13 +274,20 @@ function RemoteFilePanelComponent({
     () => fileTreeReady && Object.values(expandedDirectories).some(Boolean),
     [expandedDirectories, fileTreeReady],
   );
-  const visibleRows = useMemo(
-    () => (fileTreeReady ? flattenVisibleRows(entries, directoryEntries, expandedDirectories, showHidden, 0) : []),
-    [directoryEntries, entries, expandedDirectories, fileTreeReady, showHidden],
+  const { rows: visibleRows, indexByPath } = useMemo(
+    () => buildRemoteFileTree(entries, directoryEntries, expandedDirectories, showHidden, visibleLoadingPath),
+    [directoryEntries, entries, expandedDirectories, showHidden, visibleLoadingPath],
   );
+  const viewport = useVirtualViewport(fileListRef, fileRowHeight, visibleRows.length);
+  const rowWindow = calculateVirtualWindow({
+    ...viewport,
+    itemCount: visibleRows.length,
+    rowHeight: fileRowHeight,
+    overscan: 8,
+  });
   const selectedEntries = useMemo(
-    () => (fileTreeReady ? selectedEntriesInVisibleOrder(selectedEntriesByPath, visibleRows) : []),
-    [fileTreeReady, selectedEntriesByPath, visibleRows],
+    () => fileTreeReady ? selectedEntriesInVisibleOrder(selectedEntriesByPath, indexByPath) : [],
+    [fileTreeReady, selectedEntriesByPath, indexByPath],
   );
 
   useEffect(() => {
@@ -335,6 +345,9 @@ function RemoteFilePanelComponent({
       return;
     }
     setReadyFilePanelRenderKey("");
+    setFocusedPath(null);
+    setMenuPath(null);
+    setDragPath(null);
     closeRemoteFileInfo();
   }, [active, connectionId, effectiveActiveTool]);
 
@@ -366,6 +379,12 @@ function RemoteFilePanelComponent({
 
     const targetRow = remoteFileRowRefs.current.get(targetPath);
     if (!targetRow) {
+      const index = indexByPath.get(targetPath);
+      const list = fileListRef.current;
+      if (index !== undefined && list) {
+        // Mount a distant target before asking the browser for precise alignment.
+        list.scrollTop = (index + 0.5) * fileRowHeight - list.clientHeight / 2;
+      }
       return;
     }
 
@@ -374,7 +393,7 @@ function RemoteFilePanelComponent({
       setPendingRevealScrollPath(null);
     });
     return () => cancelAnimationFrame(frameId);
-  }, [fileTreeReady, pendingRevealScrollPath, visibleRows]);
+  }, [fileTreeReady, pendingRevealScrollPath, indexByPath, rowWindow.startIndex, rowWindow.endIndexExclusive]);
 
   useEffect(() => {
     // 隐藏的常驻面板不发起远程请求；切回后复用已缓存的路径和展开状态。
@@ -496,6 +515,9 @@ function RemoteFilePanelComponent({
                     <ContextMenu.Trigger asChild>
                       <div
                         ref={fileListRef}
+                        onScroll={() => {
+                          if (remoteFileInfoCandidateRef.current) closeRemoteFileInfo();
+                        }}
                         className={`file-list ${effectiveDropTargetPath === activeDirectoryPath ? "is-drop-target" : ""}`}
                         data-remote-file-drop-target={activeDirectoryPath}
                         onDragEnter={(event) => handleLocalDragEnter(event, activeDirectoryPath)}
@@ -505,7 +527,7 @@ function RemoteFilePanelComponent({
                       >
                         <section className="remote-file-tree" aria-label="远程文件树">
                           {entries.length ? (
-                            renderRows(entries, 0)
+                            renderRows()
                           ) : showCurrentPathLoading ? (
                             <p className="file-panel-empty">读取目录中...</p>
                           ) : isCurrentPathLoading ? null : (
@@ -837,9 +859,9 @@ function RemoteFilePanelComponent({
   function selectEntryRange(entry: RemoteFileEntry, append: boolean) {
     const path = normalizeRemotePath(entry.path);
     const anchorPath = selectionAnchorPath || path;
-    const anchorIndex = visibleRows.findIndex((row) => normalizeRemotePath(row.entry.path) === anchorPath);
-    const targetIndex = visibleRows.findIndex((row) => normalizeRemotePath(row.entry.path) === path);
-    if (anchorIndex < 0 || targetIndex < 0) {
+    const anchorIndex = indexByPath.get(anchorPath);
+    const targetIndex = indexByPath.get(path);
+    if (anchorIndex === undefined || targetIndex === undefined) {
       selectSingleEntry(entry);
       return;
     }
@@ -848,7 +870,9 @@ function RemoteFilePanelComponent({
     const end = Math.max(anchorIndex, targetIndex);
     setSelectedEntriesByPath((current) => {
       const next = append ? { ...current } : {};
-      for (const row of visibleRows.slice(start, end + 1)) {
+      for (let index = start; index <= end; index += 1) {
+        const row = visibleRows[index];
+        if (row.empty) continue;
         const rowPath = normalizeRemotePath(row.entry.path);
         next[rowPath] = { ...row.entry, path: rowPath };
       }
@@ -900,15 +924,53 @@ function RemoteFilePanelComponent({
     return selectedEntries.length > 1 ? selectedEntries : [];
   }
 
-  function renderRows(rows: RemoteFileEntry[], depth: number): ReactNode[] {
-    return rows.flatMap((entry) => {
+  function renderRows() {
+    const { startIndex, endIndexExclusive } = rowWindow;
+    const indices = new Set<number>();
+    for (let index = startIndex; index < endIndexExclusive; index += 1) indices.add(index);
+    // A focused button, drag source or open menu must survive scrolling.
+    for (const path of [focusedPath, menuPath, dragPath]) {
+      if (!path) continue;
+      const index = indexByPath.get(normalizeRemotePath(path));
+      if (index === undefined) continue;
+      indices.add(index);
+      if (path === focusedPath) {
+        // Tab and Shift+Tab must still reach adjacent files after a wheel scroll.
+        for (const direction of [-1, 1]) {
+          let neighbor = index + direction;
+          if (visibleRows[neighbor]?.empty) neighbor += direction;
+          if (visibleRows[neighbor]) indices.add(neighbor);
+        }
+      }
+    }
+
+    const rendered: ReactNode[] = [];
+    let nextIndex = 0;
+    function padTo(index: number) {
+      if (index > nextIndex) {
+        const height = (index - nextIndex) * fileRowHeight;
+        rendered.push(<div key={`gap-${index}`} aria-hidden="true" style={{ height }} />);
+      }
+    }
+    for (const index of [...indices].sort((a, b) => a - b)) {
+      padTo(index);
+      nextIndex = index + 1;
+      const { entry, depth, empty } = visibleRows[index];
+      if (empty) {
+        rendered.push(
+          <div className="remote-file-empty-row" key={`empty-${entry.path}`} style={{ paddingLeft: `${38 + depth * 16}px` }}>
+            空文件夹
+          </div>,
+        );
+        continue;
+      }
       const isDirectory = entry.type === "directory";
       const expanded = Boolean(expandedDirectories[entry.path]);
       const isActiveDirectory = isDirectory && entry.path === activeDirectoryPath;
       const isLocatedDirectory = entry.path === locatedDirectoryPath;
       const isSelected = isEntrySelected(entry);
-      const row = (
-        <ContextMenu.Root key={entry.path}>
+      rendered.push(
+        <ContextMenu.Root key={entry.path} onOpenChange={(open) => setMenuPath(open ? entry.path : null)}>
           <ContextMenu.Trigger asChild>
             <button
               className={`remote-file-row ${isSelected ? "is-selected" : ""} ${
@@ -918,6 +980,7 @@ function RemoteFilePanelComponent({
               } ${
                 effectiveDropTargetPath === entry.path ? "is-drop-target" : ""
               }`}
+              data-remote-file-path={entry.path}
               data-remote-file-drop-target={isDirectory ? entry.path : undefined}
               draggable
               ref={(element) => {
@@ -939,6 +1002,12 @@ function RemoteFilePanelComponent({
               aria-current={isLocatedDirectory ? "location" : isActiveDirectory ? "page" : undefined}
               onClick={(event) => handleEntryClick(event, entry, isDirectory)}
               onBlur={(event) => {
+                // Blur fires before the next button receives focus. Keep the
+                // destination mounted across that intermediate render.
+                const next = event.relatedTarget;
+                setFocusedPath(next instanceof HTMLElement && fileListRef.current?.contains(next)
+                  ? next.dataset.remoteFilePath ?? null
+                  : null);
                 if (!event.currentTarget.matches(":hover")) {
                   closeRemoteFileInfo();
                 }
@@ -953,6 +1022,7 @@ function RemoteFilePanelComponent({
                 }
               }}
               onDragEnd={() => {
+                setDragPath(null);
                 onDownloadEntry?.(entry);
               }}
               onDragEnter={(event) => {
@@ -971,7 +1041,10 @@ function RemoteFilePanelComponent({
                 }
               }}
               onDragStart={(event) => handleRemoteDragStart(event, entry)}
-              onFocus={(event) => scheduleRemoteFileInfo(entry, event.currentTarget)}
+              onFocus={(event) => {
+                setFocusedPath(entry.path);
+                scheduleRemoteFileInfo(entry, event.currentTarget);
+              }}
               onMouseEnter={(event) => scheduleRemoteFileInfo(entry, event.currentTarget)}
               onMouseLeave={(event) => {
                 if (document.activeElement !== event.currentTarget) {
@@ -999,33 +1072,11 @@ function RemoteFilePanelComponent({
               {isDirectory ? renderDirectoryMenu(entry) : renderFileMenu(entry)}
             </ContextMenu.Content>
           </ContextMenu.Portal>
-        </ContextMenu.Root>
+        </ContextMenu.Root>,
       );
-
-      if (!isDirectory || !expanded) {
-        return [row];
-      }
-
-      const loaded = Object.prototype.hasOwnProperty.call(directoryEntries, entry.path);
-      const loading = visibleLoadingPath === entry.path;
-      const children = visibleEntries(directoryEntries[entry.path] || [], showHidden);
-      return [
-        row,
-        ...(children.length
-          ? renderRows(children, depth + 1)
-          : shouldShowRemoteDirectoryEmptyRow({
-                childCount: children.length,
-                loaded,
-                loading,
-              })
-            ? [
-              <div className="remote-file-empty-row" key={`${entry.path}:empty`} style={{ paddingLeft: `${38 + depth * 16}px` }}>
-                空文件夹
-              </div>,
-              ]
-            : []),
-      ];
-    });
+    }
+    padTo(visibleRows.length);
+    return rendered;
   }
 
   function renderFileMenu(entry: RemoteFileEntry) {
@@ -1226,6 +1277,7 @@ function RemoteFilePanelComponent({
   }
 
   function handleRemoteDragStart(event: DragEvent<HTMLElement>, entry: RemoteFileEntry) {
+    setDragPath(entry.path);
     event.dataTransfer.effectAllowed = "copy";
     event.dataTransfer.setData("text/plain", entry.path);
     event.dataTransfer.setData("application/x-mxterm-remote-file", JSON.stringify(entry));
@@ -1605,44 +1657,6 @@ function previewRemoteFileInfoMetadata(entry: RemoteFileEntry): RemoteFileEntryM
     type: entry.type,
     uid: 1000,
   };
-}
-
-function flattenVisibleRows(
-  rows: RemoteFileEntry[],
-  directoryEntries: Record<string, RemoteFileEntry[]>,
-  expandedDirectories: Record<string, boolean>,
-  showHidden: boolean,
-  depth: number,
-): RemoteFileVisibleRow[] {
-  return rows.flatMap((entry) => {
-    const current = [{ depth, entry }];
-    if (entry.type !== "directory" || !expandedDirectories[entry.path]) {
-      return current;
-    }
-    const children = visibleEntries(directoryEntries[entry.path] || [], showHidden);
-    return [
-      ...current,
-      ...flattenVisibleRows(children, directoryEntries, expandedDirectories, showHidden, depth + 1),
-    ];
-  });
-}
-
-function selectedEntriesInVisibleOrder(
-  selectedEntriesByPath: Record<string, RemoteFileEntry>,
-  visibleRows: RemoteFileVisibleRow[],
-) {
-  const selectedPaths = new Set(Object.keys(selectedEntriesByPath));
-  const visibleEntries = visibleRows
-    .map((row) => selectedEntriesByPath[normalizeRemotePath(row.entry.path)])
-    .filter((entry): entry is RemoteFileEntry => Boolean(entry));
-  const visiblePaths = new Set(visibleEntries.map((entry) => normalizeRemotePath(entry.path)));
-  const hiddenEntries = Array.from(selectedPaths)
-    .filter((path) => !visiblePaths.has(path))
-    .sort()
-    .map((path) => selectedEntriesByPath[path])
-    .filter((entry): entry is RemoteFileEntry => Boolean(entry));
-
-  return [...visibleEntries, ...hiddenEntries];
 }
 
 function previewEntriesForPath(path: string) {
