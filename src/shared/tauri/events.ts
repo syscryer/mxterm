@@ -97,6 +97,10 @@ export function listenRdpSessionPhase(handler: (event: RdpSessionPhaseEvent) => 
   return listen<RdpSessionPhaseEvent>("rdp:session_phase", (event) => handler(event.payload));
 }
 
+export function listenRdpOpenConnection(handler: (connectionId: string) => void) {
+  return listen<string>("rdp:open_connection", ({ payload }) => handler(payload));
+}
+
 export function listenAiChatStream(handler: (event: AiChatStreamEvent) => void) {
   return listen<AiChatStreamEvent>("ai:chat_stream", (event) => handler(event.payload));
 }

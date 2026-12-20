@@ -1362,6 +1362,7 @@ rdpRevealSession(sessionId: string): Promise<RdpSessionRevealResult>
 rdpResizeEmbeddedSession(sessionId: string, bounds: RdpEmbeddedBounds): Promise<RdpSessionResizeResult>
 listenRdpSessionClosed(handler: (event: RdpSessionClosedEvent) => void): Promise<UnlistenFn>
 listenRdpSessionPhase(handler: (event: RdpSessionPhaseEvent) => void): Promise<UnlistenFn>
+listenRdpOpenConnection(handler: (connectionId: string) => void): Promise<UnlistenFn>
 ```
 
 `ConnectionProfileInput` includes `protocol?: "ssh" | "rdp"` and `rdp?: RdpConnectionConfig | null`. SSH rows keep SSH fields; RDP rows persist RDP-specific display, resources, gateway, RemoteApp, performance, security, runner, and raw advanced settings.
@@ -1376,7 +1377,8 @@ listenRdpSessionPhase(handler: (event: RdpSessionPhaseEvent) => void): Promise<U
 - RDP workspace sessions are runtime UI state. Do not persist runner session ids on `ConnectionProfile`.
 - When an RDP profile requests `render_mode = "embedded"`, `WorkspaceShell` may call `rdpLaunchConnection(connection.id)` without a DOM viewport. The current Windows ActiveX implementation opens a manager-owned native RDP host window instead of painting inside the WebView.
 - On Windows, `runner = "mstsc_activex"` with `embedded = false` means the backend opened or reused a manager-owned native ActiveX host window. Multiple RDP sessions should appear as native tabs inside that same host window. Show the login phase, reveal and close actions in the workspace. The native window owns reconnection. Keep preview and copy actions in the tools panel.
-- Subscribe to both lifecycle events before launching. Buffer early events only during pending launches and replay them in order by backend session id. A transition to `ready` records the recent connection. Browser previews and external launches cannot confirm login.
+- Subscribe to both lifecycle events and the native open request before launching. Buffer early lifecycle events only during pending launches and replay them in order by backend session id. A transition to `ready` records the recent connection. Browser previews and external launches cannot confirm login.
+- On `rdp:open_connection`, recheck the connection ID against the current workspace profiles. Ignore missing, non-RDP, external or custom profiles and pending launches. Use the normal open path for a new tab and reuse an existing failed launch for retry. Do not raise the main window.
 - Repeated opens select the existing tab. A launch failure can retry once per pending attempt. Never replace a live native session id on retry. `runner = "mstsc"` remains the external `.rdp` fallback path.
 - When `WorkspaceShell` reopens an existing runtime RDP session whose backend result is `runner = "mstsc_activex"`, it should call `rdpRevealSession(result.session_id)` after activating the workspace tab so the independent native host window is restored and focused instead of silently staying minimized.
 - `rdp:session_closed` carries the backend `session_id`. `WorkspaceShell` must map it back to `RdpSessionTab.result.session_id`, remove only those runtime tabs locally, and avoid inferring closure from connection id or title. This keeps native-host tab close and whole-window close in sync with React without deleting unrelated sessions on the same connection.

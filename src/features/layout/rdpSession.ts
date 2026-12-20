@@ -1,7 +1,16 @@
-import type { RdpSessionPhaseEvent } from "../connections/connectionTypes";
+import type { ConnectionProfile, RdpSessionPhaseEvent } from "../connections/connectionTypes";
 
 export type RdpSessionStatus = "launching" | "external" | "embedded" | "native" | "error";
 export type RdpLifecycleEvent = RdpSessionPhaseEvent | { session_id: string; phase: "closed" };
+
+// Recheck the current profile because it can change while the native menu is open.
+export function nativeRdpOpenAction(connection: ConnectionProfile | undefined, status?: RdpSessionStatus) {
+  if (connection?.protocol !== "rdp") return null;
+  const runner = connection.rdp?.runner;
+  if ((runner?.render_mode ?? "embedded") !== "embedded" || runner?.preferred_runner === "custom") return null;
+  if (status === "launching") return null;
+  return status === "error" ? "retry" : "open";
+}
 
 export function rdpAction(status: RdpSessionStatus) {
   if (status === "native") return "reveal";

@@ -9,6 +9,7 @@ pub enum ConnectionEvent {
     Fatal(i32),
     Reconnecting,
     Reconnected,
+    Rtt(Option<u32>),
     Dialog(bool),
 }
 
@@ -33,10 +34,19 @@ impl Phase {
     }
 }
 
+const LATENCY_FRESHNESS: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Latency {
+    pub ms: u32,
+    pub stale: bool,
+}
+
 pub struct ConnectionState {
     pub phase: Phase,
     pub dialog_visible: bool,
     login_revealed: bool,
+    rtt: Option<(u32, Instant)>,
     started: Instant,
 }
 
@@ -46,6 +56,7 @@ impl ConnectionState {
             phase: Phase::Connecting,
             dialog_visible: false,
             login_revealed: false,
+            rtt: None,
             started: Instant::now(),
         }
     }
@@ -53,6 +64,7 @@ impl ConnectionState {
     pub fn apply(&mut self, event: ConnectionEvent) {
         match event {
             ConnectionEvent::Connecting => {
+                self.rtt = None;
                 if !self.waiting() {
                     self.started = Instant::now();
                 }
@@ -70,6 +82,7 @@ impl ConnectionState {
                 self.dialog_visible = false;
             }
             ConnectionEvent::Disconnected { reason, extended } => {
+                self.rtt = None;
                 // A later disconnect must not overwrite the more specific fatal error.
                 if !matches!(self.phase, Phase::Stopped(_)) {
                     self.phase = Phase::Stopped(match extended {
@@ -80,14 +93,22 @@ impl ConnectionState {
                 self.dialog_visible = false;
             }
             ConnectionEvent::Fatal(code) => {
+                self.rtt = None;
                 self.phase = Phase::Stopped(format!("连接失败（错误 {code}）"));
                 self.dialog_visible = false;
             }
             ConnectionEvent::Reconnecting => {
+                self.rtt = None;
                 if self.phase != Phase::Reconnecting {
                     self.started = Instant::now();
                 }
                 self.phase = Phase::Reconnecting;
+            }
+            ConnectionEvent::Rtt(ms) => {
+                // A control can report its first sample before login completes.
+                if !matches!(self.phase, Phase::Stopped(_)) {
+                    self.rtt = ms.map(|value| (value, Instant::now()));
+                }
             }
             ConnectionEvent::Dialog(visible) => self.dialog_visible = visible,
         }
@@ -110,6 +131,20 @@ impl ConnectionState {
 
     pub fn display_ready(&self) -> bool {
         self.phase == Phase::Ready
+    }
+
+    pub fn latency(&self) -> Option<Latency> {
+        let (ms, received) = self.rtt?;
+        self.display_ready().then(|| Latency {
+            ms,
+            stale: received.elapsed() >= LATENCY_FRESHNESS,
+        })
+    }
+
+    pub fn latency_remaining(&self) -> Option<Duration> {
+        let (_, received) = self.rtt?;
+        self.display_ready()
+            .then(|| LATENCY_FRESHNESS.saturating_sub(received.elapsed()))
     }
 
     pub fn can_show_login(&self) -> bool {
@@ -166,6 +201,82 @@ impl ConnectionState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn latency_is_local_to_the_logged_in_session_and_current_attempt() {
+        let mut first = ConnectionState::new();
+        let mut second = ConnectionState::new();
+        first.apply(ConnectionEvent::Connected);
+        first.apply(ConnectionEvent::Rtt(Some(28)));
+        assert_eq!(first.latency().map(|sample| sample.ms), None);
+        first.apply(ConnectionEvent::LoginComplete);
+        second.apply(ConnectionEvent::LoginComplete);
+        assert_eq!(second.latency().map(|sample| sample.ms), None);
+        second.apply(ConnectionEvent::Rtt(Some(1268)));
+        assert_eq!(first.latency().map(|sample| sample.ms), Some(28));
+        assert_eq!(second.latency().map(|sample| sample.ms), Some(1268));
+        first.apply(ConnectionEvent::Reconnecting);
+        assert_eq!(first.latency().map(|sample| sample.ms), None);
+        first.apply(ConnectionEvent::Reconnected);
+        assert_eq!(first.latency().map(|sample| sample.ms), None);
+        first.apply(ConnectionEvent::Rtt(Some(32)));
+        assert_eq!(first.latency().map(|sample| sample.ms), Some(32));
+        first.apply(ConnectionEvent::Rtt(None));
+        assert_eq!(first.latency().map(|sample| sample.ms), None);
+        assert!(first.display_ready());
+    }
+
+    #[test]
+    fn latency_ages_independently_of_login_and_equal_reports_renew_it() {
+        let mut state = ConnectionState::new();
+        state.apply(ConnectionEvent::Rtt(Some(28)));
+        state.rtt.as_mut().unwrap().1 -= LATENCY_FRESHNESS;
+        assert_eq!(state.latency_remaining(), None);
+        state.apply(ConnectionEvent::LoginComplete);
+        assert_eq!(
+            state.latency(),
+            Some(Latency {
+                ms: 28,
+                stale: true
+            })
+        );
+        assert_eq!(state.latency_remaining(), Some(Duration::ZERO));
+        state.apply(ConnectionEvent::Rtt(Some(28)));
+        assert_eq!(
+            state.latency(),
+            Some(Latency {
+                ms: 28,
+                stale: false
+            })
+        );
+        assert!(state.latency_remaining().unwrap() > Duration::from_secs(59));
+        state.apply(ConnectionEvent::Reconnecting);
+        assert_eq!(state.latency_remaining(), None);
+        state.apply(ConnectionEvent::Reconnected);
+        assert_eq!(state.latency(), None);
+    }
+
+    #[test]
+    fn stopped_sessions_discard_previous_and_late_samples() {
+        for event in [
+            ConnectionEvent::Fatal(7),
+            ConnectionEvent::Disconnected {
+                reason: 3,
+                extended: None,
+            },
+        ] {
+            let mut state = ConnectionState::new();
+            state.apply(ConnectionEvent::LoginComplete);
+            state.apply(ConnectionEvent::Rtt(Some(40)));
+            state.apply(event);
+            state.apply(ConnectionEvent::Rtt(Some(41)));
+            assert_eq!(state.latency().map(|sample| sample.ms), None);
+            assert_eq!(state.rtt, None);
+            state.apply(ConnectionEvent::Connecting);
+            state.apply(ConnectionEvent::LoginComplete);
+            assert_eq!(state.latency().map(|sample| sample.ms), None);
+        }
+    }
 
     #[test]
     fn ready_only_follows_login_and_stale_login_does_not_revive_a_stopped_session() {

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>mXterm Empty Session Prototype</title>
+  <link id="rdp-tokens" rel="stylesheet" href="../../src/styles/tokens.css" media="not all">
   <style>
     :root {
       --mx-bg: #f5f6f8;
@@ -4115,24 +4116,53 @@
     body:has(#rdp-feedback:target) { min-width: 0; min-height: 0; }
     #rdp-feedback, body:has(#rdp-feedback:target) > :not(#rdp-feedback) { display: none; }
     #rdp-feedback:target { height: 100%; display: grid; grid-template-rows: auto 1fr; }
-    #rdp-feedback nav { padding: 6px 12px; background: var(--mx-panel-muted); }
+    #rdp-feedback nav { padding: 4px 0 4px 14px; background: var(--mx-chrome-fill); }
+    #rdp-feedback .title-session-tab:is(.active, :hover) { background: var(--mx-chrome-active); }
+    #rdp-feedback .title-session-tab[hidden] { display: none; }
+    #rdp-feedback :is(.window-control, #rdp-add, main) { color: var(--mx-text); }
+    #rdp-feedback #rdp-latency .stale { color: var(--mx-muted); }
+    #rdp-latency { margin-left: auto; padding-right: 4px; white-space: nowrap; font-size: 12px; color: var(--mx-muted); }
+    #rdp-latency span { display: inline-block; min-width: 65px; margin-left: 4px; font-variant-numeric: tabular-nums; color: var(--mx-text); }
+    #rdp-feedback .window-controls { flex: none; }
+    #rdp-feedback .title-session-tab { min-width: 0; flex: 0 1 160px; justify-content: space-between; }
+    #rdp-feedback .title-session-tab svg { flex: none; }
+    #rdp-feedback #rdp-add { flex: none; }
+    #rdp-saved { position: fixed; inset: 36px auto auto 0; margin: 0; width: min(288px, 96vw); padding: 4px; border: 1px solid var(--mx-line); border-radius: 6px; background: var(--mx-panel); }
+    #rdp-saved button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 10px; font-size: 13px; background: transparent; color: var(--mx-text); border: 0; border-radius: 4px; }
+    #rdp-saved button:hover { background: var(--mx-active); }
+    #rdp-saved span { font-size: 12px; color: var(--mx-muted); }
+    #rdp-feedback .rdp-session-actions[data-preview] { position: absolute; bottom: 12px; right: 12px; max-width: calc(100% - 24px); flex-wrap: wrap; }
     #rdp-feedback main { display: grid; place-content: center; justify-items: center; gap: 0; background: var(--mx-panel); }
-    #rdp-feedback svg { width: 152px; color: var(--mx-primary); margin-bottom: 20px; }
+    #rdp-feedback main svg { width: 152px; color: var(--mx-primary); margin-bottom: 20px; }
     #rdp-feedback strong { font-size: 20px; }
     #rdp-feedback output { margin-top: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
     #rdp-feedback small { color: var(--mx-muted); margin-top: 10px; font-size: 12px; }
     #rdp-feedback main button { margin-top: 20px; height: 32px; min-width: 140px; border-color: var(--mx-primary); color: var(--mx-text); }
     #rdp-feedback main[data-phase="error"] :is(output, svg) { color: var(--mx-danger); }
     #rdp-feedback main[data-phase="connect"] button { visibility: hidden; }
-    #rdp-feedback main[data-phase="desktop"] > :not(output) { display: none; }
+    #rdp-feedback main:is([data-phase="desktop"], [data-phase="ready"]) > :not(output) { display: none; }
   </style>
 </head>
 <body>
   <section id="rdp-feedback" aria-label="RDP 连接状态预览">
-    <nav class="rdp-session-actions" aria-label="模拟连接事件">
-      <button data-phase="connect">连接中</button><button data-phase="login">等待登录</button>
-      <button data-phase="reconnect">自动重连</button><button data-phase="error">连接失败</button>
+    <nav class="title-session-tabs" aria-label="远程桌面标签">
+      <button class="icon-button" id="rdp-add" aria-label="打开 RDP 连接" popovertarget="rdp-saved">
+        <svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12M8 2v12"/></svg>
+      </button>
+      <div id="rdp-latency">延迟 <span>—</span></div>
     </nav>
+    <div id="rdp-saved" popover>
+      <button data-rtt="28">开发桌面<span></span></button>
+      <button data-rtt="1268" data-theme="dark">测试桌面<span></span></button>
+      <button data-theme="system">演示工作站<span></span></button>
+      <button data-rtt="67">备用桌面<span></span></button>
+    </div>
+    <div class="rdp-session-actions" data-preview aria-label="模拟连接事件">
+      <button data-phase="connect">连接中</button><button data-phase="login">等待登录</button>
+      <button data-phase="ready">登录成功</button>
+      <button data-phase="stale">超过 60 秒</button>
+      <button data-phase="reconnect">自动重连</button><button data-phase="error">连接失败</button>
+    </div>
     <main class="rdp-session-actions" data-phase="connect">
       <svg viewBox="0 0 152 42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
         <rect x="1" y="4" width="40" height="27" rx="4"/><path d="M21 31v7m-10 0h20"/>
@@ -4147,11 +4177,86 @@
   </section>
   <script>
     const feedbackPreview = document.getElementById("rdp-feedback");
+    const rdpAdd = document.getElementById("rdp-add");
+    const rdpSaved = document.getElementById("rdp-saved");
+    const rdpLatency = document.querySelector("#rdp-latency span");
+    document.addEventListener("DOMContentLoaded", () => {
+      const controls = document.querySelector(".custom-titlebar .window-controls").cloneNode(true);
+      controls.inert = true;
+      feedbackPreview.querySelector("nav").append(controls);
+    });
+    const previewTabs = new Map();
+    let firstRdpTab = 0;
+    function layoutRdpTabs() {
+      const tabs = [...previewTabs.values()];
+      const active = tabs.findIndex(tab => tab.classList.contains("active"));
+      const count = Math.max(1, Math.floor((innerWidth - 290) / 116));
+      firstRdpTab = Math.max(0, active + 1 - count, Math.min(firstRdpTab, active, tabs.length - count));
+      tabs.forEach((tab, i) => tab.hidden = i < firstRdpTab || i >= firstRdpTab + count);
+      const preview = location.hash === "#rdp-feedback";
+      document.getElementById("rdp-tokens").media = preview ? "all" : "not all";
+      if (preview) document.body.dataset.themeMode = tabs[active]?.dataset.theme || "light";
+      else delete document.body.dataset.themeMode;
+    }
+    window.addEventListener("resize", layoutRdpTabs);
+    window.addEventListener("hashchange", layoutRdpTabs);
+    function previewRdpTab(item) {
+      const name = item.firstChild.textContent;
+      if (!previewTabs.has(item)) {
+        const tab = document.createElement("button");
+        tab.dataset.theme = item.dataset.theme || "light";
+        tab.className = "title-session-tab";
+        tab.innerHTML = '<span></span><svg class="ui-icon" viewBox="0 0 16 16" aria-label="关闭"><path d="M3 3l10 10M13 3L3 13"/></svg>';
+        tab.querySelector("span").textContent = name;
+        tab.onclick = (event) => {
+          if (event.target.closest("svg")) {
+            const tabs = [...previewTabs.keys()];
+            const index = tabs.indexOf(item);
+            const next = tab.classList.contains("active") ? tabs[index + 1] || tabs[index - 1]
+              : tabs.find(entry => previewTabs.get(entry).classList.contains("active"));
+            if (index < firstRdpTab) firstRdpTab--;
+            tab.remove();
+            previewTabs.delete(item);
+            item.querySelector("span").textContent = "";
+            if (next) previewRdpTab(next);
+            else {
+              layoutRdpTabs();
+              renderRdpPhase("connect");
+              feedbackPreview.querySelector("strong").textContent = "暂无连接";
+            }
+          } else previewRdpTab(item);
+        };
+        rdpAdd.before(tab);
+        previewTabs.set(item, tab);
+        item.querySelector("span").textContent = "已打开";
+      }
+      previewTabs.forEach((tab, entry) => tab.classList.toggle("active", entry === item));
+      layoutRdpTabs();
+      feedbackPreview.querySelector("strong").textContent = name;
+      renderRdpPhase(previewTabs.get(item).dataset.phase || "connect");
+    }
+    rdpAdd.onclick = () => {
+      rdpSaved.style.left = Math.max(0, Math.min(innerWidth - 296, rdpAdd.getBoundingClientRect().left)) + "px";
+    };
+    for (const item of rdpSaved.children) item.onclick = () => {
+      rdpSaved.hidePopover();
+      previewRdpTab(item);
+    };
     feedbackPreview.addEventListener("click", (event) => {
-      const button = event.target.closest("button[data-phase]");
+      const button = event.target.closest(".rdp-session-actions button[data-phase]");
       if (!button) return;
-      const phase = button.dataset.phase;
+      renderRdpPhase(button.dataset.phase);
+    });
+    function renderRdpPhase(phase) {
+      const current = [...previewTabs].find(([, tab]) => tab.classList.contains("active"));
+      if (current) current[1].dataset.phase = phase;
+      const rtt = current?.[0].dataset.rtt;
+      const stale = phase === "stale";
+      if (stale) phase = "ready";
+      rdpLatency.classList.toggle("stale", stale);
+      rdpLatency.textContent = phase === "ready" && rtt ? (stale ? "约 " : "") + rtt + " ms" : "—";
       const labels = { connect: "正在连接远程桌面 · 00:03", login: "已连接，等待登录 · 00:06",
+        ready: "远程桌面（模拟）",
         reconnect: "正在重新连接 · 00:02", error: "连接已断开（原因 3，扩展 7）", desktop: "远程登录界面（模拟）" };
       const action = feedbackPreview.querySelector("main button");
       action.dataset.phase = phase === "error" ? "connect" : "desktop";
@@ -4161,7 +4266,8 @@
       feedbackPreview.querySelector("small").textContent = phase === "error"
         ? "可重试连接，或关闭当前标签页" : phase === "connect"
           ? "关闭当前标签页可取消连接" : "如需手动登录，可查看远程画面";
-    });
+    }
+    previewRdpTab(rdpSaved.firstElementChild);
   </script>
   <div class="app-shell">
     <header class="custom-titlebar">

@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RdpLaunchTracker, rdpAction, shouldSwitchAfterRdpClose } from "../src/features/layout/rdpSession.ts";
+import { RdpLaunchTracker, nativeRdpOpenAction, rdpAction, shouldSwitchAfterRdpClose } from "../src/features/layout/rdpSession.ts";
+
+test("the native add menu rechecks the saved profile and never duplicates a pending launch", () => {
+  const profile = { protocol: "rdp" };
+  assert.equal(nativeRdpOpenAction(profile), "open");
+  assert.equal(nativeRdpOpenAction(profile, "launching"), null);
+  assert.equal(nativeRdpOpenAction(profile, "native"), "open");
+  assert.equal(nativeRdpOpenAction(profile, "error"), "retry");
+  assert.equal(nativeRdpOpenAction(undefined), null);
+  assert.equal(nativeRdpOpenAction({ protocol: "ssh" }), null);
+  for (const runner of [{ render_mode: "external" }, { render_mode: "custom" }, { preferred_runner: "custom" }]) {
+    assert.equal(nativeRdpOpenAction({ ...profile, rdp: { runner } }), null);
+  }
+});
 
 test("native retry is owned by the host and a pending launch cannot start twice", () => {
   assert.equal(rdpAction("native"), "reveal");

@@ -10,6 +10,7 @@ pub const REMOTE_FILE_TRANSFER_PROGRESS: &str = "remote_file:transfer_progress";
 pub const DOCKER_IMAGE_PULL_PROGRESS: &str = "docker:image_pull_progress";
 pub const DOCKER_LOG_STREAM_EVENT: &str = "docker:log_stream";
 pub const RDP_SESSION_CLOSED: &str = "rdp:session_closed";
+pub const RDP_OPEN_CONNECTION: &str = "rdp:open_connection";
 pub const RDP_SESSION_PHASE: &str = "rdp:session_phase";
 pub const AI_CHAT_STREAM_EVENT: &str = "ai:chat_stream";
 

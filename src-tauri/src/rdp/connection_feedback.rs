@@ -52,13 +52,12 @@ pub struct FeedbackPanel {
     paint: Box<PaintState>,
 }
 
-impl FeedbackPanel {
-    pub fn new(
-        parent: HWND,
-        appearance: Option<NativeRdpAppearance>,
-    ) -> windows::core::Result<Self> {
+impl NativeRdpAppearance {
+    pub(super) fn system() -> Self {
         unsafe {
-            let colors = appearance.unwrap_or_else(|| NativeRdpAppearance {
+            Self {
+                chrome_fill: None,
+                chrome_active: Some(GetSysColor(COLOR_BTNFACE)),
                 panel: GetSysColor(COLOR_WINDOW),
                 text: GetSysColor(COLOR_WINDOWTEXT),
                 muted: GetSysColor(COLOR_WINDOWTEXT),
@@ -66,7 +65,18 @@ impl FeedbackPanel {
                 primary: GetSysColor(COLOR_HIGHLIGHT),
                 danger: GetSysColor(COLOR_WINDOWTEXT),
                 reduced_motion: true,
-            });
+            }
+        }
+    }
+}
+
+impl FeedbackPanel {
+    pub fn new(
+        parent: HWND,
+        appearance: Option<NativeRdpAppearance>,
+    ) -> windows::core::Result<Self> {
+        unsafe {
+            let colors = appearance.unwrap_or_else(NativeRdpAppearance::system);
             let mut paint = Box::new(PaintState {
                 brush: CreateSolidBrush(COLORREF(colors.panel)),
                 colors,
@@ -151,6 +161,10 @@ impl FeedbackPanel {
         }
     }
 
+    pub(super) fn colors(&self) -> &NativeRdpAppearance {
+        &self.paint.colors
+    }
+
     pub fn reduced_motion(&self) -> bool {
         self.paint.colors.reduced_motion
     }
@@ -233,7 +247,9 @@ impl FeedbackPanel {
     pub fn update(&mut self, parent: HWND, state: &ConnectionState, active: bool, name: &str) {
         unsafe {
             if !active || !state.visible() {
-                let _ = ShowWindow(self.hwnd, SW_HIDE);
+                if (GetWindowLongPtrW(self.hwnd, GWL_STYLE) as u32 & WS_VISIBLE.0) != 0 {
+                    let _ = ShowWindow(self.hwnd, SW_HIDE);
+                }
                 return;
             }
             let Some((x, y, width, height)) = super::rdp_content_rect_for_window(parent) else {
@@ -530,6 +546,8 @@ mod tests {
         // Fixtures match the default light/dark global tokens; production receives resolved CSS values.
         let themes = [
             NativeRdpAppearance {
+                chrome_fill: Some(0xf7f4f2),
+                chrome_active: Some(0xefece9),
                 panel: 0xffffff,
                 text: 0x2a2420,
                 muted: 0x786b62,
@@ -539,6 +557,8 @@ mod tests {
                 reduced_motion: false,
             },
             NativeRdpAppearance {
+                chrome_fill: Some(0x222220),
+                chrome_active: Some(0x343434),
                 panel: 0x211b17,
                 text: 0xeee9e6,
                 muted: 0xb9ada4,

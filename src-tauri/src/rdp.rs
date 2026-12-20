@@ -25,10 +25,14 @@ mod connection_feedback;
 #[cfg(any(windows, test))]
 mod connection_state;
 #[cfg(windows)]
+mod tab_menu;
+#[cfg(windows)]
 mod tab_surface;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct NativeRdpAppearance {
+    pub chrome_fill: Option<u32>,
+    pub chrome_active: Option<u32>,
     pub panel: u32,
     pub text: u32,
     pub muted: u32,
@@ -231,6 +235,8 @@ const MX_RDP_CHROME_HEIGHT_DIP: i32 = 36;
 #[cfg(windows)]
 const MX_RDP_TAB_HEIGHT_DIP: i32 = 26;
 
+#[cfg(windows)]
+const MX_RDP_LATENCY_TIMER_ID: usize = 0x4d58_5246;
 #[cfg(windows)]
 const MX_RDP_LOGIN_RESIZE_TIMER_ID: usize = 0x4d58_5244;
 
@@ -1574,6 +1580,7 @@ struct HostedRdpSession {
 #[cfg(windows)]
 #[derive(Clone)]
 struct ActiveXRdpConfig {
+    connection_id: String,
     appearance: Option<NativeRdpAppearance>,
     title: String,
     host: String,
@@ -1625,6 +1632,7 @@ impl ActiveXRdpConfig {
         let rdp_file_content = serialize_rdp_file(&resolved.profile, &rdp_for_host)?;
 
         Ok(Self {
+            connection_id: resolved.profile.id.clone(),
             appearance: None,
             title: format!(
                 "MXterm RDP - {}",
@@ -2089,7 +2097,10 @@ struct ActiveXHostWindowState {
     sessions: Vec<ActiveXHostSession>,
     resize_grips: Vec<NativeHostResizeGrip>,
     active_index: usize,
+    first_visible_tab: usize,
     login_resize_ticks_remaining: u32,
+    menu_load: Option<Receiver<Vec<tab_menu::Entry>>>,
+    menu: Option<tab_menu::Menu>,
     chrome_hot_button: Option<RdpHostChromeButton>,
     chrome_pressed_button: Option<RdpHostChromeButton>,
     chrome_hot_tab_close: Option<usize>,
@@ -2114,6 +2125,7 @@ enum NativeHostResizeGripKind {
 
 #[cfg(windows)]
 struct ActiveXHostSession {
+    connection_id: String,
     subscription: Option<connection_events::Subscription>,
     feedback: connection_feedback::FeedbackPanel,
     connection: connection_state::ConnectionState,
@@ -2128,6 +2140,7 @@ struct ActiveXHostSession {
 #[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RdpHostChromeButton {
+    Add,
     Minimize,
     Maximize,
     Close,
@@ -2280,6 +2293,7 @@ fn add_activex_host_session(
         connection: connection_state::ConnectionState::new(),
         session_id: session_id.clone(),
         title: rdp_tab_title(&config),
+        connection_id: config.connection_id.clone(),
         control_hwnd: control.hwnd,
         client: control.client.clone(),
         dynamic_resize: config.dynamic_resize,
@@ -2318,8 +2332,7 @@ fn add_activex_host_session(
             error,
         ));
     }
-    schedule_activex_login_resize(hwnd, state);
-    process_activex_connection_events(hwnd, state);
+    process_activex_connection_events(hwnd, state, false);
 
     Ok(HostedRdpSession {
         hwnd: hwnd.0 as isize,
@@ -2355,6 +2368,11 @@ fn close_activex_host_session(
         activate_activex_tab(hwnd, state, next);
     }
     let mut session = state.sessions.remove(index);
+    if index < state.first_visible_tab {
+        state.first_visible_tab -= 1;
+    }
+    state.chrome_hot_tab_close = None;
+    state.chrome_pressed_tab_close = None;
     let closed_session_id = session.session_id.clone();
     let retry_selection = index == state.active_index && !state.sessions.is_empty();
     // Disconnect can dispatch nested window messages. Fix the index first.
@@ -2363,6 +2381,7 @@ fn close_activex_host_session(
     } else if index == state.active_index {
         state.active_index = index.min(state.sessions.len().saturating_sub(1));
     }
+    sync_native_tab_range(hwnd, state);
     session.subscription.take();
     let _ = disconnect_activex_client(&session.client);
     unsafe {
@@ -2433,12 +2452,32 @@ fn select_activex_tab(
     let previous = state.sessions[state.active_index].control_hwnd;
     let target = state.sessions[index].control_hwnd;
     tab_surface::present(hwnd, target, previous)?;
+    if index != state.active_index {
+        let outgoing = &mut state.sessions[state.active_index];
+        outgoing
+            .feedback
+            .update(hwnd, &outgoing.connection, false, &outgoing.title);
+    }
+    let line = state.sessions[index].feedback.colors().line;
+    if state.sessions[state.active_index].feedback.colors().line != line {
+        configure_native_host_frame(hwnd, Some(line));
+    }
     state.active_index = index;
+    sync_native_tab_range(hwnd, state);
+    arm_latency_timer(hwnd, state);
     install_activex_resize_subclasses(target, hwnd);
     update_native_host_title(hwnd, state);
     refresh_activex_connection_feedback(hwnd, state);
     invalidate_activex_host_window(hwnd);
-    sync_activex_session_display(hwnd, &mut state.sessions[index]);
+    let session = &mut state.sessions[index];
+    sync_activex_session_display(hwnd, session);
+    // A background login waits for its first selection to negotiate display size.
+    if session.dynamic_resize
+        && session.connection.display_ready()
+        && session.last_display.is_none()
+    {
+        schedule_activex_login_resize(hwnd, state);
+    }
     Ok(())
 }
 
@@ -2449,20 +2488,20 @@ fn refresh_activex_connection_feedback(
 ) {
     use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
     let mut interval = None;
-    for (index, session) in state.sessions.iter_mut().enumerate() {
-        let active = index == state.active_index;
-        let had_action = active && session.feedback.visible_action().is_some();
+    // Only the outgoing and selected panels can have changed visibility.
+    if let Some(session) = state.sessions.get_mut(state.active_index) {
+        let had_action = session.feedback.visible_action().is_some();
         session
             .feedback
-            .update(hwnd, &session.connection, active, &session.title);
-        if active && !session.connection.dialog_visible {
+            .update(hwnd, &session.connection, true, &session.title);
+        if !session.connection.dialog_visible {
             if let Some(action) = session.feedback.visible_action() {
                 tab_surface::focus(hwnd, action);
             } else if had_action {
                 tab_surface::focus(hwnd, session.control_hwnd);
             }
         }
-        if active && session.connection.visible() && session.connection.waiting() {
+        if session.connection.visible() && session.connection.waiting() {
             interval = Some(if session.feedback.reduced_motion() {
                 1000
             } else {
@@ -2500,14 +2539,65 @@ fn emit_native_phase(app: &AppHandle, session: &ActiveXHostSession) {
 }
 
 #[cfg(windows)]
+fn active_latency(state: &ActiveXHostWindowState) -> Option<connection_state::Latency> {
+    state.sessions.get(state.active_index)?.connection.latency()
+}
+
+#[cfg(windows)]
+fn invalidate_native_latency(hwnd: windows::Win32::Foundation::HWND) {
+    if let Some((width, _)) = client_size_for_window(hwnd) {
+        let rect = tab_menu::latency_rect(width, window_dpi_for_window(hwnd));
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(hwnd), Some(&rect), false);
+        }
+    }
+}
+
+// One timer for the visible sample. A queued tick can outlive a tab switch or a
+// newer report, so check the current deadline again before fading the value.
+#[cfg(windows)]
+fn arm_latency_timer(hwnd: windows::Win32::Foundation::HWND, state: &ActiveXHostWindowState) {
+    use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+    let remaining = state
+        .sessions
+        .get(state.active_index)
+        .and_then(|s| s.connection.latency_remaining());
+    unsafe {
+        let _ = KillTimer(Some(hwnd), MX_RDP_LATENCY_TIMER_ID);
+        match remaining {
+            Some(delay) if !delay.is_zero() => {
+                if SetTimer(
+                    Some(hwnd),
+                    MX_RDP_LATENCY_TIMER_ID,
+                    delay.as_millis().max(1) as u32,
+                    None,
+                ) == 0
+                {
+                    eprintln!("[rdp] could not schedule latency expiry");
+                }
+            }
+            Some(_) => invalidate_native_latency(hwnd),
+            None => {}
+        }
+    }
+}
+
+#[cfg(windows)]
 fn process_activex_connection_events(
     hwnd: windows::Win32::Foundation::HWND,
     state: &mut ActiveXHostWindowState,
+    mut refresh_feedback: bool,
 ) {
+    let previous_latency = active_latency(state);
     let mut logged_in = false;
-    for session in &mut state.sessions {
+    for (index, session) in state.sessions.iter_mut().enumerate() {
         if let Some(subscription) = &session.subscription {
             while let Ok(event) = subscription.events.try_recv() {
+                if matches!(event, connection_state::ConnectionEvent::Rtt(_)) {
+                    session.connection.apply(event);
+                    continue;
+                }
+                refresh_feedback |= index == state.active_index;
                 // No endpoint, username, credentials or server-provided text in these logs.
                 eprintln!("[rdp] {} connection event: {event:?}", session.session_id);
                 let previous = session.connection.phase.key();
@@ -2516,18 +2606,30 @@ fn process_activex_connection_events(
                     if session.connection.display_ready() {
                         // A new login or reconnect may have lost the previous remote mode.
                         session.last_display = None;
-                        logged_in = true;
+                        logged_in |= index == state.active_index && session.dynamic_resize;
                     }
                     emit_native_phase(&state.app, session);
                 }
             }
         }
     }
-    // Login may finish after the initial resize retry window has elapsed.
     if logged_in {
         schedule_activex_login_resize(hwnd, state);
     }
-    refresh_activex_connection_feedback(hwnd, state);
+    if refresh_feedback {
+        refresh_activex_connection_feedback(hwnd, state);
+    }
+    let current = active_latency(state);
+    // A fresh report extends the deadline even when its numeric value is unchanged.
+    // The pending tick will recheck it without resetting a timer on every report.
+    if current != previous_latency {
+        if previous_latency.is_some_and(|sample| !sample.stale)
+            != current.is_some_and(|sample| !sample.stale)
+        {
+            arm_latency_timer(hwnd, state);
+        }
+        invalidate_native_latency(hwnd);
+    }
 }
 
 #[cfg(windows)]
@@ -2584,7 +2686,8 @@ fn retry_activex_connection(
         session.connection.phase = connection_state::Phase::Stopped(error.message);
     }
     emit_native_phase(&state.app, session);
-    process_activex_connection_events(hwnd, state);
+    // Retry replaces the state even if Connect has not delivered an event yet.
+    process_activex_connection_events(hwnd, state, true);
 }
 
 #[cfg(windows)]
@@ -2731,7 +2834,7 @@ fn run_activex_host(
                 true,
             )
         })?;
-        configure_native_host_frame(hwnd);
+        configure_native_host_frame(hwnd, config.appearance.as_ref().map(|a| a.line));
         if persisted_state
             .as_ref()
             .is_some_and(|state| state.maximized)
@@ -2746,7 +2849,10 @@ fn run_activex_host(
             sessions: Vec::new(),
             resize_grips,
             active_index: 0,
+            first_visible_tab: 0,
             login_resize_ticks_remaining: 0,
+            menu_load: None,
+            menu: None,
             chrome_hot_button: None,
             chrome_pressed_button: None,
             chrome_hot_tab_close: None,
@@ -2816,7 +2922,9 @@ fn run_activex_host(
                 if state
                     .sessions
                     .get(state.active_index)
-                    .is_some_and(|session| session.feedback.handle_keyboard(&message))
+                    .is_some_and(|session| {
+                        session.connection.visible() && session.feedback.handle_keyboard(&message)
+                    })
                 {
                     continue;
                 }
@@ -2866,6 +2974,20 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
     };
 
+    if message == tab_menu::READY {
+        show_native_tab_menu(hwnd);
+        return windows::Win32::Foundation::LRESULT(0);
+    }
+    if message == windows::Win32::UI::WindowsAndMessaging::WM_DRAWITEM
+        || message == windows::Win32::UI::WindowsAndMessaging::WM_MEASUREITEM
+    {
+        let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const ActiveXHostWindowState;
+        if let Some(menu) = state.as_ref().and_then(|s| s.menu.as_ref()) {
+            if menu.handle_draw(message, lparam) {
+                return windows::Win32::Foundation::LRESULT(1);
+            }
+        }
+    }
     if message == MX_RDP_HOST_PROCESS_COMMANDS {
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
@@ -3004,12 +3126,18 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
             if message == connection_events::EVENTS_MESSAGE {
-                process_activex_connection_events(hwnd, &mut *state);
+                process_activex_connection_events(hwnd, &mut *state, false);
             } else if message == connection_feedback::SHOW_LOGIN_MESSAGE {
                 show_activex_login(hwnd, &mut *state, lparam.0);
             } else {
                 retry_activex_connection(hwnd, &mut *state, lparam.0);
             }
+        }
+        return windows::Win32::Foundation::LRESULT(0);
+    } else if message == WM_TIMER && wparam.0 == MX_RDP_LATENCY_TIMER_ID {
+        let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const ActiveXHostWindowState;
+        if let Some(state) = state.as_ref() {
+            arm_latency_timer(hwnd, state);
         }
         return windows::Win32::Foundation::LRESULT(0);
     } else if message == WM_TIMER && wparam.0 == connection_feedback::ANIMATION_TIMER {
@@ -4249,11 +4377,6 @@ fn rdp_titlebar_height_for_window(hwnd: windows::Win32::Foundation::HWND) -> i32
 }
 
 #[cfg(windows)]
-fn rdp_tab_height_for_window(hwnd: windows::Win32::Foundation::HWND) -> i32 {
-    scale_dip_value(MX_RDP_TAB_HEIGHT_DIP, window_dpi_for_window(hwnd))
-}
-
-#[cfg(windows)]
 fn rdp_chrome_height_for_window(hwnd: windows::Win32::Foundation::HWND) -> i32 {
     scale_dip_value(MX_RDP_CHROME_HEIGHT_DIP, window_dpi_for_window(hwnd))
 }
@@ -4314,6 +4437,7 @@ fn refresh_activex_host_window_after_restore(
         return;
     }
 
+    sync_native_tab_range(hwnd, state);
     if let Some(session) = state.sessions.get_mut(state.active_index) {
         if let Err(error) = tab_surface::resize(hwnd, session.control_hwnd) {
             eprintln!("[rdp] control resize failed: {error}");
@@ -4335,7 +4459,7 @@ fn refresh_activex_host_window_after_restore(
 }
 
 #[cfg(windows)]
-fn configure_native_host_frame(hwnd: windows::Win32::Foundation::HWND) {
+fn configure_native_host_frame(hwnd: windows::Win32::Foundation::HWND, line: Option<u32>) {
     use std::ffi::c_void;
     use std::mem::size_of;
     use windows::Win32::Graphics::Dwm::{
@@ -4343,7 +4467,9 @@ fn configure_native_host_frame(hwnd: windows::Win32::Foundation::HWND) {
     };
 
     let corner = DWMWCP_ROUND;
-    let border = rgb_color(203, 209, 218);
+    let border = windows::Win32::Foundation::COLORREF(
+        line.unwrap_or_else(|| NativeRdpAppearance::system().line),
+    );
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -4443,7 +4569,7 @@ fn native_host_button_rects(
     windows::Win32::Foundation::RECT,
 ) {
     let dpi = window_dpi_for_window(hwnd);
-    let button_width = scale_dip_value(46, dpi).max(36);
+    let button_width = tab_menu::window_button_width(dpi);
     let button_height = rdp_titlebar_height_for_window(hwnd).max(1);
     let close_right = client_width.max(0);
     let max_right = (close_right - button_width).max(0);
@@ -4459,47 +4585,178 @@ fn native_host_button_rects(
 }
 
 #[cfg(windows)]
-fn native_host_tab_rects(
+fn saved_native_tab(profile: ConnectionProfile) -> Option<tab_menu::Entry> {
+    if profile.protocol != ConnectionProtocol::Rdp {
+        return None;
+    }
+    let runner = profile.rdp.unwrap_or_default().runner;
+    if runner.render_mode != RdpRenderMode::Embedded
+        || runner.preferred_runner == Some(RdpRunnerKind::Custom)
+    {
+        return None;
+    }
+    let name = if profile.name.trim().is_empty() {
+        &profile.host
+    } else {
+        &profile.name
+    };
+    let label = match profile.group.filter(|group| !group.trim().is_empty()) {
+        Some(group) => format!("{group} / {name}"),
+        None => name.to_owned(),
+    };
+    Some(tab_menu::Entry {
+        id: Some(profile.id),
+        label,
+        open: false,
+    })
+}
+
+#[cfg(windows)]
+fn load_native_tab_menu(
+    hwnd: windows::Win32::Foundation::HWND,
+    state: &mut ActiveXHostWindowState,
+) {
+    if state.menu_load.is_some() || state.menu.is_some() {
+        return;
+    }
+    let app = state.app.clone();
+    let (tx, rx) = mpsc::channel();
+    state.menu_load = Some(rx);
+    let target = hwnd.0 as isize;
+    // Opening storage can wait on another writer. Keep the ActiveX message pump responsive.
+    tauri::async_runtime::spawn_blocking(move || {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+        let entries =
+            match StorageRepository::open_app(&app).and_then(|repo| repo.connection_list()) {
+                Ok(profiles) => profiles.into_iter().filter_map(saved_native_tab).collect(),
+                Err(error) => {
+                    eprintln!("[rdp] list connections failed: {}", error.code);
+                    vec![tab_menu::Entry::notice("读取连接失败，请重新打开菜单")]
+                }
+            };
+        if tx.send(entries).is_ok() {
+            if let Err(error) = unsafe {
+                PostMessageW(
+                    Some(HWND(target as *mut _)),
+                    tab_menu::READY,
+                    WPARAM(0),
+                    LPARAM(0),
+                )
+            } {
+                eprintln!("[rdp] notify connection menu failed: {error}");
+            }
+        }
+    });
+}
+
+#[cfg(windows)]
+unsafe fn show_native_tab_menu(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, IsIconic, GWLP_USERDATA};
+    let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
+    let Some(state) = ptr.as_mut() else {
+        return;
+    };
+    let Some(rx) = state.menu_load.as_ref() else {
+        return;
+    };
+    let mut entries = match rx.try_recv() {
+        Ok(entries) => entries,
+        Err(mpsc::TryRecvError::Empty) => return,
+        Err(mpsc::TryRecvError::Disconnected) => {
+            vec![tab_menu::Entry::notice("读取连接失败，请重新打开菜单")]
+        }
+    };
+    state.menu_load = None;
+    invalidate_activex_host_window(hwnd);
+    if GetActiveWindow() != hwnd || IsIconic(hwnd).as_bool() {
+        return;
+    }
+    let Some(active) = state.sessions.get(state.active_index) else {
+        return;
+    };
+    let Some((width, _)) = client_size_for_window(hwnd) else {
+        return;
+    };
+    let anchor = native_host_tabs(hwnd, width, state).add;
+    tab_menu::mark_open(
+        &mut entries,
+        state
+            .sessions
+            .iter()
+            .map(|session| (session.connection_id.as_str(), session.title.as_str())),
+    );
+    let menu = match tab_menu::Menu::new(
+        entries,
+        active.feedback.colors().clone(),
+        window_dpi_for_window(hwnd),
+    ) {
+        Ok(menu) => menu,
+        Err(error) => {
+            eprintln!("[rdp] create connection menu failed: {error}");
+            return;
+        }
+    };
+    // TrackPopupMenu dispatches nested host messages. Never retain a state borrow across it.
+    let handle = menu.handle;
+    state.menu = Some(menu);
+    let selected = tab_menu::track(hwnd, handle, anchor);
+    if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != ptr as isize {
+        return;
+    }
+    let state = &mut *ptr;
+    let menu = state.menu.take();
+    clear_native_host_hover_state(state);
+    invalidate_activex_host_window(hwnd);
+    if let Some(id) = menu.as_ref().and_then(|menu| menu.selection(selected)) {
+        if let Some(index) = state
+            .sessions
+            .iter()
+            .position(|session| session.connection_id == id)
+        {
+            activate_activex_tab(hwnd, state, index);
+        } else if let Err(error) = state
+            .app
+            .emit_to("main", crate::events::RDP_OPEN_CONNECTION, id)
+        {
+            eprintln!("[rdp] open connection event failed: {error}");
+        }
+    }
+}
+
+#[cfg(windows)]
+fn sync_native_tab_range(
+    hwnd: windows::Win32::Foundation::HWND,
+    state: &mut ActiveXHostWindowState,
+) {
+    if let Some((width, _)) = client_size_for_window(hwnd) {
+        if width > 0 {
+            state.first_visible_tab = native_host_tabs(hwnd, width, state).first;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn native_host_tabs(
     hwnd: windows::Win32::Foundation::HWND,
     client_width: i32,
     state: &ActiveXHostWindowState,
-) -> Vec<(usize, windows::Win32::Foundation::RECT)> {
-    let dpi = window_dpi_for_window(hwnd);
-    let top = ((rdp_chrome_height_for_window(hwnd) - rdp_tab_height_for_window(hwnd)) / 2).max(0);
-    let height = rdp_tab_height_for_window(hwnd).max(1);
-    let left_padding = scale_dip_value(14, dpi).max(10);
-    let button_zone = scale_dip_value(150, dpi).max(132);
-    let right_padding = button_zone + scale_dip_value(8, dpi).max(6);
-    let gap = scale_dip_value(4, dpi).max(3);
-    let available = (client_width - left_padding - right_padding).max(0);
-    if available <= 0 || state.sessions.is_empty() {
-        return Vec::new();
-    }
-
-    let count = state.sessions.len() as i32;
-    let mut width = ((available - gap * (count - 1)).max(1) / count).max(1);
-    width = width.clamp(
-        scale_dip_value(112, dpi).max(72),
-        scale_dip_value(160, dpi).max(112),
-    );
-
-    let mut left = left_padding;
-    let mut rects = Vec::with_capacity(state.sessions.len());
-    for (index, _) in state.sessions.iter().enumerate() {
-        let right = (left + width).min(client_width - right_padding);
-        if right <= left {
-            break;
-        }
-        rects.push((index, rect_from_points(left, top, right, top + height)));
-        left = right + gap;
-    }
-    rects
+) -> tab_menu::Layout {
+    tab_menu::layout(
+        client_width,
+        window_dpi_for_window(hwnd),
+        state.sessions.len(),
+        state.active_index,
+        state.first_visible_tab,
+    )
 }
 
 #[cfg(windows)]
 fn native_host_button_for_point(
     hwnd: windows::Win32::Foundation::HWND,
     client_width: i32,
+    state: &ActiveXHostWindowState,
     point: (i32, i32),
 ) -> Option<RdpHostChromeButton> {
     let (minimize, maximize, close) = native_host_button_rects(hwnd, client_width);
@@ -4512,6 +4769,9 @@ fn native_host_button_for_point(
     if point_in_rect(point, &close) {
         return Some(RdpHostChromeButton::Close);
     }
+    if point_in_rect(point, &native_host_tabs(hwnd, client_width, state).add) {
+        return Some(RdpHostChromeButton::Add);
+    }
     None
 }
 
@@ -4522,8 +4782,8 @@ fn native_host_tab_for_point(
     state: &ActiveXHostWindowState,
     point: (i32, i32),
 ) -> Option<usize> {
-    native_host_tab_rects(hwnd, client_width, state)
-        .into_iter()
+    native_host_tabs(hwnd, client_width, state)
+        .tabs()
         .find_map(|(index, rect)| point_in_rect(point, &rect).then_some(index))
 }
 
@@ -4546,8 +4806,8 @@ fn native_host_tab_close_for_point(
     point: (i32, i32),
 ) -> Option<usize> {
     let dpi = window_dpi_for_window(hwnd);
-    native_host_tab_rects(hwnd, client_width, state)
-        .into_iter()
+    native_host_tabs(hwnd, client_width, state)
+        .tabs()
         .find_map(|(index, rect)| {
             point_in_rect(point, &native_host_tab_close_rect(&rect, dpi)).then_some(index)
         })
@@ -4567,7 +4827,7 @@ fn update_native_host_hover_state(
     let client_width = client_size_for_window(hwnd)
         .map(|(width, _)| width)
         .unwrap_or(0);
-    let hovered = native_host_button_for_point(hwnd, client_width, point);
+    let hovered = native_host_button_for_point(hwnd, client_width, state, point);
     let hovered_tab_close = if hovered.is_none() {
         native_host_tab_close_for_point(hwnd, client_width, state, point)
     } else {
@@ -4617,7 +4877,7 @@ fn handle_native_host_left_button_down(
     let client_width = client_size_for_window(hwnd)
         .map(|(width, _)| width)
         .unwrap_or(0);
-    if let Some(button) = native_host_button_for_point(hwnd, client_width, point) {
+    if let Some(button) = native_host_button_for_point(hwnd, client_width, state, point) {
         state.chrome_pressed_button = Some(button);
         state.chrome_hot_button = Some(button);
         unsafe {
@@ -4669,9 +4929,10 @@ fn handle_native_host_left_button_up(
     }
 
     if let Some(button) = pressed {
-        let hovered = native_host_button_for_point(hwnd, client_width, point);
+        let hovered = native_host_button_for_point(hwnd, client_width, state, point);
         if hovered == Some(button) {
             match button {
+                RdpHostChromeButton::Add => load_native_tab_menu(hwnd, state),
                 RdpHostChromeButton::Minimize => unsafe {
                     let _ = ShowWindow(hwnd, SW_MINIMIZE);
                 },
@@ -4718,7 +4979,7 @@ fn handle_native_host_left_double_click(
     let client_width = client_size_for_window(hwnd)
         .map(|(width, _)| width)
         .unwrap_or(0);
-    if native_host_button_for_point(hwnd, client_width, point).is_some() {
+    if native_host_button_for_point(hwnd, client_width, state, point).is_some() {
         return false;
     }
     if native_host_tab_close_for_point(hwnd, client_width, state, point).is_some() {
@@ -5268,7 +5529,7 @@ fn hit_test_native_host(
     }
 
     if point.1 < rdp_chrome_height_for_window(hwnd) {
-        if native_host_button_for_point(hwnd, client_width, point).is_some() {
+        if native_host_button_for_point(hwnd, client_width, state, point).is_some() {
             return LRESULT(HTCLIENT as isize);
         }
         if native_host_tab_close_for_point(hwnd, client_width, state, point).is_some() {
@@ -5317,19 +5578,27 @@ fn paint_native_host_window(
     let chrome_height = rdp_chrome_height_for_window(hwnd).min((client.bottom - client.top).max(0));
     let width = (client.right - client.left).max(0);
 
-    let bg = rgb_color(249, 250, 252);
-    let chrome_bg = rgb_color(242, 244, 247);
-    let border = rgb_color(221, 225, 232);
-    let text = rgb_color(32, 36, 42);
-    let muted = rgb_color(98, 107, 120);
-    let hover = rgb_color(233, 236, 239);
-    let close_hover = rgb_color(216, 59, 59);
-    let active_tab_bg = rgb_color(233, 236, 239);
+    use windows::Win32::Foundation::COLORREF;
+    let system;
+    let colors = match state.sessions.get(state.active_index) {
+        Some(session) => session.feedback.colors(),
+        None => {
+            system = NativeRdpAppearance::system();
+            &system
+        }
+    };
+    let bg = COLORREF(colors.panel);
+    let chrome_bg = COLORREF(colors.chrome_fill.unwrap_or(colors.panel));
+    let border = COLORREF(colors.line);
+    let text = COLORREF(colors.text);
+    let muted = COLORREF(colors.muted);
 
-    let brush = unsafe { CreateSolidBrush(bg) };
-    unsafe {
-        let _ = FillRect(hdc, &client, brush);
-        let _ = DeleteObject(HGDIOBJ::from(brush));
+    if ps.rcPaint.bottom > chrome_height {
+        let brush = unsafe { CreateSolidBrush(bg) };
+        unsafe {
+            let _ = FillRect(hdc, &client, brush);
+            let _ = DeleteObject(HGDIOBJ::from(brush));
+        }
     }
 
     let chrome_rect = RECT {
@@ -5344,13 +5613,15 @@ fn paint_native_host_window(
         let _ = DeleteObject(HGDIOBJ::from(chrome_brush));
     }
 
-    let border_pen = unsafe { CreatePen(PS_SOLID, 1, border) };
-    let old_pen = unsafe { SelectObject(hdc, HGDIOBJ::from(border_pen)) };
-    unsafe {
-        let _ = MoveToEx(hdc, 0, chrome_height.saturating_sub(1), None);
-        let _ = LineTo(hdc, width, chrome_height.saturating_sub(1));
-        let _ = SelectObject(hdc, old_pen);
-        let _ = DeleteObject(HGDIOBJ::from(border_pen));
+    if ps.rcPaint.bottom >= chrome_height {
+        let border_pen = unsafe { CreatePen(PS_SOLID, 1, border) };
+        let old_pen = unsafe { SelectObject(hdc, HGDIOBJ::from(border_pen)) };
+        unsafe {
+            let _ = MoveToEx(hdc, 0, chrome_height.saturating_sub(1), None);
+            let _ = LineTo(hdc, width, chrome_height.saturating_sub(1));
+            let _ = SelectObject(hdc, old_pen);
+            let _ = DeleteObject(HGDIOBJ::from(border_pen));
+        }
     }
 
     let font_face = to_wide_null("Segoe UI Variable Text");
@@ -5380,8 +5651,17 @@ fn paint_native_host_window(
     let old_font = unsafe { SelectObject(hdc, selected_font) };
     let old_bk_mode = unsafe { SetBkMode(hdc, TRANSPARENT) };
 
-    draw_native_host_buttons(hdc, hwnd, state, dpi, width, hover, close_hover);
-    draw_native_host_tabs(hdc, hwnd, state, dpi, active_tab_bg, border, text, muted);
+    let latency = tab_menu::latency_rect(width, dpi);
+    if ps.rcPaint.right > latency.left && ps.rcPaint.left < latency.right {
+        draw_native_latency(hdc, state, dpi, latency, text, muted);
+    }
+    // A network-only paint does not need tab layout, title conversion or button glyphs.
+    if ps.rcPaint.right > latency.right {
+        draw_native_host_buttons(hdc, hwnd, state, dpi, width, colors);
+    }
+    if ps.rcPaint.left < latency.left {
+        draw_native_host_tabs(hdc, hwnd, state, dpi, colors);
+    }
 
     unsafe {
         if old_bk_mode != 0 {
@@ -5405,40 +5685,26 @@ fn draw_native_host_buttons(
     state: &ActiveXHostWindowState,
     dpi: u32,
     client_width: i32,
-    hover: windows::Win32::Foundation::COLORREF,
-    close_hover: windows::Win32::Foundation::COLORREF,
+    colors: &NativeRdpAppearance,
 ) {
     let (minimize, maximize, close) = native_host_button_rects(hwnd, client_width);
-    draw_native_host_button(
-        hdc,
-        RdpHostChromeButton::Minimize,
-        minimize,
-        state.chrome_hot_button == Some(RdpHostChromeButton::Minimize),
-        state.chrome_pressed_button == Some(RdpHostChromeButton::Minimize),
-        hover,
-        false,
-        dpi,
-    );
-    draw_native_host_button(
-        hdc,
-        RdpHostChromeButton::Maximize,
-        maximize,
-        state.chrome_hot_button == Some(RdpHostChromeButton::Maximize),
-        state.chrome_pressed_button == Some(RdpHostChromeButton::Maximize),
-        hover,
-        unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd).as_bool() },
-        dpi,
-    );
-    draw_native_host_button(
-        hdc,
-        RdpHostChromeButton::Close,
-        close,
-        state.chrome_hot_button == Some(RdpHostChromeButton::Close),
-        state.chrome_pressed_button == Some(RdpHostChromeButton::Close),
-        close_hover,
-        false,
-        dpi,
-    );
+    for (button, rect) in [
+        (RdpHostChromeButton::Minimize, minimize),
+        (RdpHostChromeButton::Maximize, maximize),
+        (RdpHostChromeButton::Close, close),
+    ] {
+        draw_native_host_button(
+            hdc,
+            button,
+            rect,
+            state.chrome_hot_button == Some(button),
+            state.chrome_pressed_button == Some(button),
+            colors,
+            button == RdpHostChromeButton::Maximize
+                && unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd).as_bool() },
+            dpi,
+        );
+    }
 }
 
 #[cfg(windows)]
@@ -5448,7 +5714,7 @@ fn draw_native_host_button(
     rect: windows::Win32::Foundation::RECT,
     hot: bool,
     pressed: bool,
-    fill_color: windows::Win32::Foundation::COLORREF,
+    colors: &NativeRdpAppearance,
     restore: bool,
     dpi: u32,
 ) {
@@ -5460,6 +5726,15 @@ fn draw_native_host_button(
         return;
     }
 
+    use windows::Win32::Foundation::COLORREF;
+    let closing = button == RdpHostChromeButton::Close && (hot || pressed);
+    let fill_color = COLORREF(if closing {
+        colors.danger
+    } else if pressed {
+        colors.line
+    } else {
+        colors.chrome_active.unwrap_or(colors.line)
+    });
     if hot || pressed {
         let brush = unsafe { CreateSolidBrush(fill_color) };
         let pen = unsafe { CreatePen(PS_SOLID, 1, fill_color) };
@@ -5482,18 +5757,8 @@ fn draw_native_host_button(
         }
     }
 
-    let icon_color = if hot || pressed {
-        if restore {
-            rgb_color(33, 38, 46)
-        } else if fill_color == rgb_color(216, 59, 59) {
-            rgb_color(255, 255, 255)
-        } else {
-            rgb_color(33, 38, 46)
-        }
-    } else {
-        rgb_color(33, 38, 46)
-    };
-    draw_native_host_button_glyph(hdc, rect, icon_color, button, restore);
+    let icon_color = COLORREF(if closing { colors.panel } else { colors.text });
+    draw_native_host_button_glyph(hdc, rect, icon_color, button, restore, dpi);
 }
 
 #[cfg(windows)]
@@ -5503,22 +5768,33 @@ fn draw_native_host_button_glyph(
     color: windows::Win32::Foundation::COLORREF,
     button: RdpHostChromeButton,
     restore: bool,
+    dpi: u32,
 ) {
     use windows::Win32::Graphics::Gdi::{
         CreatePen, DeleteObject, LineTo, MoveToEx, SelectObject, HGDIOBJ, PS_SOLID,
     };
 
-    let pen = unsafe { CreatePen(PS_SOLID, 1, color) };
+    let stroke = if button == RdpHostChromeButton::Add {
+        scale_dip_value(1, dpi).max(1)
+    } else {
+        1
+    };
+    let pen = unsafe { CreatePen(PS_SOLID, stroke, color) };
     let old_pen = unsafe { SelectObject(hdc, HGDIOBJ::from(pen)) };
     let center_x = (rect.left + rect.right) / 2;
     let center_y = (rect.top + rect.bottom) / 2;
-    let dpi = 96u32.saturating_mul((rect.bottom - rect.top).max(1) as u32)
-        / (MX_RDP_CHROME_HEIGHT_DIP as u32);
     let half = (scale_dip_value(9, dpi).max(8) / 2).max(4);
     let restore_offset = scale_dip_value(3, dpi).max(2);
 
     unsafe {
         match button {
+            RdpHostChromeButton::Add => {
+                let arm = scale_dip_value(6, dpi);
+                let _ = MoveToEx(hdc, center_x - arm, center_y, None);
+                let _ = LineTo(hdc, center_x + arm + 1, center_y);
+                let _ = MoveToEx(hdc, center_x, center_y - arm, None);
+                let _ = LineTo(hdc, center_x, center_y + arm + 1);
+            }
             RdpHostChromeButton::Minimize => {
                 let _ = MoveToEx(hdc, center_x - half, center_y + half / 2, None);
                 let _ = LineTo(hdc, center_x + half, center_y + half / 2);
@@ -5568,17 +5844,58 @@ fn draw_native_host_button_glyph(
 }
 
 #[cfg(windows)]
+fn draw_native_latency(
+    hdc: windows::Win32::Graphics::Gdi::HDC,
+    state: &ActiveXHostWindowState,
+    dpi: u32,
+    mut rect: windows::Win32::Foundation::RECT,
+    text: windows::Win32::Foundation::COLORREF,
+    muted: windows::Win32::Foundation::COLORREF,
+) {
+    use windows::Win32::Graphics::Gdi::{
+        DrawTextW, SetTextColor, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    };
+    let latency = active_latency(state);
+    let stale = latency.is_some_and(|sample| sample.stale);
+    let value = match latency {
+        None => "—".to_owned(),
+        Some(sample) if stale && sample.ms >= 100_000_000 => format!("约{}ms", sample.ms),
+        Some(sample) if stale => format!("约 {} ms", sample.ms),
+        Some(sample) => format!("{} ms", sample.ms),
+    };
+    let mut wide = value.encode_utf16().collect::<Vec<_>>();
+
+    let flags = DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    unsafe {
+        let old = SetTextColor(hdc, muted);
+        // Keep the label still as digits change. Very long values need the full width.
+        let label_limit = if stale { 10_000 } else { 100_000 };
+        if latency.is_none_or(|sample| sample.ms < label_limit) {
+            let mut label = "延迟".encode_utf16().collect::<Vec<_>>();
+            rect.left += scale_dip_value(4, dpi);
+            DrawTextW(hdc, &mut label, &mut rect, flags);
+            rect.left += scale_dip_value(31, dpi);
+        }
+        if !stale {
+            SetTextColor(hdc, text);
+        }
+        DrawTextW(hdc, &mut wide, &mut rect, flags);
+        SetTextColor(hdc, old);
+    }
+}
+
+#[cfg(windows)]
 fn draw_native_host_tabs(
     hdc: windows::Win32::Graphics::Gdi::HDC,
     hwnd: windows::Win32::Foundation::HWND,
     state: &ActiveXHostWindowState,
     dpi: u32,
-    active_tab_bg: windows::Win32::Foundation::COLORREF,
-    _border: windows::Win32::Foundation::COLORREF,
-    text: windows::Win32::Foundation::COLORREF,
-    muted: windows::Win32::Foundation::COLORREF,
+    colors: &NativeRdpAppearance,
 ) {
-    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Foundation::{COLORREF, RECT};
+    let active_tab_bg = COLORREF(colors.chrome_active.unwrap_or(colors.line));
+    let text = COLORREF(colors.text);
+    let muted = COLORREF(colors.muted);
     use windows::Win32::Graphics::Gdi::{
         CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, RoundRect, SelectObject,
         SetTextColor, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, HGDIOBJ, PS_SOLID,
@@ -5587,8 +5904,19 @@ fn draw_native_host_tabs(
     let Some((client_width, _)) = client_size_for_window(hwnd) else {
         return;
     };
-    let rects = native_host_tab_rects(hwnd, client_width, state);
-    for (index, rect) in rects {
+    let layout = native_host_tabs(hwnd, client_width, state);
+    let busy = state.menu_load.is_some() || state.menu.is_some();
+    draw_native_host_button(
+        hdc,
+        RdpHostChromeButton::Add,
+        layout.add,
+        state.chrome_hot_button == Some(RdpHostChromeButton::Add),
+        state.chrome_pressed_button == Some(RdpHostChromeButton::Add) || busy,
+        colors,
+        false,
+        dpi,
+    );
+    for (index, rect) in layout.tabs() {
         let active = index == state.active_index;
         if active {
             let brush = unsafe { CreateSolidBrush(active_tab_bg) };
@@ -5612,12 +5940,10 @@ fn draw_native_host_tabs(
             }
         }
 
-        let title = state
-            .sessions
-            .get(index)
-            .map(|session| session.title.clone())
-            .unwrap_or_else(|| "已关闭".to_string());
-        let mut wide = to_wide_null(&title);
+        let mut wide = state.sessions[index]
+            .title
+            .encode_utf16()
+            .collect::<Vec<_>>();
         let mut text_rect = RECT {
             left: rect.left + scale_dip_value(10, dpi),
             top: rect.top,
@@ -5634,7 +5960,7 @@ fn draw_native_host_tabs(
             );
             let _ = SetTextColor(hdc, old_text);
         }
-        draw_native_host_tab_close(hdc, index, rect, state, dpi, muted);
+        draw_native_host_tab_close(hdc, index, rect, state, dpi, colors);
     }
 }
 
@@ -5645,7 +5971,7 @@ fn draw_native_host_tab_close(
     tab_rect: windows::Win32::Foundation::RECT,
     state: &ActiveXHostWindowState,
     dpi: u32,
-    color: windows::Win32::Foundation::COLORREF,
+    colors: &NativeRdpAppearance,
 ) {
     use windows::Win32::Graphics::Gdi::{
         CreatePen, CreateSolidBrush, DeleteObject, LineTo, MoveToEx, RoundRect, SelectObject,
@@ -5660,11 +5986,13 @@ fn draw_native_host_tab_close(
     let hot = state.chrome_hot_tab_close == Some(index);
     let pressed = state.chrome_pressed_tab_close == Some(index);
     if hot || pressed {
-        let fill = if pressed {
-            rgb_color(218, 222, 228)
+        let fill = windows::Win32::Foundation::COLORREF(if pressed {
+            colors.muted
+        } else if index == state.active_index {
+            colors.panel
         } else {
-            rgb_color(232, 235, 240)
-        };
+            colors.chrome_active.unwrap_or(colors.line)
+        });
         let brush = unsafe { CreateSolidBrush(fill) };
         let pen = unsafe { CreatePen(PS_SOLID, 1, fill) };
         let old_brush = unsafe { SelectObject(hdc, HGDIOBJ::from(brush)) };
@@ -5686,11 +6014,13 @@ fn draw_native_host_tab_close(
         }
     }
 
-    let glyph_color = if hot || pressed {
-        rgb_color(60, 66, 74)
+    let glyph_color = windows::Win32::Foundation::COLORREF(if pressed {
+        colors.panel
+    } else if hot {
+        colors.text
     } else {
-        color
-    };
+        colors.muted
+    });
     let pen = unsafe { CreatePen(PS_SOLID, 1, glyph_color) };
     let old_pen = unsafe { SelectObject(hdc, HGDIOBJ::from(pen)) };
     let inset = scale_dip_value(4, dpi).max(4);
@@ -6110,6 +6440,28 @@ mod tests {
             private_key_path: None,
             private_key_passphrase: None,
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rdp_tab_menu_only_offers_native_profiles() {
+        use crate::connections::{RdpRenderMode, RdpRunnerKind};
+        let mut profile = rdp_profile();
+        profile.group = Some("Demo".into());
+        let item = super::saved_native_tab(profile.clone()).unwrap();
+        assert_eq!(item.id.as_deref(), Some("rdp-1"));
+        assert_eq!(item.label, "Demo / RDP 1");
+        profile.protocol = ConnectionProtocol::Ssh;
+        assert!(super::saved_native_tab(profile.clone()).is_none());
+        profile.protocol = ConnectionProtocol::Rdp;
+        let mut settings = RdpConnectionConfig::default();
+        settings.runner.render_mode = RdpRenderMode::External;
+        profile.rdp = Some(settings.clone());
+        assert!(super::saved_native_tab(profile.clone()).is_none());
+        settings.runner.render_mode = RdpRenderMode::Embedded;
+        settings.runner.preferred_runner = Some(RdpRunnerKind::Custom);
+        profile.rdp = Some(settings);
+        assert!(super::saved_native_tab(profile).is_none());
     }
 
     fn config_with_certificate_policy(policy: RdpCertificatePolicy) -> RdpConnectionConfig {

@@ -57,6 +57,7 @@ import {
 
 import {
   RdpLaunchTracker,
+  nativeRdpOpenAction,
   rdpAction,
   shouldSwitchAfterRdpClose,
   type RdpLifecycleEvent,
@@ -382,6 +383,7 @@ import {
   emitVncRunnerWindowPayload,
   listenRdpSessionClosed,
   listenRdpSessionPhase,
+  listenRdpOpenConnection,
   listenTerminalOutput,
   listenTerminalConnectProgress,
   listenVncRunnerWindowClosed,
@@ -2595,17 +2597,33 @@ export function WorkspaceShell() {
     }
   });
 
+  const onRdpOpenConnection = useEventCallback((id: string) => {
+    const connection = connectionById.get(id);
+    const session = preferredRdpSessionForConnection(id);
+    const action = nativeRdpOpenAction(connection, session?.status);
+    if (!connection || !action) return;
+    if (action === "retry" && session) {
+      activateRdpSession(session);
+      void runRdpSession(session.id, connection);
+      return;
+    }
+    openRdpConnectionSession(connection);
+  });
+
   async function ensureRdpListeners() {
     if (!rdpListeners.current) {
       rdpListeners.current = (async () => {
-        const stopClosed = await listenRdpSessionClosed(({ session_id }) =>
-          onRdpLifecycle({ session_id, phase: "closed" }),
-        );
+        const stops: Array<() => void> = [];
+        const dispose = () => stops.forEach((stop) => stop());
         try {
-          const stopPhase = await listenRdpSessionPhase(onRdpLifecycle);
-          return () => { stopClosed(); stopPhase(); };
+          stops.push(await listenRdpSessionClosed(({ session_id }) =>
+            onRdpLifecycle({ session_id, phase: "closed" }),
+          ));
+          stops.push(await listenRdpSessionPhase(onRdpLifecycle));
+          stops.push(await listenRdpOpenConnection(onRdpOpenConnection));
+          return dispose;
         } catch (error) {
-          stopClosed();
+          dispose();
           throw error;
         }
       })();

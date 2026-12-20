@@ -178,6 +178,13 @@ unsafe extern "system" fn invoke(
             .nth(index)
             .and_then(|v| i32::try_from(v).ok())
     };
+    // OnNetworkStatusChanged(qualityLevel, bandwidth, rtt) has the same
+    // argument order on both controls. Missing/negative RTT clears the sample.
+    let network_status = || {
+        Some(ConnectionEvent::Rtt(
+            number(2).and_then(|ms| u32::try_from(ms).ok()),
+        ))
+    };
     let event = if sink.iid == CLASSIC_EVENTS {
         match id {
             1 => Some(ConnectionEvent::Connecting),
@@ -191,6 +198,7 @@ unsafe extern "system" fn invoke(
             17 | 34 => Some(ConnectionEvent::Reconnecting),
             18 => Some(ConnectionEvent::Dialog(true)),
             19 => Some(ConnectionEvent::Dialog(false)),
+            32 => network_status(),
             33 => Some(ConnectionEvent::Reconnected),
             _ => None,
         }
@@ -207,6 +215,7 @@ unsafe extern "system" fn invoke(
             756 => Some(ConnectionEvent::Reconnected),
             757 => Some(ConnectionEvent::Dialog(true)),
             758 => Some(ConnectionEvent::Dialog(false)),
+            759 => network_status(),
             _ => None,
         }
     };
@@ -263,6 +272,19 @@ mod tests {
                 None,
             )
             .unwrap();
+        }
+    }
+
+    #[test]
+    fn network_status_uses_only_the_rtt_argument_on_both_controls() {
+        for (iid, id) in [(CLASSIC_EVENTS, 32), (MODERN_EVENTS, 759)] {
+            let (sink, events) = test_sink(iid);
+            for (ms, expected) in [(37, Some(37)), (0, Some(0)), (-1, None)] {
+                emit(&sink, id, &mut [ms.into(), 50000.into(), 4u32.into()]);
+                assert_eq!(events.try_recv().unwrap(), ConnectionEvent::Rtt(expected));
+            }
+            emit(&sink, id, &mut [50000.into(), 4u32.into()]);
+            assert_eq!(events.try_recv().unwrap(), ConnectionEvent::Rtt(None));
         }
     }
 
