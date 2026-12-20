@@ -1361,6 +1361,7 @@ rdpCloseSession(sessionId: string): Promise<RdpSessionCloseResult>
 rdpRevealSession(sessionId: string): Promise<RdpSessionRevealResult>
 rdpResizeEmbeddedSession(sessionId: string, bounds: RdpEmbeddedBounds): Promise<RdpSessionResizeResult>
 listenRdpSessionClosed(handler: (event: RdpSessionClosedEvent) => void): Promise<UnlistenFn>
+listenRdpSessionPhase(handler: (event: RdpSessionPhaseEvent) => void): Promise<UnlistenFn>
 ```
 
 `ConnectionProfileInput` includes `protocol?: "ssh" | "rdp"` and `rdp?: RdpConnectionConfig | null`. SSH rows keep SSH fields; RDP rows persist RDP-specific display, resources, gateway, RemoteApp, performance, security, runner, and raw advanced settings.
@@ -1374,7 +1375,9 @@ listenRdpSessionClosed(handler: (event: RdpSessionClosedEvent) => void): Promise
 - `RdpCertificatePolicy` is `trust | prompt | strict`. The default `prompt` means Windows `.rdp` preview should show `authentication level:i:2` so mstsc warns and lets users continue when self-signed server certificates are common.
 - RDP workspace sessions are runtime UI state. Do not persist runner session ids on `ConnectionProfile`.
 - When an RDP profile requests `render_mode = "embedded"`, `WorkspaceShell` may call `rdpLaunchConnection(connection.id)` without a DOM viewport. The current Windows ActiveX implementation opens a manager-owned native RDP host window instead of painting inside the WebView.
-- On Windows, `runner = "mstsc_activex"` with `embedded = false` means the backend opened or reused a manager-owned native ActiveX host window. Multiple RDP sessions should appear as native tabs inside that same host window. Show a native-window status, keep preview/retry/close controls available, and do not display a DOM embedded placeholder. `runner = "mstsc"` remains the external `.rdp` fallback path.
+- On Windows, `runner = "mstsc_activex"` with `embedded = false` means the backend opened or reused a manager-owned native ActiveX host window. Multiple RDP sessions should appear as native tabs inside that same host window. Show the login phase, reveal and close actions in the workspace. The native window owns reconnection. Keep preview and copy actions in the tools panel.
+- Subscribe to both lifecycle events before launching. Buffer early events only during pending launches and replay them in order by backend session id. A transition to `ready` records the recent connection. Browser previews and external launches cannot confirm login.
+- Repeated opens select the existing tab. A launch failure can retry once per pending attempt. Never replace a live native session id on retry. `runner = "mstsc"` remains the external `.rdp` fallback path.
 - When `WorkspaceShell` reopens an existing runtime RDP session whose backend result is `runner = "mstsc_activex"`, it should call `rdpRevealSession(result.session_id)` after activating the workspace tab so the independent native host window is restored and focused instead of silently staying minimized.
 - `rdp:session_closed` carries the backend `session_id`. `WorkspaceShell` must map it back to `RdpSessionTab.result.session_id`, remove only those runtime tabs locally, and avoid inferring closure from connection id or title. This keeps native-host tab close and whole-window close in sync with React without deleting unrelated sessions on the same connection.
 - Embedded launch may still return `embedded=true` in a future true DOM-embedded implementation. Treat the returned result as authoritative and only run viewport resize synchronization when `result.embedded === true`.
@@ -1391,10 +1394,10 @@ listenRdpSessionClosed(handler: (event: RdpSessionClosedEvent) => void): Promise
 | --- | --- |
 | No Tauri runtime | Show static runner preview and do not launch a desktop client. |
 | `rdpLaunchConnection` succeeds with `embedded=true` | Keep an RDP session tab active and render embedded-session status. |
-| `rdpLaunchConnection` succeeds with `embedded=false` and `runner="mstsc_activex"` | Render native-window status, runner, fallback/status reason, preview/retry/close controls, and no DOM embedded placeholder; later RDP launches may reuse the same native host window as another native tab. |
+| `rdpLaunchConnection` succeeds with `embedded=false` and `runner="mstsc_activex"` | Render native phase, reveal, close and tool-panel preview actions without a DOM placeholder. Later RDP launches may reuse the same native host window as another native tab. |
 | User reopens an existing `runner="mstsc_activex"` RDP runtime session | Activate the workspace tab and call `rdpRevealSession(result.session_id)` so the native host window is restored/focused. |
-| `rdp:session_closed` arrives for a known backend session id | Remove the matching RDP runtime tab locally and let normal workspace fallback choose the next tab/home state. |
-| `rdp:session_closed` arrives for an unknown backend session id | Ignore it; do not close sessions by connection id or active state. |
+| `rdp:session_closed` arrives for a known backend session id | Remove the matching tab without echoing another close request. Switch only when closing the current RDP workspace tab and preserve the settings view. |
+| `rdp:session_closed` arrives for an unknown backend session id | Only replay for a pending launch with that exact session id. Discard unmatched events when launches finish. |
 | `rdpLaunchConnection` succeeds with `embedded=false` and an external runner | Render external-launch status, runner, fallback reason, and copyable redacted command/material. |
 | `rdpLaunchConnection` fails | Keep the RDP tab visible with retry, preview, and close actions. |
 | `rdpPreviewLaunch` fails | Keep the session open and show preview failure text without clearing the launch result. |

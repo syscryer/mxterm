@@ -11463,7 +11463,8 @@ button {
   background: color-mix(in srgb, var(--mx-primary) 7%, var(--mx-panel));
 }
 
-.rdp-session-status.error .rdp-session-icon {
+.rdp-session-status.error .rdp-session-icon,
+.rdp-workspace-status .rdp-session-icon.is-failed {
   border-color: color-mix(in srgb, var(--mx-danger) 22%, var(--mx-line));
   color: var(--mx-danger);
   background: color-mix(in srgb, var(--mx-danger) 8%, var(--mx-panel));
@@ -11620,6 +11621,96 @@ button {
 
 .rdp-session-error {
   margin: 0 12px;
+}
+
+.rdp-workspace-status {
+  container-type: inline-size;
+  align-self: stretch;
+  min-height: 0;
+  overflow: auto;
+}
+
+.rdp-workspace-status .rdp-session-shell {
+  padding-bottom: 12px;
+  gap: 12px;
+}
+
+.rdp-workspace-status .rdp-session-heading small,
+.rdp-inspector .rdp-tool-facts dt,
+.rdp-inspector .rdp-tool-head > span {
+  color: var(--mx-muted);
+  font-size: 12px;
+}
+
+.rdp-workspace-status .rdp-session-heading small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rdp-workspace-status .spin {
+    animation: none;
+  }
+}
+
+.rdp-workspace-status .rdp-session-summary {
+  white-space: normal;
+  line-height: 1.5;
+  gap: 10px;
+}
+
+.rdp-workspace-status .rdp-session-badge {
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.rdp-workspace-status .rdp-session-badge.native {
+  color: color-mix(in srgb, var(--mx-success) 78%, var(--mx-text));
+}
+
+.rdp-workspace-status .rdp-session-badge.error,
+.rdp-workspace-status .rdp-session-error {
+  color: color-mix(in srgb, var(--mx-danger) 78%, var(--mx-text));
+  overflow-wrap: anywhere;
+}
+
+.rdp-workspace-status .rdp-session-actions .rdp-session-primary {
+  border-color: color-mix(in srgb, var(--mx-primary) 42%, var(--mx-line));
+  background: color-mix(in srgb, var(--mx-primary) 10%, var(--mx-panel));
+  color: color-mix(in srgb, var(--mx-primary) 68%, var(--mx-text));
+}
+
+.rdp-workspace-status .rdp-session-actions .rdp-session-primary:hover:not(:disabled) {
+  border-color: var(--mx-primary);
+  background: color-mix(in srgb, var(--mx-primary) 16%, var(--mx-panel));
+}
+
+.rdp-inspector .rdp-tool-facts dd {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rdp-inspector .rdp-tool-head {
+  align-items: center;
+}
+
+@container (max-width: 400px) {
+  .rdp-workspace-status .rdp-session-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rdp-workspace-status .rdp-session-actions {
+    justify-content: flex-start;
+  }
+
+  .rdp-workspace-status .rdp-session-head:has(.rdp-session-actions button:only-child) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .rdp-workspace-status .rdp-session-summary {
+    flex-wrap: wrap;
+  }
 }
 
 .rdp-session-preview-grid {

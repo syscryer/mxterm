@@ -43,6 +43,11 @@ for (const [label, source, binding] of [
     /onAuxClick=\{createMiddleClickCloseHandler\(\(\) => closeRemoteFileTab\(tab\.id\)\)\}/,
   ],
   [
+    "RDP workspace",
+    workspaceSource,
+    /onAuxClick=\{createMiddleClickCloseHandler\(\(\) => closeRdpSession\(session\.id\)\)\}/,
+  ],
+  [
     "VNC runner",
     vncRunnerSource,
     /onAuxClick=\{createMiddleClickCloseHandler\(\(\) => closeSession\(workspaceSessionId\)\)\}/,
@@ -55,7 +60,7 @@ for (const [label, source, binding] of [
 
 for (const [label, source, expectedCount] of [
   ["titlebar connection", titlebarSource, 1],
-  ["workspace terminal/file", workspaceSource, 4],
+  ["workspace terminal/file/RDP", workspaceSource, 5],
   ["VNC runner", vncRunnerSource, 1],
 ]) {
   const count = source.match(/onAuxClick=\{createMiddleClickCloseHandler/g)?.length || 0;

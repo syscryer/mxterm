@@ -428,6 +428,11 @@ export interface RdpSessionClosedEvent {
   session_id: string;
 }
 
+export interface RdpSessionPhaseEvent {
+  session_id: string;
+  phase: "connecting" | "signing_in" | "reconnecting" | "ready" | "stopped";
+}
+
 export interface RdpEmbeddedBounds {
   x: number;
   y: number;

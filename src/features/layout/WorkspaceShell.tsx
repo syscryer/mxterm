@@ -55,6 +55,13 @@ import {
   X,
 } from "lucide-react";
 
+import {
+  RdpLaunchTracker,
+  rdpAction,
+  shouldSwitchAfterRdpClose,
+  type RdpLifecycleEvent,
+  type RdpSessionStatus,
+} from "./rdpSession";
 import { TerminalRecentOutputStore } from "../terminal/terminalRecentOutput";
 import { ConnectionPane } from "../connections/ConnectionPane";
 import { ConnectionSystemLogo } from "../connections/ConnectionSystemLogo";
@@ -70,6 +77,7 @@ import type {
   RdpCertificatePolicy,
   RdpLaunchPreview,
   RdpLaunchResult,
+  RdpSessionPhaseEvent,
   RdpRunnerKind,
   VncLaunchPreview,
   VncLaunchResult,
@@ -373,6 +381,7 @@ import {
   emitVncRunnerWindowCloseRequest,
   emitVncRunnerWindowPayload,
   listenRdpSessionClosed,
+  listenRdpSessionPhase,
   listenTerminalOutput,
   listenTerminalConnectProgress,
   listenVncRunnerWindowClosed,
@@ -492,8 +501,6 @@ interface TerminalClearRequest {
   tabId: string;
 }
 
-type RdpSessionStatus = "launching" | "external" | "embedded" | "native" | "error";
-
 interface RdpSessionTab {
   connectionId: string;
   createdAt: number;
@@ -503,6 +510,7 @@ interface RdpSessionTab {
   preview?: RdpLaunchPreview | null;
   result?: RdpLaunchResult | null;
   status: RdpSessionStatus;
+  phase?: RdpSessionPhaseEvent["phase"];
   title: string;
 }
 
@@ -916,12 +924,20 @@ export function WorkspaceShell() {
   const terminalTabsRef = useRef<TerminalTab[]>([]);
   const [rdpSessions, setRdpSessions] = useState<RdpSessionTab[]>([]);
   const rdpSessionsRef = useRef<RdpSessionTab[]>([]);
+  const [rdpLaunches] = useState(() => new RdpLaunchTracker());
+  const rdpListeners = useRef<Promise<() => void> | null>(null);
   const [vncSessions, setVncSessions] = useState<VncSessionTab[]>([]);
   const vncSessionsRef = useRef<VncSessionTab[]>([]);
   const pendingVncRunnerWindowPayloadsRef = useRef(new Map<string, VncRunnerWindowPayload>());
   const vncRunnerWindowReadyRef = useRef(false);
   const rdpEmbeddedViewportRefs = useRef(new Map<string, HTMLDivElement>());
-  const [activeRdpSessionId, setActiveRdpSessionId] = useState<string | null>(null);
+  const [activeRdpSessionId, setSelectedRdpTab] = useState<string | null>(null);
+  // Closing the native host emits one close event per tab, sometimes in the same render turn.
+  const selectedRdpTabRef = useRef<string | null>(null);
+  function setActiveRdpSessionId(id: string | null) {
+    selectedRdpTabRef.current = id;
+    setSelectedRdpTab(id);
+  }
   const [activeVncSessionId, setActiveVncSessionId] = useState<string | null>(null);
   const rdpEmbeddedHostSuppressedRef = useRef(false);
   const setRdpEmbeddedViewportRef = useCallback(
@@ -1150,9 +1166,11 @@ export function WorkspaceShell() {
     terminalDirectoriesRef.current = terminalDirectories;
   }, [terminalDirectories]);
 
-  useEffect(() => {
-    rdpSessionsRef.current = rdpSessions;
-  }, [rdpSessions]);
+  // Publish synchronously so two opens in a single render turn see the same tab.
+  function publishRdpSessions(next: RdpSessionTab[]) {
+    rdpSessionsRef.current = next;
+    setRdpSessions(next);
+  }
 
   useEffect(() => {
     vncSessionsRef.current = vncSessions;
@@ -2549,38 +2567,63 @@ export function WorkspaceShell() {
     };
   }, [syncActiveRdpEmbeddedBounds]);
 
-  useEffect(() => {
-    if (!hasTauriRuntime()) {
+  const onRdpLifecycle = useEventCallback((event: RdpLifecycleEvent) => {
+    const tab = rdpSessionsRef.current.find((item) => item.result?.session_id === event.session_id);
+    if (!tab) {
+      rdpLaunches.buffer(event);
       return;
     }
+    if (event.phase === "closed") {
+      const preserveSettings = activeView === "settings";
+      const section = settingsSectionRequest;
+      removeRdpSessionsLocally([tab.id]);
+      if (preserveSettings) {
+        setActiveView("settings");
+        setSettingsSectionRequest(section);
+      }
+      return;
+    }
+    const phase = event.phase;
+    if (tab.phase === phase) return;
+    updateRdpSession(tab.id, (current) => ({ ...current, phase }));
+    if (phase === "ready") {
+      void markConnected(tab.connectionId).catch((error) => {
+        updateRdpSession(tab.id, (current) => ({
+          ...current, error: `更新最近连接失败：${formatError(error)}`,
+        }));
+      });
+    }
+  });
 
-    let disposed = false;
-    let unlisten: (() => void) | null = null;
-    void listenRdpSessionClosed((event) => {
-      if (disposed) {
-        return;
-      }
-      const closedTabIds = rdpSessionsRef.current
-        .filter((session) => session.result?.session_id === event.session_id)
-        .map((session) => session.id);
-      if (closedTabIds.length === 0) {
-        return;
-      }
-      removeRdpSessionsLocally(closedTabIds);
-      void rdpCloseSession(event.session_id).catch(() => undefined);
-    }).then((cleanup) => {
-      if (disposed) {
-        cleanup();
-      } else {
-        unlisten = cleanup;
-      }
-    });
+  async function ensureRdpListeners() {
+    if (!rdpListeners.current) {
+      rdpListeners.current = (async () => {
+        const stopClosed = await listenRdpSessionClosed(({ session_id }) =>
+          onRdpLifecycle({ session_id, phase: "closed" }),
+        );
+        try {
+          const stopPhase = await listenRdpSessionPhase(onRdpLifecycle);
+          return () => { stopClosed(); stopPhase(); };
+        } catch (error) {
+          stopClosed();
+          throw error;
+        }
+      })();
+    }
+    try {
+      await rdpListeners.current;
+    } catch (error) {
+      rdpListeners.current = null;
+      throw error;
+    }
+  }
 
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [activeConnectionId, activeRdpSessionId, activeWorkspaceMode, remoteFileTabs.length]);
+  useEffect(() => () => {
+    const listeners = rdpListeners.current;
+    rdpListeners.current = null;
+    // Registration failures are already surfaced by runRdpSession.
+    void listeners?.then((dispose) => dispose(), () => {});
+  }, []);
 
   useEffect(() => {
     if (!hasTauriRuntime()) {
@@ -6794,28 +6837,12 @@ export function WorkspaceShell() {
   function openRdpConnectionSession(connection: ConnectionProfile) {
     const existingSession = preferredRdpSessionForConnection(connection.id);
     if (existingSession) {
-      activateRdpSession(existingSession);
-      revealNativeRdpHostSession(existingSession);
-      return;
-    }
-
-    startRdpSession(connection);
-  }
-
-  function startRdpSession(connection: ConnectionProfile) {
-    const existingSession = preferredRdpSessionForConnection(connection.id);
-    if (existingSession) {
-      activateRdpSession(existingSession);
-      revealNativeRdpHostSession(existingSession);
+      selectRdpSession(existingSession);
       return;
     }
 
     const session = buildRdpSession(connection);
-    setRdpSessions((sessions) => {
-      const nextSessions = [...sessions, session];
-      rdpSessionsRef.current = nextSessions;
-      return nextSessions;
-    });
+    publishRdpSessions([...rdpSessionsRef.current, session]);
     activateRdpSession(session);
     void runRdpSession(session.id, connection);
   }
@@ -6828,67 +6855,59 @@ export function WorkspaceShell() {
     if (!backendSessionId || session.result?.runner !== "mstsc_activex") {
       return;
     }
-    void rdpRevealSession(backendSessionId).catch(() => undefined);
+    void rdpRevealSession(backendSessionId).then(({ ok, message }) => {
+      updateRdpSession(session.id, (current) => ({ ...current, error: ok ? null : message }));
+    }).catch((error) => {
+      updateRdpSession(session.id, (current) => ({ ...current, error: formatError(error) }));
+    });
   }
 
   async function runRdpSession(sessionId: string, connection: ConnectionProfile) {
+    if (!rdpLaunches.begin(sessionId)) return;
+    let backendId: string | undefined;
     updateRdpSession(sessionId, (session) => ({
-      ...session,
-      error: null,
-      message: "正在选择可用 RDP runner 并启动客户端。",
-      preview: null,
-      result: null,
-      status: "launching",
+      ...session, error: null, message: null, preview: null, status: "launching",
     }));
-
-    if (!hasTauriRuntime()) {
-      await wait(160);
-      if (!rdpSessionExists(sessionId)) {
-        return;
-      }
-      updateRdpSession(sessionId, (session) => ({
-        ...session,
-        message: "浏览器预览模式不会启动桌面客户端，真实运行时会打开 RDP runner 或原生子窗口。",
-        preview: previewRdpLaunchForBrowser(connection, desktopPlatform),
-        status: "external",
-      }));
-      void markConnected(connection.id);
-      return;
-    }
-
     try {
-      const result = await rdpLaunchConnection(connection.id);
-      if (!rdpSessionExists(sessionId)) {
-        if (result.session_id) {
-          await rdpCloseSession(result.session_id).catch(() => undefined);
+      if (!hasTauriRuntime()) {
+        await wait(160);
+        if (rdpSessionExists(sessionId)) {
+          updateRdpSession(sessionId, (session) => ({
+            ...session,
+            preview: previewRdpLaunchForBrowser(connection, desktopPlatform),
+            status: "external",
+          }));
         }
         return;
       }
-      const nativeActiveX = result.runner === "mstsc_activex" && !result.embedded;
-      updateRdpSession(sessionId, (session) => ({
-        ...session,
-        error: null,
-        message:
-          result.fallback_reason ||
-          (result.embedded
-            ? "嵌入式 RDP 会话已创建。"
-            : nativeActiveX
-              ? "RDP 原生子窗口已打开。"
-            : "RDP 客户端已启动，凭据由客户端提示。"),
-        result,
-        status: result.embedded ? "embedded" : nativeActiveX ? "native" : "external",
-      }));
-      void markConnected(connection.id);
-    } catch (error) {
+      await ensureRdpListeners();
+      if (!rdpSessionExists(sessionId)) return;
+      const result = await rdpLaunchConnection(connection.id);
+      backendId = result.session_id;
+      const native = result.runner === "mstsc_activex" && !result.embedded;
       if (!rdpSessionExists(sessionId)) {
+        if (native || result.embedded) {
+          await rdpCloseSession(result.session_id);
+        }
         return;
       }
       updateRdpSession(sessionId, (session) => ({
-        ...session,
-        error: formatDetailedError(error),
-        message: null,
-        status: "error",
+        ...session, result,
+        phase: native ? "connecting" : undefined,
+        status: result.embedded ? "embedded" : native ? "native" : "external",
       }));
+    } catch (error) {
+      if (rdpSessionExists(sessionId)) {
+        updateRdpSession(sessionId, (session) => ({
+          ...session, error: formatDetailedError(error), status: "error",
+        }));
+      } else {
+        console.warn("[rdp] launch or cleanup failed after tab close", formatError(error));
+      }
+    } finally {
+      for (const event of rdpLaunches.finish(sessionId, backendId)) {
+        onRdpLifecycle(event);
+      }
     }
   }
 
@@ -6928,14 +6947,21 @@ export function WorkspaceShell() {
     }
   }
 
-  function retryRdpSession(sessionId: string) {
-    const session = rdpSessionsRef.current.find((item) => item.id === sessionId);
-    const connection = session ? connectionById.get(session.connectionId) : null;
-    if (!session || !connection) {
-      return;
-    }
+  function selectRdpSession(session: RdpSessionTab) {
     activateRdpSession(session);
-    void runRdpSession(session.id, connection);
+    revealNativeRdpHostSession(session);
+  }
+
+  function handleRdpAction(sessionId: string) {
+    const session = rdpSessionsRef.current.find((item) => item.id === sessionId);
+    if (!session) return;
+    const action = rdpAction(session.status);
+    if (action === "reveal") {
+      selectRdpSession(session);
+    } else if (action === "retry") {
+      const connection = connectionById.get(session.connectionId);
+      if (connection) void runRdpSession(session.id, connection);
+    }
   }
 
   function activateRdpSession(session: RdpSessionTab) {
@@ -6958,43 +6984,30 @@ export function WorkspaceShell() {
     }
 
     const closingIds = new Set(sessionIds);
-    setRdpSessions((sessions) => {
-      const nextSessions = sessions.filter((session) => !closingIds.has(session.id));
-      rdpSessionsRef.current = nextSessions;
-      const activeRdpClosed = activeRdpSessionId
-        ? closingIds.has(activeRdpSessionId)
-        : activeWorkspaceMode === "rdp";
-
-      if (activeRdpClosed) {
-        const sameConnectionSession =
-          activeConnectionId
-            ? nextSessions.find((session) => session.connectionId === activeConnectionId) || null
-            : null;
-        const nextRdpSession = sameConnectionSession || nextSessions[0] || null;
-        if (nextRdpSession) {
-          setActiveRdpSessionId(nextRdpSession.id);
-          setActiveConnectionId(nextRdpSession.connectionId);
-          setActiveWorkspaceMode("rdp");
-          setHomeActive(false);
-        } else {
-          setActiveRdpSessionId(null);
-          const nextVncSession = vncSessionsRef.current[0] || null;
-          const nextTerminalTab = terminalTabsRef.current[0] || null;
-          const nextLocalTerminalTab = localTerminalTabsRef.current[0] || null;
-          if (nextVncSession) {
-            activateVncSession(nextVncSession);
-          } else if (nextTerminalTab) {
-            activateTerminalTab(nextTerminalTab);
-          } else if (nextLocalTerminalTab) {
-            activateLocalTerminalTab(nextLocalTerminalTab);
-          } else {
-            returnHomeWhenWorkspaceEmpty({ rdpCount: nextSessions.length });
-          }
-        }
+    const nextSessions = rdpSessionsRef.current.filter((session) => !closingIds.has(session.id));
+    publishRdpSessions(nextSessions);
+    const selected = selectedRdpTabRef.current;
+    if (!shouldSwitchAfterRdpClose(activeWorkspaceMode, selected, closingIds)) {
+      if (selected && closingIds.has(selected)) {
+        setActiveRdpSessionId(null);
       }
-
-      return nextSessions;
-    });
+      return;
+    }
+    const next = nextSessions.find((item) => item.connectionId === activeConnectionId) || nextSessions[0];
+    if (next) {
+      activateRdpSession(next);
+      return;
+    }
+    setActiveRdpSessionId(null);
+    if (vncSessionsRef.current[0]) {
+      activateVncSession(vncSessionsRef.current[0]);
+    } else if (terminalTabsRef.current[0]) {
+      activateTerminalTab(terminalTabsRef.current[0]);
+    } else if (localTerminalTabsRef.current[0]) {
+      activateLocalTerminalTab(localTerminalTabsRef.current[0]);
+    } else {
+      returnHomeWhenWorkspaceEmpty({ rdpCount: 0 });
+    }
   }
 
   function closeRdpSessions(sessionIds: string[]) {
@@ -7007,8 +7020,10 @@ export function WorkspaceShell() {
     if (hasTauriRuntime()) {
       closingSessions.forEach((session) => {
         const backendSessionId = session.result?.session_id;
-        if (backendSessionId) {
-          void rdpCloseSession(backendSessionId).catch(() => undefined);
+        if (backendSessionId && (session.status === "native" || session.result?.embedded)) {
+          void rdpCloseSession(backendSessionId).catch((error) => {
+            console.warn("[rdp] close failed", formatError(error));
+          });
         }
       });
     }
@@ -7069,7 +7084,7 @@ export function WorkspaceShell() {
     return {
       connectionId: connection.id,
       createdAt: now,
-      id: `rdp-${connection.id}-${now.toString()}`,
+      id: `rdp-${crypto.randomUUID()}`,
       message: null,
       preview: null,
       result: null,
@@ -7082,13 +7097,9 @@ export function WorkspaceShell() {
     sessionId: string,
     updater: (session: RdpSessionTab) => RdpSessionTab,
   ) {
-    setRdpSessions((sessions) => {
-      const nextSessions = sessions.map((session) =>
-        session.id === sessionId ? updater(session) : session,
-      );
-      rdpSessionsRef.current = nextSessions;
-      return nextSessions;
-    });
+    const sessions = rdpSessionsRef.current;
+    if (!sessions.some((session) => session.id === sessionId)) return;
+    publishRdpSessions(sessions.map((session) => session.id === sessionId ? updater(session) : session));
   }
 
   function openVncConnectionSession(connection: ConnectionProfile) {
@@ -8719,7 +8730,7 @@ export function WorkspaceShell() {
         onSelectConnectionSession={(connectionId) => {
           const rdpSession = preferredRdpSessionForConnection(connectionId);
           if (rdpSession) {
-            activateRdpSession(rdpSession);
+            selectRdpSession(rdpSession);
             return;
           }
           const vncSession = preferredVncSessionForConnection(connectionId);
@@ -9301,12 +9312,13 @@ export function WorkspaceShell() {
                         <div
                           className={`subtab-shell ${session.id === activeRdpSession?.id ? "active" : ""}`}
                           data-workbench-tab-active={session.id === activeRdpSession?.id ? "true" : undefined}
+                          onAuxClick={createMiddleClickCloseHandler(() => closeRdpSession(session.id))}
                         >
                           <button
                             className="subtab rdp-subtab"
                             type="button"
-                            title={`${session.title} · ${rdpStatusLabel(session.status)}`}
-                            onClick={() => activateRdpSession(session)}
+                            title={`${session.title} · ${rdpStatusLabel(session)}`}
+                            onClick={() => selectRdpSession(session)}
                           >
                             <MonitorPlay className="ui-icon" aria-hidden="true" />
                             <span>{session.title}</span>
@@ -9353,10 +9365,7 @@ export function WorkspaceShell() {
                       onEmbeddedViewportRef={setRdpEmbeddedViewportRef}
                       onEmbeddedViewportResize={syncRdpEmbeddedBounds}
                       onClose={() => closeRdpSession(session.id)}
-                      onCopyCommand={() => void copyText(rdpSessionCommandText(session))}
-                      onCopyRdpFile={() => void copyText(rdpSessionFileText(session))}
-                      onPreview={() => void previewRdpSessionLaunch(session.id)}
-                      onRetry={() => retryRdpSession(session.id)}
+                      onAction={() => handleRdpAction(session.id)}
                     />
                   ))}
                 </section>
@@ -9525,7 +9534,6 @@ export function WorkspaceShell() {
                       onCopyCommand={(session) => void copyText(rdpSessionCommandText(session))}
                       onCopyRdpFile={(session) => void copyText(rdpSessionFileText(session))}
                       onPreview={(session) => void previewRdpSessionLaunch(session.id)}
-                      onRetry={(session) => retryRdpSession(session.id)}
                     />
                   ) : (
                     <VncSessionToolPanel
@@ -10423,10 +10431,7 @@ function RdpSessionStatusPanel({
   onEmbeddedViewportRef,
   onEmbeddedViewportResize,
   onClose,
-  onCopyCommand,
-  onCopyRdpFile,
-  onPreview,
-  onRetry,
+  onAction,
 }: {
   active: boolean;
   connection: ConnectionProfile | null;
@@ -10438,16 +10443,15 @@ function RdpSessionStatusPanel({
     active: boolean,
   ) => void;
   onClose: () => void;
-  onCopyCommand: () => void;
-  onCopyRdpFile: () => void;
-  onPreview: () => void;
-  onRetry: () => void;
+  onAction: () => void;
 }) {
   const embeddedViewportRef = useRef<HTMLDivElement | null>(null);
-  const hasCommand = rdpSessionHasCommandText(session);
-  const hasRdpFile = rdpSessionHasRdpFileText(session);
-  const runner = session.result?.runner || session.preview?.runner || connection?.rdp?.runner.preferred_runner || null;
-  const primaryDetail = rdpSessionPrimaryDetail(session);
+  const action = rdpAction(session.status);
+  const native = session.status === "native";
+  const failed = session.status === "error" || session.phase === "stopped";
+  const badge = failed ? "error" : session.phase === "ready" ? "native" : "";
+  const pending = session.status === "launching" || (native && !failed && session.phase !== "ready");
+  const hint = rdpSessionHint(session);
   const showEmbeddedViewport = session.status === "embedded";
   const setEmbeddedViewport = useCallback(
     (node: HTMLDivElement | null) => {
@@ -10488,17 +10492,17 @@ function RdpSessionStatusPanel({
 
   return (
     <section
-      className={`rdp-session-status ${session.status} ${active ? "" : "is-hidden"}`}
-      aria-label={`${session.title} RDP 状态`}
+      className={`rdp-session-status rdp-workspace-status ${session.status} ${active ? "" : "is-hidden"}`}
+      aria-label={`${connection?.name || session.title} 会话详情`}
       aria-hidden={!active}
     >
       <div className="rdp-session-shell">
         <header className="rdp-session-head">
           <div className="rdp-session-heading">
-            <span className="rdp-session-icon" aria-hidden="true">
-              {session.status === "launching" ? (
+            <span className={`rdp-session-icon ${failed ? "is-failed" : ""}`} aria-hidden="true">
+              {pending ? (
                 <Loader2 className="ui-icon spin" />
-              ) : session.status === "error" ? (
+              ) : failed ? (
                 <CircleAlert className="ui-icon" />
               ) : session.status === "embedded" || session.status === "native" ? (
                 <MonitorPlay className="ui-icon" />
@@ -10507,42 +10511,35 @@ function RdpSessionStatusPanel({
               )}
             </span>
             <span>
-              <strong>{connection?.name || session.title}</strong>
-              <small>
-                {connection ? `RDP · ${formatConnectionAddress(connection)}` : "连接已不可用"}
-              </small>
+              <strong title={connection?.name}>{connection?.name || session.title}</strong>
+              <small>{connection ? formatConnectionAddress(connection) : "连接已不可用"}</small>
             </span>
           </div>
           <div className="rdp-session-actions">
-            <button type="button" onClick={onPreview}>
-              <FileText className="ui-icon" aria-hidden="true" />
-              <span>预览</span>
-            </button>
-            <button type="button" disabled={!hasCommand} onClick={onCopyCommand}>
-              <Clipboard className="ui-icon" aria-hidden="true" />
-              <span>命令</span>
-            </button>
-            <button type="button" disabled={!hasRdpFile} onClick={onCopyRdpFile}>
-              <FileText className="ui-icon" aria-hidden="true" />
-              <span>RDP</span>
-            </button>
-            <button type="button" onClick={onRetry}>
-              <RefreshCw className="ui-icon" aria-hidden="true" />
-              <span>重试</span>
-            </button>
+            {action ? (
+              <button
+                type="button"
+                className="rdp-session-primary"
+                onClick={onAction}
+                disabled={!connection && action === "retry"}
+              >
+                {action === "reveal"
+                  ? <ExternalLink className="ui-icon" aria-hidden="true" />
+                  : <RefreshCw className="ui-icon" aria-hidden="true" />}
+                {action === "reveal" ? "显示窗口" : "重试"}
+              </button>
+            ) : null}
             <button type="button" aria-label={`关闭 ${session.title}`} onClick={onClose}>
               <X className="ui-icon" aria-hidden="true" />
             </button>
           </div>
         </header>
 
-        <div className="rdp-session-summary">
-          <span className={`rdp-session-badge ${session.status}`}>
-            {rdpStatusLabel(session.status)}
+        <div className="rdp-session-summary" role="status" aria-atomic="true">
+          <span className={`rdp-session-badge ${badge}`}>
+            {rdpStatusLabel(session)}
           </span>
-          <span>{formatRdpRunnerKind(runner)}</span>
-          {session.result?.process_id ? <span>PID {session.result.process_id.toString()}</span> : null}
-          {session.result?.rdp_file_path ? <span title={session.result.rdp_file_path}>临时 .rdp</span> : null}
+          {hint ? <span>{hint}</span> : null}
         </div>
 
         {session.message ? (
@@ -10567,12 +10564,8 @@ function RdpSessionStatusPanel({
               </small>
             </span>
           </div>
-        ) : (
+        ) : session.preview?.rdp_file_content || session.preview?.warnings.length ? (
           <div className="rdp-session-preview-grid">
-            <section className="rdp-session-preview-card">
-              <strong>{primaryDetail.title}</strong>
-              <code>{primaryDetail.value}</code>
-            </section>
             {session.preview?.rdp_file_content ? (
               <section className="rdp-session-preview-card">
                 <strong>生成的 .rdp</strong>
@@ -10588,7 +10581,7 @@ function RdpSessionStatusPanel({
               </section>
             ) : null}
           </div>
-        )}
+        ) : null}
       </div>
     </section>
   );
@@ -10600,19 +10593,17 @@ function RdpSessionToolPanel({
   onCopyCommand,
   onCopyRdpFile,
   onPreview,
-  onRetry,
 }: {
   connection: ConnectionProfile | null;
   session: RdpSessionTab | null;
   onCopyCommand: (session: RdpSessionTab) => void;
   onCopyRdpFile: (session: RdpSessionTab) => void;
   onPreview: (session: RdpSessionTab) => void;
-  onRetry: (session: RdpSessionTab) => void;
 }) {
   if (!connection || !session) {
     return (
-      <section className="rdp-tool-panel">
-        <p className="file-panel-empty">打开一个 RDP 会话后显示 runner 状态。</p>
+      <section className="rdp-tool-panel rdp-inspector" aria-label="RDP 工具">
+        <p className="rdp-tool-note">打开远程桌面后，可在这里查看连接配置。</p>
       </section>
     );
   }
@@ -10624,41 +10615,18 @@ function RdpSessionToolPanel({
   const resources = connection.rdp?.resources;
 
   return (
-    <section className="rdp-tool-panel" aria-label="RDP 工具">
+    <section className="rdp-tool-panel rdp-inspector" aria-label="RDP 工具">
       <header className="rdp-tool-head">
-        <span>
-          <strong>{connection.name}</strong>
-          <small>{formatConnectionAddress(connection)}</small>
-        </span>
-        <span className={`rdp-session-badge ${session.status}`}>{rdpStatusLabel(session.status)}</span>
+        <strong>连接配置</strong>
+        <span>RDP</span>
       </header>
-
-      <div className="rdp-tool-actions">
-        <button type="button" onClick={() => onPreview(session)}>
-          <FileText className="ui-icon" aria-hidden="true" />
-          预览
-        </button>
-        <button type="button" disabled={!hasCommand} onClick={() => onCopyCommand(session)}>
-          <Clipboard className="ui-icon" aria-hidden="true" />
-          复制命令
-        </button>
-        <button type="button" disabled={!hasRdpFile} onClick={() => onCopyRdpFile(session)}>
-          <Clipboard className="ui-icon" aria-hidden="true" />
-          复制 .rdp
-        </button>
-        <button type="button" onClick={() => onRetry(session)}>
-          <RefreshCw className="ui-icon" aria-hidden="true" />
-          重试
-        </button>
-      </div>
-
       <dl className="rdp-tool-facts">
         <div>
-          <dt>Runner</dt>
-          <dd>{formatRdpRunnerKind(runner)}</dd>
+          <dt>客户端</dt>
+          <dd>{runner === "mstsc_activex" ? "Windows ActiveX" : runner ? formatRdpRunnerKind(runner) : "自动选择"}</dd>
         </div>
         <div>
-          <dt>模式</dt>
+          <dt>打开偏好</dt>
           <dd>{rdpRenderModeLabel(connection.rdp?.runner.render_mode || "embedded")}</dd>
         </div>
         <div>
@@ -10671,24 +10639,35 @@ function RdpSessionToolPanel({
         </div>
       </dl>
 
-      {session.error ? (
-        <pre className="rdp-tool-error">{session.error}</pre>
+      <header className="rdp-tool-head">
+        <strong>启动信息</strong>
+      </header>
+      <div className="rdp-tool-actions">
+        <button type="button" onClick={() => onPreview(session)} disabled={session.status === "launching"}>
+          <FileText className="ui-icon" aria-hidden="true" />
+          启动预览
+        </button>
+        {hasCommand ? (
+          <button type="button" onClick={() => onCopyCommand(session)}>
+            <Clipboard className="ui-icon" aria-hidden="true" />
+            复制命令
+          </button>
+        ) : null}
+        {hasRdpFile ? (
+          <button type="button" onClick={() => onCopyRdpFile(session)}>
+            <Clipboard className="ui-icon" aria-hidden="true" />
+            {session.preview?.rdp_file_content ? "复制 .rdp" : "复制路径"}
+          </button>
+        ) : null}
+      </div>
+      {hasCommand ? <section className="rdp-tool-preview"><code>{rdpSessionCommandText(session)}</code></section> : null}
+      {session.result?.process_id ? <p className="rdp-tool-note">进程 ID · {session.result.process_id}</p> : null}
+      {session.result?.setup_hint || session.preview?.setup_hint ? (
+        <p className="rdp-tool-note">{session.result?.setup_hint || session.preview?.setup_hint}</p>
       ) : null}
-
-      {session.preview || session.result ? (
-        <section className="rdp-tool-preview">
-          <strong>启动材料</strong>
-          <code>{rdpSessionCommandText(session) || "嵌入式 runner 不需要外部命令。"}</code>
-          {session.preview?.setup_hint || session.result?.setup_hint ? (
-            <small>{session.preview?.setup_hint || session.result?.setup_hint}</small>
-          ) : null}
-          {session.preview?.fallback_reason || session.result?.fallback_reason ? (
-            <small>{session.preview?.fallback_reason || session.result?.fallback_reason}</small>
-          ) : null}
-        </section>
-      ) : (
-        <p className="rdp-tool-note">启动后可在这里查看 runner、生成命令和脱敏 `.rdp` 预览。</p>
-      )}
+      {session.status !== "native" && (session.result?.fallback_reason || session.preview?.fallback_reason) ? (
+        <p className="rdp-tool-note">{session.result?.fallback_reason || session.preview?.fallback_reason}</p>
+      ) : null}
     </section>
   );
 }
@@ -12844,20 +12823,35 @@ function isSshConnection(
   return (connection?.protocol || "ssh") === "ssh";
 }
 
-function rdpStatusLabel(status: RdpSessionStatus) {
-  switch (status) {
-    case "launching":
-      return "启动中";
-    case "embedded":
-      return "嵌入式";
+function rdpStatusLabel(session: RdpSessionTab) {
+  switch (session.status) {
+    case "launching": return "启动中";
+    case "embedded": return "已嵌入";
+    case "external": return session.result ? "已启动外部客户端" : "仅预览";
+    case "error": return "启动失败";
     case "native":
-      return "原生窗口";
-    case "external":
-      return "外部客户端";
-    case "error":
-      return "失败";
-    default:
-      return "RDP";
+      switch (session.phase) {
+        case "signing_in": return "等待登录";
+        case "ready": return "已登录";
+        case "reconnecting": return "正在重连";
+        case "stopped": return "连接已停止";
+        default: return "正在连接";
+      }
+  }
+}
+
+function rdpSessionHint(session: RdpSessionTab) {
+  if (session.status === "launching") return "正在准备远程桌面客户端…";
+  if (session.status === "external" && session.result) {
+    return "请在外部客户端中登录或断开连接。关闭此标签不会关闭客户端。";
+  }
+  if (session.status !== "native") return "";
+  switch (session.phase) {
+    case "stopped": return "在远程桌面窗口中查看原因并重试。";
+    case "signing_in": return "请在远程桌面窗口中完成登录。";
+    case "ready": return "远程桌面正在独立窗口中运行。";
+    case "reconnecting": return "正在恢复原会话，请稍候。";
+    default: return "如需确认身份，请前往远程桌面窗口。";
   }
 }
 
@@ -13072,20 +13066,6 @@ function rdpSessionFileText(session: RdpSessionTab) {
     return session.preview.rdp_file_content;
   }
   return session.result?.rdp_file_path || "";
-}
-
-function rdpSessionPrimaryDetail(session: RdpSessionTab) {
-  if (session.status === "embedded") {
-    return { title: "启动方式", value: "Windows embedded RDP host" };
-  }
-  if (session.status === "native") {
-    return { title: "启动方式", value: "Windows ActiveX 原生子窗口" };
-  }
-  const command = rdpSessionCommandText(session);
-  if (command) {
-    return { title: "启动命令", value: command };
-  }
-  return { title: "启动状态", value: session.message || rdpStatusLabel(session.status) };
 }
 
 function vncStatusLabel(status: VncSessionStatus) {

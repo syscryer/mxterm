@@ -4111,8 +4111,58 @@
     }
   }
 </style>
+  <style>
+    body:has(#rdp-feedback:target) { min-width: 0; min-height: 0; }
+    #rdp-feedback, body:has(#rdp-feedback:target) > :not(#rdp-feedback) { display: none; }
+    #rdp-feedback:target { height: 100%; display: grid; grid-template-rows: auto 1fr; }
+    #rdp-feedback nav { padding: 6px 12px; background: var(--mx-panel-muted); }
+    #rdp-feedback main { display: grid; place-content: center; justify-items: center; gap: 0; background: var(--mx-panel); }
+    #rdp-feedback svg { width: 152px; color: var(--mx-primary); margin-bottom: 20px; }
+    #rdp-feedback strong { font-size: 20px; }
+    #rdp-feedback output { margin-top: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+    #rdp-feedback small { color: var(--mx-muted); margin-top: 10px; font-size: 12px; }
+    #rdp-feedback main button { margin-top: 20px; height: 32px; min-width: 140px; border-color: var(--mx-primary); color: var(--mx-text); }
+    #rdp-feedback main[data-phase="error"] :is(output, svg) { color: var(--mx-danger); }
+    #rdp-feedback main[data-phase="connect"] button { visibility: hidden; }
+    #rdp-feedback main[data-phase="desktop"] > :not(output) { display: none; }
+  </style>
 </head>
 <body>
+  <section id="rdp-feedback" aria-label="RDP 连接状态预览">
+    <nav class="rdp-session-actions" aria-label="模拟连接事件">
+      <button data-phase="connect">连接中</button><button data-phase="login">等待登录</button>
+      <button data-phase="reconnect">自动重连</button><button data-phase="error">连接失败</button>
+    </nav>
+    <main class="rdp-session-actions" data-phase="connect">
+      <svg viewBox="0 0 152 42" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <rect x="1" y="4" width="40" height="27" rx="4"/><path d="M21 31v7m-10 0h20"/>
+        <path d="M53 19h46" stroke-dasharray="2 8"/>
+        <rect x="111" y="4" width="40" height="14" rx="3"/><rect x="111" y="23" width="40" height="14" rx="3"/>
+        <path d="M119 11h2m-2 19h2"/>
+      </svg>
+      <strong>示例桌面</strong><output>正在连接远程桌面 · 00:03</output>
+      <small>关闭当前标签页可取消连接</small>
+      <button data-phase="desktop">显示登录界面 (L)</button>
+    </main>
+  </section>
+  <script>
+    const feedbackPreview = document.getElementById("rdp-feedback");
+    feedbackPreview.addEventListener("click", (event) => {
+      const button = event.target.closest("button[data-phase]");
+      if (!button) return;
+      const phase = button.dataset.phase;
+      const labels = { connect: "正在连接远程桌面 · 00:03", login: "已连接，等待登录 · 00:06",
+        reconnect: "正在重新连接 · 00:02", error: "连接已断开（原因 3，扩展 7）", desktop: "远程登录界面（模拟）" };
+      const action = feedbackPreview.querySelector("main button");
+      action.dataset.phase = phase === "error" ? "connect" : "desktop";
+      action.textContent = phase === "error" ? "重试连接 (R)" : "显示登录界面 (L)";
+      feedbackPreview.querySelector("main").dataset.phase = phase;
+      feedbackPreview.querySelector("output").textContent = labels[phase];
+      feedbackPreview.querySelector("small").textContent = phase === "error"
+        ? "可重试连接，或关闭当前标签页" : phase === "connect"
+          ? "关闭当前标签页可取消连接" : "如需手动登录，可查看远程画面";
+    });
+  </script>
   <div class="app-shell">
     <header class="custom-titlebar">
       <div class="title-leading">

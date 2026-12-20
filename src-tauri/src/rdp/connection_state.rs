@@ -21,9 +21,22 @@ pub enum Phase {
     Stopped(String),
 }
 
+impl Phase {
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Connecting => "connecting",
+            Self::SigningIn => "signing_in",
+            Self::Reconnecting => "reconnecting",
+            Self::Ready => "ready",
+            Self::Stopped(_) => "stopped",
+        }
+    }
+}
+
 pub struct ConnectionState {
     pub phase: Phase,
     pub dialog_visible: bool,
+    login_revealed: bool,
     started: Instant,
 }
 
@@ -32,6 +45,7 @@ impl ConnectionState {
         Self {
             phase: Phase::Connecting,
             dialog_visible: false,
+            login_revealed: false,
             started: Instant::now(),
         }
     }
@@ -43,7 +57,6 @@ impl ConnectionState {
                     self.started = Instant::now();
                 }
                 self.phase = Phase::Connecting;
-                self.dialog_visible = false;
             }
             ConnectionEvent::Connected => {
                 if self.waiting() {
@@ -78,6 +91,10 @@ impl ConnectionState {
             }
             ConnectionEvent::Dialog(visible) => self.dialog_visible = visible,
         }
+        // A manual reveal survives duplicate callbacks, but ends with this attempt.
+        if !self.waiting() {
+            self.login_revealed = false;
+        }
     }
 
     pub fn waiting(&self) -> bool {
@@ -88,18 +105,45 @@ impl ConnectionState {
     }
 
     pub fn visible(&self) -> bool {
-        !self.dialog_visible && self.phase != Phase::Ready
+        !self.dialog_visible && !self.login_revealed && self.phase != Phase::Ready
     }
 
     pub fn display_ready(&self) -> bool {
         self.phase == Phase::Ready
     }
 
+    pub fn can_show_login(&self) -> bool {
+        self.visible() && matches!(self.phase, Phase::SigningIn | Phase::Reconnecting)
+    }
+
+    pub fn show_login(&mut self) {
+        if self.can_show_login() {
+            self.login_revealed = true;
+        }
+    }
+
+    pub fn elapsed_seconds(&self) -> u64 {
+        self.started.elapsed().as_secs()
+    }
+
+    pub fn status_line(&self) -> String {
+        if !self.waiting() {
+            return self.title().to_owned();
+        }
+        let seconds = self.elapsed_seconds();
+        format!(
+            "{}   ·   {:02}:{:02}",
+            self.title(),
+            seconds / 60,
+            seconds % 60
+        )
+    }
+
     pub fn title(&self) -> &str {
         match &self.phase {
-            Phase::Connecting => "正在连接远程桌面…",
-            Phase::SigningIn => "已连接，等待登录完成…",
-            Phase::Reconnecting => "连接中断，正在重新连接…",
+            Phase::Connecting => "正在连接远程桌面",
+            Phase::SigningIn => "已连接，等待登录",
+            Phase::Reconnecting => "正在重新连接",
             Phase::Ready => "",
             Phase::Stopped(message) => message,
         }
@@ -107,12 +151,14 @@ impl ConnectionState {
 
     pub fn detail(&self) -> &str {
         if !self.waiting() {
-            return "可重试连接，或关闭当前标签页。";
+            return "可重试连接，或关闭当前标签页";
         }
         if self.started.elapsed() >= Duration::from_secs(20) {
             "等待时间较长，请检查远端登录或认证提示。"
+        } else if self.can_show_login() {
+            "如需手动登录，可查看远程画面"
         } else {
-            "请稍候，可通过标签页关闭按钮取消。"
+            "关闭当前标签页可取消连接"
         }
     }
 }
@@ -120,6 +166,19 @@ impl ConnectionState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ready_only_follows_login_and_stale_login_does_not_revive_a_stopped_session() {
+        let mut state = ConnectionState::new();
+        state.apply(ConnectionEvent::Connected);
+        assert_eq!(state.phase.key(), "signing_in");
+        state.apply(ConnectionEvent::Fatal(7));
+        state.apply(ConnectionEvent::LoginComplete);
+        assert_eq!(state.phase.key(), "stopped");
+        state.apply(ConnectionEvent::Connecting);
+        state.apply(ConnectionEvent::LoginComplete);
+        assert_eq!(state.phase.key(), "ready");
+    }
 
     #[test]
     fn slow_connections_wait_for_login_event() {
@@ -130,6 +189,9 @@ mod tests {
         assert!(state.visible());
         assert!(state.waiting());
         assert!(state.detail().contains("等待时间较长"));
+        assert!(state.can_show_login());
+        assert!(state.status_line().starts_with("已连接，等待登录"));
+        assert!(state.status_line().contains("01:"));
         state.apply(ConnectionEvent::LoginComplete);
         assert!(state.display_ready());
         assert!(!state.visible());
@@ -139,6 +201,7 @@ mod tests {
     fn dialogs_restore_pending_feedback_and_fatal_reason_survives_disconnect() {
         let mut state = ConnectionState::new();
         state.apply(ConnectionEvent::Dialog(true));
+        state.apply(ConnectionEvent::Connecting);
         assert!(!state.visible());
         state.apply(ConnectionEvent::Dialog(false));
         assert!(state.visible());
@@ -148,8 +211,42 @@ mod tests {
             extended: None,
         });
         state.apply(ConnectionEvent::LoginComplete);
-        assert_eq!(state.title(), "连接失败（错误 7）");
+        assert_eq!(state.status_line(), "连接失败（错误 7）");
+        assert!(!state.can_show_login());
         assert!(!state.waiting());
+    }
+
+    #[test]
+    fn manual_login_only_reveals_the_current_attempt_and_never_marks_it_ready() {
+        let mut state = ConnectionState::new();
+        state.show_login();
+        assert!(state.visible());
+        state.apply(ConnectionEvent::Connected);
+        state.apply(ConnectionEvent::Dialog(true));
+        state.show_login();
+        state.apply(ConnectionEvent::Dialog(false));
+        assert!(state.can_show_login());
+        state.show_login();
+        state.apply(ConnectionEvent::Dialog(true));
+        state.apply(ConnectionEvent::Dialog(false));
+        state.apply(ConnectionEvent::Connected);
+        assert!(!state.visible());
+        assert!(!state.display_ready());
+        assert_eq!(state.phase, Phase::SigningIn);
+        state.apply(ConnectionEvent::LoginComplete);
+        assert!(state.display_ready());
+        state.apply(ConnectionEvent::Reconnecting);
+        assert!(state.can_show_login());
+        state.show_login();
+        state.apply(ConnectionEvent::Reconnecting);
+        assert!(!state.visible());
+        state.apply(ConnectionEvent::Fatal(7));
+        state.show_login();
+        assert!(state.visible());
+        assert!(!state.can_show_login());
+        state.apply(ConnectionEvent::Connecting);
+        state.apply(ConnectionEvent::Connected);
+        assert!(state.can_show_login());
     }
 
     #[test]
@@ -158,6 +255,8 @@ mod tests {
         state.apply(ConnectionEvent::LoginComplete);
         state.apply(ConnectionEvent::Reconnecting);
         assert!(state.visible());
+        assert!(state.can_show_login());
+        assert!(state.status_line().starts_with("正在重新连接"));
         state.apply(ConnectionEvent::Reconnected);
         assert!(!state.visible());
         state.apply(ConnectionEvent::Disconnected {

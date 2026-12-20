@@ -1,4 +1,4 @@
-//! Small native feedback surface; never hides the ActiveX desktop or owns credentials.
+//! Inline feedback in the existing RDP host. The ActiveX control stays alive underneath.
 use super::{
     connection_state::{ConnectionState, Phase},
     scale_dip_value, to_wide_null, window_dpi_for_window, NativeRdpAppearance,
@@ -7,10 +7,18 @@ use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemServices::{
+    SS_CENTER, SS_CENTERIMAGE, SS_ENDELLIPSIS, SS_NOPREFIX,
+};
 use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub const RETRY_MESSAGE: u32 = WM_APP + 44;
+pub const SHOW_LOGIN_MESSAGE: u32 = WM_APP + 46;
+const RETRY_ID: usize = 3;
+const SHOW_LOGIN_ID: usize = 5;
+const RETRY_LABEL: &str = "重试连接 (&R)";
+const SHOW_LOGIN_LABEL: &str = "显示登录界面 (&L)";
 pub const ANIMATION_TIMER: usize = 0x4d58_5245;
 
 struct PaintState {
@@ -18,6 +26,7 @@ struct PaintState {
     brush: HBRUSH,
     frame: usize,
     waiting: bool,
+    dots: RECT,
 }
 
 impl Drop for PaintState {
@@ -30,10 +39,13 @@ impl Drop for PaintState {
 
 pub struct FeedbackPanel {
     pub hwnd: HWND,
+    name: HWND,
     title: HWND,
     detail: HWND,
     retry: HWND,
-    font: HFONT,
+    show_login: HWND,
+    fonts: [HFONT; 3],
+    elapsed: u64,
     font_dpi: u32,
     detail_text: String,
     // Stable address until the child HWND has been destroyed.
@@ -60,6 +72,7 @@ impl FeedbackPanel {
                 colors,
                 frame: 0,
                 waiting: true,
+                dots: RECT::default(),
             });
             let instance = GetModuleHandleW(None)?;
             let class = WNDCLASSW {
@@ -108,27 +121,32 @@ impl FeedbackPanel {
             // Construct the owner before any fallible child creation so partial failures clean up.
             let mut panel = Self {
                 hwnd,
+                name: HWND::default(),
                 title: HWND::default(),
                 detail: HWND::default(),
                 retry: HWND::default(),
-                font: HFONT::default(),
+                show_login: HWND::default(),
+                fonts: [HFONT::default(); 3],
+                elapsed: 0,
                 font_dpi: 0,
                 detail_text: String::new(),
                 paint,
             };
-            panel.title = child(
-                w!("STATIC"),
-                w!("正在连接远程桌面…"),
-                WINDOW_STYLE::default(),
-                1,
-            )?;
-            panel.detail = child(w!("STATIC"), w!(""), WINDOW_STYLE::default(), 2)?;
-            panel.retry = child(
-                w!("BUTTON"),
-                w!("重试连接 (&R)"),
-                WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-                3,
-            )?;
+            let label =
+                WINDOW_STYLE(SS_CENTER.0 | SS_CENTERIMAGE.0 | SS_NOPREFIX.0 | SS_ENDELLIPSIS.0);
+            panel.name = child(w!("STATIC"), w!(""), label, 4)?;
+            panel.title = child(w!("STATIC"), w!(""), label, 1)?;
+            panel.detail = child(w!("STATIC"), w!(""), label, 2)?;
+            let action = |label: &str, id| {
+                child(
+                    w!("BUTTON"),
+                    PCWSTR(to_wide_null(label).as_ptr()),
+                    WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
+                    id,
+                )
+            };
+            panel.retry = action(RETRY_LABEL, RETRY_ID)?;
+            panel.show_login = action(SHOW_LOGIN_LABEL, SHOW_LOGIN_ID)?;
             Ok(panel)
         }
     }
@@ -137,43 +155,18 @@ impl FeedbackPanel {
         self.paint.colors.reduced_motion
     }
 
-    pub fn update(&mut self, parent: HWND, state: &ConnectionState, active: bool) {
+    fn update_fonts(&mut self, dpi: u32) {
+        if self.font_dpi == dpi {
+            return;
+        }
         unsafe {
-            let visible = active && state.visible();
-            if !visible {
-                let _ = ShowWindow(self.hwnd, SW_HIDE);
-                return;
-            }
-            let Some((x, y, width, height)) = super::rdp_content_rect_for_window(parent) else {
-                return;
-            };
-            let dpi = window_dpi_for_window(parent);
-            let dip = |v| scale_dip_value(v, dpi);
-            let stopped = matches!(state.phase, Phase::Stopped(_));
-            let panel_width = dip(400).min((width - dip(24)).max(1));
-            let panel_height = dip(if stopped { 142 } else { 96 }).min(height.max(1));
-            // Leave the remote sign-in controls accessible after transport connection.
-            let panel_y = if matches!(state.phase, Phase::SigningIn | Phase::Reconnecting) {
-                dip(12)
-            } else {
-                (height - panel_height) / 2
-            };
-            let _ = SetWindowPos(
-                self.hwnd,
-                Some(HWND_TOP),
-                x + (width - panel_width) / 2,
-                y + panel_y,
-                panel_width,
-                panel_height,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW,
-            );
-            if self.font_dpi != dpi {
-                let font = CreateFontW(
-                    -dip(12),
+            let font = |size, weight| {
+                CreateFontW(
+                    -scale_dip_value(size, dpi),
                     0,
                     0,
                     0,
-                    FW_NORMAL.0 as i32,
+                    weight,
                     0,
                     0,
                     0,
@@ -183,78 +176,161 @@ impl FeedbackPanel {
                     CLEARTYPE_QUALITY,
                     DEFAULT_PITCH.0 as u32,
                     w!("Microsoft YaHei UI"),
+                )
+            };
+            let fonts = [
+                font(20, FW_SEMIBOLD.0 as i32),
+                font(14, FW_NORMAL.0 as i32),
+                font(12, FW_NORMAL.0 as i32),
+            ];
+            for (child, handle) in [
+                (self.name, fonts[0]),
+                (self.title, fonts[1]),
+                (self.detail, fonts[2]),
+                (self.retry, fonts[2]),
+                (self.show_login, fonts[2]),
+            ] {
+                SendMessageW(
+                    child,
+                    WM_SETFONT,
+                    Some(WPARAM(handle.0 as usize)),
+                    Some(LPARAM(0)),
                 );
-                for child in [self.title, self.detail, self.retry] {
-                    SendMessageW(
-                        child,
-                        WM_SETFONT,
-                        Some(WPARAM(font.0 as usize)),
-                        Some(LPARAM(1)),
-                    );
-                }
-                if !self.font.is_invalid() {
-                    let _ = DeleteObject(self.font.into());
-                }
-                self.font = font;
-                self.font_dpi = dpi;
             }
-            self.paint.waiting = state.waiting();
-            let inset = if stopped { dip(16) } else { dip(48) };
-            let _ = MoveWindow(
-                self.title,
-                inset,
-                dip(18),
-                (panel_width - inset - dip(16)).max(1),
-                dip(32),
-                true,
-            );
-            let _ = MoveWindow(
-                self.detail,
-                dip(16),
-                dip(56),
-                (panel_width - dip(32)).max(1),
-                dip(32),
-                true,
-            );
-            let _ = MoveWindow(self.retry, dip(16), dip(100), dip(124), dip(28), true);
-            let _ = SetWindowTextW(self.title, PCWSTR(to_wide_null(state.title()).as_ptr()));
-            let _ = SetWindowTextW(self.detail, PCWSTR(to_wide_null(state.detail()).as_ptr()));
-            self.detail_text = state.detail().to_string();
-            let _ = ShowWindow(self.retry, if stopped { SW_SHOW } else { SW_HIDE });
-            let _ = InvalidateRect(Some(self.hwnd), None, false);
+            self.release_fonts();
+            self.fonts = fonts;
+            self.font_dpi = dpi;
         }
     }
 
-    pub fn tick(&mut self, state: &ConnectionState) {
-        if self.detail_text != state.detail() {
-            self.detail_text = state.detail().to_string();
-            unsafe {
+    fn release_fonts(&self) {
+        for font in self.fonts {
+            if !font.is_invalid() {
+                unsafe {
+                    let _ = DeleteObject(font.into());
+                }
+            }
+        }
+    }
+
+    fn update_labels(&mut self, state: &ConnectionState) {
+        self.elapsed = state.elapsed_seconds();
+        unsafe {
+            let _ = SetWindowTextW(
+                self.title,
+                PCWSTR(to_wide_null(&state.status_line()).as_ptr()),
+            );
+            if self.detail_text != state.detail() {
+                self.detail_text = state.detail().to_owned();
                 let _ = SetWindowTextW(
                     self.detail,
                     PCWSTR(to_wide_null(&self.detail_text).as_ptr()),
                 );
             }
         }
-        if self.reduced_motion() {
-            return;
-        }
-        self.paint.frame = (self.paint.frame + 1) % 12;
-        let dpi = window_dpi_for_window(self.hwnd);
-        let rect = RECT {
-            left: scale_dip_value(12, dpi),
-            top: scale_dip_value(14, dpi),
-            right: scale_dip_value(44, dpi),
-            bottom: scale_dip_value(46, dpi),
-        };
+    }
+
+    pub fn update(&mut self, parent: HWND, state: &ConnectionState, active: bool, name: &str) {
         unsafe {
-            let _ = InvalidateRect(Some(self.hwnd), Some(&rect), false);
+            if !active || !state.visible() {
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+                return;
+            }
+            let Some((x, y, width, height)) = super::rdp_content_rect_for_window(parent) else {
+                return;
+            };
+            let dpi = window_dpi_for_window(parent);
+            let dip = |v| scale_dip_value(v, dpi);
+            let stopped = matches!(state.phase, Phase::Stopped(_));
+            self.paint.waiting = state.waiting();
+            self.update_fonts(dpi);
+            let mid = width / 2;
+            // Reserve the action row from the first frame so login never shifts the timer.
+            let top = (height - dip(204)).max(0) / 2;
+            let cy = top + dip(19);
+            let cx = mid;
+            self.paint.dots = RECT {
+                left: cx - dip(30),
+                right: cx + dip(30),
+                top: cy - dip(6),
+                bottom: cy + dip(6),
+            };
+            let inset = dip(20);
+            let label_width = (width - inset * 2).max(1);
+            let _ = MoveWindow(self.name, inset, top + dip(56), label_width, dip(32), false);
+            let _ = MoveWindow(
+                self.detail,
+                inset,
+                top + dip(125),
+                label_width,
+                dip(22),
+                false,
+            );
+            let _ = MoveWindow(
+                self.title,
+                inset,
+                top + dip(94),
+                label_width,
+                dip(24),
+                false,
+            );
+            for (button, visible) in [
+                (self.retry, stopped),
+                (self.show_login, state.can_show_login()),
+            ] {
+                let _ = MoveWindow(
+                    button,
+                    mid - dip(70),
+                    top + dip(166),
+                    dip(140),
+                    dip(32),
+                    false,
+                );
+                let _ = ShowWindow(button, if visible { SW_SHOWNOACTIVATE } else { SW_HIDE });
+            }
+            let _ = SetWindowTextW(self.name, PCWSTR(to_wide_null(name).as_ptr()));
+            self.update_labels(state);
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOP),
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+            let _ = RedrawWindow(
+                Some(self.hwnd),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ALLCHILDREN,
+            );
         }
     }
 
-    pub fn handle_keyboard(&self, message: &MSG) -> bool {
-        unsafe {
-            IsWindowVisible(self.retry).as_bool() && IsDialogMessageW(self.hwnd, message).as_bool()
+    pub fn tick(&mut self, state: &ConnectionState) {
+        if !state.waiting() || !state.visible() {
+            return;
         }
+        if self.elapsed != state.elapsed_seconds() {
+            self.update_labels(state);
+        }
+        if !self.reduced_motion() {
+            self.paint.frame = (self.paint.frame + 1) % 10;
+            unsafe {
+                let _ = InvalidateRect(Some(self.hwnd), Some(&self.paint.dots), false);
+            }
+        }
+    }
+
+    pub fn visible_action(&self) -> Option<HWND> {
+        [self.show_login, self.retry]
+            .into_iter()
+            .find(|&button| unsafe { IsWindowVisible(button).as_bool() })
+    }
+
+    pub fn handle_keyboard(&self, message: &MSG) -> bool {
+        self.visible_action().is_some() && unsafe { IsDialogMessageW(self.hwnd, message).as_bool() }
     }
 }
 
@@ -267,11 +343,73 @@ impl Drop for FeedbackPanel {
             {
                 let _ = DestroyWindow(self.hwnd);
             }
-            if !self.font.is_invalid() {
-                let _ = DeleteObject(self.font.into());
-            }
+            self.release_fonts();
         }
     }
+}
+
+// The moving dots indicate activity only. Their position never implies progress.
+unsafe fn paint_connection(dc: HDC, state: &PaintState, dpi: u32) {
+    let dip = |v| scale_dip_value(v, dpi);
+    let cx = (state.dots.left + state.dots.right) / 2;
+    let cy = (state.dots.top + state.dots.bottom) / 2;
+    let accent = COLORREF(if state.waiting {
+        state.colors.primary
+    } else {
+        state.colors.danger
+    });
+    let pen = CreatePen(PS_SOLID, dip(2), accent);
+    let old_pen = SelectObject(dc, pen.into());
+    let old_brush = SelectObject(dc, state.brush.into());
+    let line = |x1, y1, x2, y2| {
+        let _ = MoveToEx(dc, cx + dip(x1), cy + dip(y1), None);
+        let _ = LineTo(dc, cx + dip(x2), cy + dip(y2));
+    };
+    let box_at = |x, y, w, h| {
+        let _ = RoundRect(
+            dc,
+            cx + dip(x),
+            cy + dip(y),
+            cx + dip(x + w),
+            cy + dip(y + h),
+            dip(7),
+            dip(7),
+        );
+    };
+    box_at(-76, -15, 40, 27);
+    line(-56, 12, -56, 19);
+    line(-66, 19, -46, 19);
+    for top in [-15, 3] {
+        box_at(36, top, 40, 14);
+        line(43, top + 7, 46, top + 7);
+    }
+    if state.waiting {
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        let primary = CreateSolidBrush(accent);
+        let secondary = CreateSolidBrush(COLORREF(state.colors.line));
+        for index in 0..5 {
+            let x = cx + dip((index - 2) * 11);
+            let distance = state.frame.abs_diff(index as usize * 2 + 1);
+            let hot = state.colors.reduced_motion || distance <= 1;
+            let radius = dip(if !state.colors.reduced_motion && distance == 0 {
+                3
+            } else {
+                2
+            });
+            let fill = if hot { primary } else { secondary };
+            SelectObject(dc, fill.into());
+            let _ = Ellipse(dc, x - radius, cy - radius, x + radius + 1, cy + radius + 1);
+        }
+        SelectObject(dc, old_brush);
+        let _ = DeleteObject(primary.into());
+        let _ = DeleteObject(secondary.into());
+    } else {
+        line(-5, -5, 5, 5);
+        line(-5, 5, 5, -5);
+    }
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    let _ = DeleteObject(pen.into());
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -282,27 +420,23 @@ unsafe extern "system" fn wndproc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPAR
         }
         if !state_ptr.is_null() {
             let state = &*state_ptr;
-            if message == WM_COMMAND && (wp.0 & 0xffff) == 3 {
+            if message == WM_COMMAND && wp.0 >> 16 == BN_CLICKED as usize {
+                let command = match wp.0 & 0xffff {
+                    RETRY_ID => RETRY_MESSAGE,
+                    SHOW_LOGIN_ID => SHOW_LOGIN_MESSAGE,
+                    _ => return DefWindowProcW(hwnd, message, wp, lp),
+                };
                 if let Ok(parent) = GetParent(hwnd) {
-                    let _ = PostMessageW(
-                        Some(parent),
-                        RETRY_MESSAGE,
-                        WPARAM(0),
-                        LPARAM(hwnd.0 as isize),
-                    );
+                    let _ = PostMessageW(Some(parent), command, WPARAM(0), LPARAM(hwnd.0 as isize));
                 }
                 return LRESULT(0);
             }
             if message == WM_CTLCOLORSTATIC {
                 let dc = HDC(wp.0 as *mut _);
-                let color = if GetDlgCtrlID(HWND(lp.0 as *mut _)) == 1 {
-                    if state.waiting {
-                        state.colors.text
-                    } else {
-                        state.colors.danger
-                    }
-                } else {
-                    state.colors.muted
+                let color = match GetDlgCtrlID(HWND(lp.0 as *mut _)) {
+                    1 if !state.waiting => state.colors.danger,
+                    2 => state.colors.muted,
+                    _ => state.colors.text,
                 };
                 SetTextColor(dc, COLORREF(color));
                 SetBkColor(dc, COLORREF(state.colors.panel));
@@ -318,24 +452,43 @@ unsafe extern "system" fn wndproc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPAR
                 }));
                 FillRect(item.hDC, &item.rcItem, fill);
                 let _ = DeleteObject(fill.into());
-                let border = CreateSolidBrush(COLORREF(state.colors.line));
-                FrameRect(item.hDC, &item.rcItem, border);
-                let _ = DeleteObject(border.into());
+                let dpi = window_dpi_for_window(hwnd);
+                let focused = item.itemState.0 & ODS_FOCUS.0 != 0;
+                let stroke = if focused { scale_dip_value(2, dpi) } else { 1 };
+                let inset = stroke / 2;
+                let pen = CreatePen(PS_SOLID, stroke, COLORREF(state.colors.primary));
+                let old_pen = SelectObject(item.hDC, pen.into());
+                let old_fill = SelectObject(item.hDC, GetStockObject(NULL_BRUSH));
+                let radius = scale_dip_value(10, dpi);
+                let _ = RoundRect(
+                    item.hDC,
+                    inset,
+                    inset,
+                    item.rcItem.right - inset,
+                    item.rcItem.bottom - inset,
+                    radius,
+                    radius,
+                );
+                SelectObject(item.hDC, old_fill);
+                SelectObject(item.hDC, old_pen);
+                let _ = DeleteObject(pen.into());
                 SetTextColor(item.hDC, COLORREF(state.colors.text));
                 SetBkMode(item.hDC, TRANSPARENT);
                 let font = SendMessageW(item.hwndItem, WM_GETFONT, None, None);
                 let old_font = SelectObject(item.hDC, HGDIOBJ(font.0 as *mut _));
                 let mut rect = item.rcItem;
+                let caption = if item.CtlID as usize == SHOW_LOGIN_ID {
+                    SHOW_LOGIN_LABEL
+                } else {
+                    RETRY_LABEL
+                };
+                let mut label = caption.encode_utf16().collect::<Vec<_>>();
                 DrawTextW(
                     item.hDC,
-                    &mut to_wide_null("重试连接 (&R)"),
+                    &mut label,
                     &mut rect,
                     DT_CENTER | DT_VCENTER | DT_SINGLELINE,
                 );
-                if item.itemState.0 & ODS_FOCUS.0 != 0 {
-                    let _ = InflateRect(&mut rect, -3, -3);
-                    let _ = DrawFocusRect(item.hDC, &rect);
-                }
                 SelectObject(item.hDC, old_font);
                 return LRESULT(1);
             }
@@ -345,39 +498,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, message: u32, wp: WPARAM, lp: LPAR
             if message == WM_PAINT {
                 let mut ps = PAINTSTRUCT::default();
                 let dc = BeginPaint(hwnd, &mut ps);
-                let mut rect = RECT::default();
-                let _ = GetClientRect(hwnd, &mut rect);
                 FillRect(dc, &ps.rcPaint, state.brush);
-                let border = CreateSolidBrush(COLORREF(state.colors.line));
-                FrameRect(dc, &rect, border);
-                let _ = DeleteObject(border.into());
-                if state.waiting {
-                    let dpi = window_dpi_for_window(hwnd);
-                    let dip = |v| scale_dip_value(v, dpi);
-                    for segment in 0..12 {
-                        let color = if (segment + 12 - state.frame) % 12 < 4 {
-                            state.colors.primary
-                        } else {
-                            state.colors.line
-                        };
-                        let pen = CreatePen(PS_SOLID, dip(2).max(1), COLORREF(color));
-                        let old = SelectObject(dc, pen.into());
-                        let angle = segment as f64 * std::f64::consts::TAU / 12.0;
-                        let _ = MoveToEx(
-                            dc,
-                            dip(28) + (angle.cos() * dip(7) as f64) as i32,
-                            dip(28) + (angle.sin() * dip(7) as f64) as i32,
-                            None,
-                        );
-                        let _ = LineTo(
-                            dc,
-                            dip(28) + (angle.cos() * dip(11) as f64) as i32,
-                            dip(28) + (angle.sin() * dip(11) as f64) as i32,
-                        );
-                        SelectObject(dc, old);
-                        let _ = DeleteObject(pen.into());
-                    }
-                }
+                paint_connection(dc, state, window_dpi_for_window(hwnd));
                 let _ = EndPaint(hwnd, &ps);
                 return LRESULT(0);
             }
@@ -455,21 +577,55 @@ mod tests {
                 let reduced = theme.reduced_motion;
                 let mut panel = FeedbackPanel::new(parent, Some(theme)).unwrap();
                 let mut state = ConnectionState::new();
+                let mut title_bounds = None;
                 for event in [
                     ConnectionEvent::Connecting,
                     ConnectionEvent::Connected,
+                    ConnectionEvent::Reconnecting,
                     ConnectionEvent::Disconnected {
                         reason: 3,
                         extended: Some(7),
                     },
                 ] {
                     state.apply(event);
-                    panel.update(parent, &state, true);
+                    panel.update(parent, &state, true, "Demo & Desktop");
                     pump_messages();
                     assert!(IsWindowVisible(panel.hwnd).as_bool());
+                    assert_eq!(GetParent(panel.hwnd).unwrap(), parent);
+                    let mut bounds = RECT::default();
+                    GetClientRect(panel.hwnd, &mut bounds).unwrap();
+                    let (_, _, w, h) = super::super::rdp_content_rect_for_window(parent).unwrap();
+                    assert_eq!(bounds.right, w);
+                    assert_eq!(bounds.bottom, h);
+                    assert!(IsWindowVisible(panel.name).as_bool());
+                    let mut title = RECT::default();
+                    GetWindowRect(panel.title, &mut title).unwrap();
+                    assert_eq!(*title_bounds.get_or_insert(title), title);
+                    assert_eq!(
+                        IsWindowVisible(panel.show_login).as_bool(),
+                        state.can_show_login()
+                    );
+                    if state.can_show_login() {
+                        assert_eq!(panel.visible_action(), Some(panel.show_login));
+                        SendMessageW(panel.show_login, BM_CLICK, None, None);
+                        let mut msg = MSG::default();
+                        assert!(PeekMessageW(
+                            &mut msg,
+                            Some(parent),
+                            SHOW_LOGIN_MESSAGE,
+                            SHOW_LOGIN_MESSAGE,
+                            PM_REMOVE
+                        )
+                        .as_bool());
+                        assert_eq!(msg.lParam.0, panel.hwnd.0 as isize);
+                    }
                     let frame = panel.paint.frame;
                     panel.tick(&state);
-                    assert_eq!(panel.paint.frame == frame, reduced);
+                    if reduced || !state.waiting() {
+                        assert_eq!(panel.paint.frame, frame, "static feedback must not animate");
+                    } else {
+                        assert_ne!(panel.paint.frame, frame, "waiting indicator must advance");
+                    }
                     // Optional visual acceptance uses the screenshot skill's helper, outside normal test runs.
                     if let Ok(script) = std::env::var("MX_RDP_FEEDBACK_SCREENSHOT_SCRIPT") {
                         let _ = SetWindowPos(
@@ -537,16 +693,21 @@ mod tests {
                 .as_bool());
                 assert_eq!(msg.lParam.0, panel.hwnd.0 as isize);
                 state = ConnectionState::new();
-                panel.update(parent, &state, false);
+                panel.update(parent, &state, false, "Demo & Desktop");
                 assert!(!IsWindowVisible(panel.hwnd).as_bool());
                 state.apply(ConnectionEvent::Dialog(true));
-                panel.update(parent, &state, true);
+                panel.update(parent, &state, true, "Demo & Desktop");
                 assert!(!IsWindowVisible(panel.hwnd).as_bool());
                 state.apply(ConnectionEvent::Dialog(false));
-                panel.update(parent, &state, true);
+                panel.update(parent, &state, true, "Demo & Desktop");
                 assert!(IsWindowVisible(panel.hwnd).as_bool());
+                state.apply(ConnectionEvent::Connected);
+                state.show_login();
+                panel.update(parent, &state, true, "Demo & Desktop");
+                assert!(!IsWindowVisible(panel.hwnd).as_bool());
+                assert!(panel.visible_action().is_none());
                 state.apply(ConnectionEvent::LoginComplete);
-                panel.update(parent, &state, true);
+                panel.update(parent, &state, true, "Demo & Desktop");
                 assert!(!IsWindowVisible(panel.hwnd).as_bool());
             }
         }

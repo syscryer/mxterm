@@ -3,7 +3,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,6 +24,8 @@ mod connection_events;
 mod connection_feedback;
 #[cfg(any(windows, test))]
 mod connection_state;
+#[cfg(windows)]
+mod tab_surface;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct NativeRdpAppearance {
@@ -151,6 +153,8 @@ struct PersistedRdpHostWindowState {
 pub struct RdpSessionManager {
     sessions: Mutex<std::collections::HashMap<String, ManagedRdpSession>>,
     native_host: Mutex<Option<NativeRdpHostHandle>>,
+    #[cfg(windows)]
+    host_start: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug)]
@@ -195,11 +199,14 @@ impl std::fmt::Debug for NativeRdpHostHandle {
 }
 
 #[cfg(windows)]
+type HostReply = tokio::sync::oneshot::Sender<Result<HostedRdpSession, AppError>>;
+
+#[cfg(windows)]
 enum NativeRdpHostCommand {
     AddSession {
         session_id: String,
         config: ActiveXRdpConfig,
-        response: SyncSender<Result<HostedRdpSession, AppError>>,
+        response: HostReply,
     },
     CloseSession {
         session_id: String,
@@ -214,6 +221,9 @@ enum NativeRdpHostCommand {
 
 #[cfg(windows)]
 const MX_RDP_HOST_PROCESS_COMMANDS: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 42;
+
+#[cfg(windows)]
+const MX_RDP_CLOSE_IF_EMPTY: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 45;
 
 #[cfg(windows)]
 const MX_RDP_CHROME_HEIGHT_DIP: i32 = 36;
@@ -517,19 +527,7 @@ pub async fn launch_connection(
         )
         .await
         {
-            Ok(host) => {
-                manager.insert(
-                    session_id.clone(),
-                    ManagedRdpSession {
-                        hwnd: host.hwnd,
-                        session_hwnd: host.session_hwnd,
-                        parent_hwnd: host.parent_hwnd,
-                        process_id: None,
-                        cleanup_path: None,
-                        embedded: true,
-                    },
-                )?;
-
+            Ok(_) => {
                 return Ok(RdpLaunchResult {
                     session_id,
                     connection_id: resolved.profile.id,
@@ -540,10 +538,7 @@ pub async fn launch_connection(
                     args: Vec::new(),
                     process_id: None,
                     rdp_file_path: None,
-                    fallback_reason: Some(
-                        "已打开 MXterm 原生 RDP 子窗口，密码会通过 Windows ActiveX 内存通道注入。"
-                            .to_string(),
-                    ),
+                    fallback_reason: Some("远程桌面已在独立窗口中打开。".to_string()),
                     setup_hint: None,
                 });
             }
@@ -685,10 +680,24 @@ pub fn reveal_session(
         match manager.get(&request.session_id) {
             Ok(Some(session)) if session.embedded => {
                 if let Ok(Some(host)) = manager.native_host_by_hwnd(session.hwnd) {
-                    let _ = host.command_tx.send(NativeRdpHostCommand::ActivateSession {
-                        session_id: request.session_id.clone(),
-                    });
-                    post_native_host_command_message(host.hwnd, host.command_rx_ptr, host.atl_ptr);
+                    if host
+                        .command_tx
+                        .send(NativeRdpHostCommand::ActivateSession {
+                            session_id: request.session_id.clone(),
+                        })
+                        .is_err()
+                        || post_native_host_command_message(
+                            host.hwnd,
+                            host.command_rx_ptr,
+                            host.atl_ptr,
+                        )
+                        .is_err()
+                    {
+                        return RdpSessionRevealResult {
+                            ok: false,
+                            message: "无法唤起远程桌面，请检查原生窗口是否已关闭。".to_string(),
+                        };
+                    }
                     return RdpSessionRevealResult {
                         ok: true,
                         message: format!("已唤起 RDP 会话 {}。", request.session_id),
@@ -1558,8 +1567,6 @@ fn candidate_executables(dir: &Path, name: &str, extensions: &[OsString]) -> Vec
 
 struct HostedRdpSession {
     hwnd: isize,
-    session_hwnd: Option<isize>,
-    parent_hwnd: Option<isize>,
     command_rx_ptr: Option<usize>,
     atl_ptr: Option<isize>,
 }
@@ -1690,6 +1697,25 @@ fn native_session_window_bounds(
 }
 
 #[cfg(windows)]
+async fn await_host_reply(
+    rx: tokio::sync::oneshot::Receiver<Result<HostedRdpSession, AppError>>,
+) -> Result<HostedRdpSession, AppError> {
+    match tokio::time::timeout(Duration::from_secs(12), rx).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => Err(activex_error(
+            "rdp_activex_host_unavailable",
+            "RDP 宿主已关闭。",
+            error,
+        )),
+        Err(error) => Err(activex_error(
+            "rdp_activex_start_timeout",
+            "RDP 宿主启动超时。",
+            error,
+        )),
+    }
+}
+
+#[cfg(windows)]
 async fn host_activex_session(
     app: &AppHandle,
     manager: &RdpSessionManager,
@@ -1698,6 +1724,8 @@ async fn host_activex_session(
     bounds: Option<&RdpEmbeddedBounds>,
     appearance: Option<NativeRdpAppearance>,
 ) -> Result<HostedRdpSession, AppError> {
+    // Serialize lookup through publication. The host thread never takes this lock.
+    let _start = manager.host_start.lock().await;
     let owner = main_window_hwnd(app)?;
     let mut config = ActiveXRdpConfig::from_resolved(resolved, bounds)?;
     config.appearance = appearance;
@@ -1705,7 +1733,7 @@ async fn host_activex_session(
     let owner_hwnd = owner.0 as isize;
 
     if let Some(host) = manager.native_host()? {
-        let (response_tx, response_rx) = mpsc::sync_channel(1);
+        let (response_tx, response_rx) = tokio::sync::oneshot::channel();
         let command_rx = host.command_rx_ptr;
         let atl = host.atl_ptr;
         host.command_tx
@@ -1722,26 +1750,18 @@ async fn host_activex_session(
                     true,
                 )
             })?;
-        post_native_host_command_message(host.hwnd, command_rx, atl);
-        return response_rx
-            .recv_timeout(Duration::from_secs(12))
-            .map_err(|error| {
-                AppError::new(
-                    "rdp_activex_start_timeout",
-                    "RDP ActiveX 宿主启动超时。",
-                    error,
-                    true,
-                )
-            })?;
+        post_native_host_command_message(host.hwnd, command_rx, atl)?;
+        return await_host_reply(response_rx).await;
     }
 
-    let (tx, rx) = mpsc::sync_channel(1);
+    let (tx, rx) = tokio::sync::oneshot::channel();
     let (command_tx, command_rx) = mpsc::channel();
     let host_app = app.clone();
 
     std::thread::Builder::new()
         .name("mxterm-rdp-host".to_string())
         .spawn(move || {
+            let mut started = Some(tx);
             if let Err(error) = run_activex_host(
                 host_app,
                 owner_hwnd,
@@ -1749,9 +1769,11 @@ async fn host_activex_session(
                 session_id,
                 config,
                 command_rx,
-                tx.clone(),
+                &mut started,
             ) {
-                let _ = tx.send(Err(error));
+                if let Some(tx) = started {
+                    let _ = tx.send(Err(error));
+                }
             }
         })
         .map_err(|error| {
@@ -1763,14 +1785,7 @@ async fn host_activex_session(
             )
         })?;
 
-    let hosted = rx.recv_timeout(Duration::from_secs(12)).map_err(|error| {
-        AppError::new(
-            "rdp_activex_start_timeout",
-            "RDP ActiveX 宿主启动超时。",
-            error,
-            true,
-        )
-    })??;
+    let hosted = await_host_reply(rx).await?;
     let command_rx_ptr = hosted.command_rx_ptr.ok_or_else(|| {
         AppError::new(
             "rdp_activex_host_unavailable",
@@ -1823,7 +1838,11 @@ fn close_hosted_window(manager: &RdpSessionManager, hwnd: isize, session_id: &st
             let _ = host.command_tx.send(NativeRdpHostCommand::CloseSession {
                 session_id: session_id.to_string(),
             });
-            post_native_host_command_message(host.hwnd, host.command_rx_ptr, host.atl_ptr);
+            if let Err(error) =
+                post_native_host_command_message(host.hwnd, host.command_rx_ptr, host.atl_ptr)
+            {
+                eprintln!("[rdp] host notification: {}", error.code);
+            }
             return;
         }
     }
@@ -1855,7 +1874,11 @@ fn resize_hosted_window(
             let _ = host.command_tx.send(NativeRdpHostCommand::Resize {
                 bounds: bounds.clone(),
             });
-            post_native_host_command_message(host.hwnd, host.command_rx_ptr, host.atl_ptr);
+            if let Err(error) =
+                post_native_host_command_message(host.hwnd, host.command_rx_ptr, host.atl_ptr)
+            {
+                eprintln!("[rdp] host notification: {}", error.code);
+            }
             return;
         }
     }
@@ -1887,18 +1910,29 @@ fn resize_hosted_window(
 }
 
 #[cfg(windows)]
-fn post_native_host_command_message(hwnd: isize, command_rx_ptr: usize, atl_ptr: isize) {
+fn post_native_host_command_message(
+    hwnd: isize,
+    command_rx_ptr: usize,
+    atl_ptr: isize,
+) -> Result<(), AppError> {
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
     let hwnd = HWND(hwnd as *mut std::ffi::c_void);
     unsafe {
-        let _ = PostMessageW(
+        PostMessageW(
             Some(hwnd),
             MX_RDP_HOST_PROCESS_COMMANDS,
             WPARAM(command_rx_ptr),
             LPARAM(atl_ptr),
-        );
+        )
+        .map_err(|error| {
+            activex_error(
+                "rdp_activex_host_unavailable",
+                "无法通知 RDP 宿主窗口。",
+                error,
+            )
+        })
     }
 }
 
@@ -2088,9 +2122,7 @@ struct ActiveXHostSession {
     control_hwnd: windows::Win32::Foundation::HWND,
     client: HostedActiveXClient,
     dynamic_resize: bool,
-    last_width: u32,
-    last_height: u32,
-    last_scale_factor: u32,
+    last_display: Option<RemoteDisplay>,
 }
 
 #[cfg(windows)]
@@ -2107,8 +2139,7 @@ fn process_native_host_commands(
     state: &mut ActiveXHostWindowState,
     command_rx: &Receiver<NativeRdpHostCommand>,
     atl: &AtlAxHost,
-) -> bool {
-    let mut keep_running = true;
+) {
     while let Ok(command) = command_rx.try_recv() {
         match command {
             NativeRdpHostCommand::AddSession {
@@ -2116,22 +2147,22 @@ fn process_native_host_commands(
                 mut config,
                 response,
             } => {
+                if response.is_closed() {
+                    continue;
+                }
                 config.desktop_scale_factor = desktop_scale_factor_for_window(hwnd);
-                let result = add_activex_host_session(hwnd, state, atl, session_id, config);
-                let _ = response.send(result);
-                reveal_native_host_window(hwnd);
+                let result = add_activex_host_session(hwnd, state, atl, session_id.clone(), config);
+                let added = result.is_ok();
+                if response.send(result).is_err() {
+                    if added {
+                        close_activex_host_session(hwnd, state, &session_id, false);
+                    }
+                } else if added {
+                    reveal_native_host_window(hwnd);
+                }
             }
             NativeRdpHostCommand::CloseSession { session_id } => {
-                use windows::Win32::Foundation::{LPARAM, WPARAM};
-                use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
-
                 close_activex_host_session(hwnd, state, &session_id, false);
-                if state.sessions.is_empty() {
-                    unsafe {
-                        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
-                    }
-                }
-                keep_running = !state.sessions.is_empty();
             }
             NativeRdpHostCommand::ActivateSession { session_id } => {
                 if let Some(index) = state
@@ -2140,15 +2171,14 @@ fn process_native_host_commands(
                     .position(|session| session.session_id == session_id)
                 {
                     activate_activex_tab(hwnd, state, index);
+                    reveal_native_host_window(hwnd);
                 }
-                reveal_native_host_window(hwnd);
             }
             NativeRdpHostCommand::Resize { bounds } => {
                 resize_activex_host_window(hwnd, &bounds);
             }
         }
     }
-    keep_running
 }
 
 #[cfg(windows)]
@@ -2253,11 +2283,23 @@ fn add_activex_host_session(
         control_hwnd: control.hwnd,
         client: control.client.clone(),
         dynamic_resize: config.dynamic_resize,
-        last_width: 0,
-        last_height: 0,
-        last_scale_factor: 0,
+        last_display: None,
     };
-    if let Err(error) = connect_activex_client(&session.client) {
+    // Publish the tab on its owner thread, before any close event or launch reply.
+    let connected = connect_activex_client(&session.client).and_then(|_| {
+        state.app.state::<RdpSessionManager>().insert(
+            session_id.clone(),
+            ManagedRdpSession {
+                hwnd: hwnd.0 as isize,
+                session_hwnd: Some(control.hwnd.0 as isize),
+                parent_hwnd: None,
+                process_id: None,
+                cleanup_path: None,
+                embedded: true,
+            },
+        )
+    });
+    if let Err(error) = connected {
         session.subscription.take();
         unsafe {
             remove_activex_resize_subclasses(control.hwnd);
@@ -2266,18 +2308,21 @@ fn add_activex_host_session(
         return Err(with_activex_control_context(control.name, "connect", error));
     }
 
+    let index = state.sessions.len();
     state.sessions.push(session);
-    state.active_index = state.sessions.len().saturating_sub(1);
-    layout_activex_host_sessions(hwnd, state, true);
-    update_native_host_title(hwnd, state);
-    invalidate_activex_host_window(hwnd);
+    if let Err(error) = select_activex_tab(hwnd, state, index) {
+        close_activex_host_session(hwnd, state, &session_id, false);
+        return Err(activex_error(
+            "rdp_activex_present_failed",
+            "无法显示远程桌面。",
+            error,
+        ));
+    }
     schedule_activex_login_resize(hwnd, state);
     process_activex_connection_events(hwnd, state);
 
     Ok(HostedRdpSession {
         hwnd: hwnd.0 as isize,
-        session_hwnd: Some(control.hwnd.0 as isize),
-        parent_hwnd: None,
         command_rx_ptr: None,
         atl_ptr: None,
     })
@@ -2291,7 +2336,7 @@ fn close_activex_host_session(
     emit_closed: bool,
 ) {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, PostMessageW, WM_CLOSE};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, PostMessageW};
 
     let Some(index) = state
         .sessions
@@ -2300,46 +2345,69 @@ fn close_activex_host_session(
     else {
         return;
     };
+    // Put the successor in front before tearing down the current desktop.
+    if index == state.active_index && state.sessions.len() > 1 {
+        let next = if index + 1 < state.sessions.len() {
+            index + 1
+        } else {
+            index - 1
+        };
+        activate_activex_tab(hwnd, state, next);
+    }
     let mut session = state.sessions.remove(index);
     let closed_session_id = session.session_id.clone();
-    let previous_active_index = state.active_index;
+    let retry_selection = index == state.active_index && !state.sessions.is_empty();
+    // Disconnect can dispatch nested window messages. Fix the index first.
+    if index < state.active_index {
+        state.active_index -= 1;
+    } else if index == state.active_index {
+        state.active_index = index.min(state.sessions.len().saturating_sub(1));
+    }
     session.subscription.take();
     let _ = disconnect_activex_client(&session.client);
     unsafe {
         remove_activex_resize_subclasses(session.control_hwnd);
         let _ = DestroyWindow(session.control_hwnd);
     }
-    if emit_closed {
-        emit_rdp_session_closed(&state.app, closed_session_id);
-    }
+    retire_native_session(&state.app, closed_session_id, emit_closed);
     if !state.sessions.is_empty() {
-        state.active_index = if index < previous_active_index {
-            previous_active_index.saturating_sub(1)
-        } else {
-            previous_active_index.min(state.sessions.len().saturating_sub(1))
-        };
-        layout_activex_host_sessions(hwnd, state, true);
-        update_native_host_title(hwnd, state);
+        if retry_selection {
+            // The pre-close switch failed. Retry with the surviving control.
+            if let Err(error) = select_activex_tab(hwnd, state, state.active_index) {
+                eprintln!("[rdp] present after close failed: {error}");
+            }
+        }
         invalidate_activex_host_window(hwnd);
     }
     if state.sessions.is_empty() {
         refresh_activex_connection_feedback(hwnd, state);
         update_native_host_title(hwnd, state);
         invalidate_activex_host_window(hwnd);
-        if emit_closed {
-            unsafe {
-                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+        // AddSession may repopulate the shared host before this message runs.
+        unsafe {
+            if let Err(error) =
+                PostMessageW(Some(hwnd), MX_RDP_CLOSE_IF_EMPTY, WPARAM(0), LPARAM(0))
+            {
+                eprintln!("[rdp] empty host notification failed: {error}");
             }
         }
     }
 }
 
 #[cfg(windows)]
-fn emit_rdp_session_closed(app: &AppHandle, session_id: String) {
-    let _ = app.emit(
+fn retire_native_session(app: &AppHandle, session_id: String, emit_closed: bool) {
+    if let Err(error) = app.state::<RdpSessionManager>().remove(&session_id) {
+        eprintln!("[rdp] session cleanup: {}", error.code);
+    }
+    if !emit_closed {
+        return;
+    }
+    if let Err(error) = app.emit(
         crate::events::RDP_SESSION_CLOSED,
         crate::events::RdpSessionClosedEvent { session_id },
-    );
+    ) {
+        eprintln!("[rdp] close event failed: {error}");
+    }
 }
 
 #[cfg(windows)]
@@ -2348,56 +2416,30 @@ fn activate_activex_tab(
     state: &mut ActiveXHostWindowState,
     index: usize,
 ) {
-    if index < state.sessions.len() {
-        state.active_index = index;
-        layout_activex_host_sessions(hwnd, state, true);
-        update_native_host_title(hwnd, state);
-        invalidate_activex_host_window(hwnd);
+    if index >= state.sessions.len() || index == state.active_index {
+        return;
+    }
+    if let Err(error) = select_activex_tab(hwnd, state, index) {
+        eprintln!("[rdp] tab switch failed: {error}");
     }
 }
 
 #[cfg(windows)]
-fn layout_activex_host_sessions(
+fn select_activex_tab(
     hwnd: windows::Win32::Foundation::HWND,
     state: &mut ActiveXHostWindowState,
-    force_display_sync: bool,
-) {
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, ShowWindow, HWND_TOP, SET_WINDOW_POS_FLAGS, SWP_NOACTIVATE, SWP_NOZORDER,
-        SW_HIDE, SW_SHOW,
-    };
-
-    let Some((client_x, content_y, content_width, content_height)) =
-        rdp_content_rect_for_window(hwnd)
-    else {
-        return;
-    };
-    let active_index = state.active_index;
-    for (index, session) in state.sessions.iter_mut().enumerate() {
-        let visible = index == active_index;
-        unsafe {
-            let _ = SetWindowPos(
-                session.control_hwnd,
-                Some(HWND_TOP),
-                client_x,
-                content_y,
-                content_width,
-                content_height,
-                SET_WINDOW_POS_FLAGS(SWP_NOACTIVATE.0 | SWP_NOZORDER.0),
-            );
-            let _ = ShowWindow(
-                session.control_hwnd,
-                if visible { SW_SHOW } else { SW_HIDE },
-            );
-        }
-        if visible {
-            install_activex_resize_subclasses(session.control_hwnd, hwnd);
-            sync_activex_session_display(hwnd, session, force_display_sync);
-        }
-    }
-    layout_native_host_resize_grips(hwnd, &state.resize_grips);
+    index: usize,
+) -> windows::core::Result<()> {
+    let previous = state.sessions[state.active_index].control_hwnd;
+    let target = state.sessions[index].control_hwnd;
+    tab_surface::present(hwnd, target, previous)?;
+    state.active_index = index;
+    install_activex_resize_subclasses(target, hwnd);
     update_native_host_title(hwnd, state);
     refresh_activex_connection_feedback(hwnd, state);
+    invalidate_activex_host_window(hwnd);
+    sync_activex_session_display(hwnd, &mut state.sessions[index]);
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -2409,7 +2451,17 @@ fn refresh_activex_connection_feedback(
     let mut interval = None;
     for (index, session) in state.sessions.iter_mut().enumerate() {
         let active = index == state.active_index;
-        session.feedback.update(hwnd, &session.connection, active);
+        let had_action = active && session.feedback.visible_action().is_some();
+        session
+            .feedback
+            .update(hwnd, &session.connection, active, &session.title);
+        if active && !session.connection.dialog_visible {
+            if let Some(action) = session.feedback.visible_action() {
+                tab_surface::focus(hwnd, action);
+            } else if had_action {
+                tab_surface::focus(hwnd, session.control_hwnd);
+            }
+        }
         if active && session.connection.visible() && session.connection.waiting() {
             interval = Some(if session.feedback.reduced_motion() {
                 1000
@@ -2418,6 +2470,8 @@ fn refresh_activex_connection_feedback(
             });
         }
     }
+    // Full-width feedback must leave the existing edge resize handles on top.
+    layout_native_host_resize_grips(hwnd, &state.resize_grips);
     unsafe {
         if let Some(interval) = interval {
             SetTimer(
@@ -2433,22 +2487,39 @@ fn refresh_activex_connection_feedback(
 }
 
 #[cfg(windows)]
+fn emit_native_phase(app: &AppHandle, session: &ActiveXHostSession) {
+    if let Err(error) = app.emit(
+        crate::events::RDP_SESSION_PHASE,
+        crate::events::RdpSessionPhaseEvent {
+            session_id: session.session_id.clone(),
+            phase: session.connection.phase.key(),
+        },
+    ) {
+        eprintln!("[rdp] phase event failed: {error}");
+    }
+}
+
+#[cfg(windows)]
 fn process_activex_connection_events(
     hwnd: windows::Win32::Foundation::HWND,
     state: &mut ActiveXHostWindowState,
 ) {
-    use connection_state::ConnectionEvent;
     let mut logged_in = false;
     for session in &mut state.sessions {
         if let Some(subscription) = &session.subscription {
             while let Ok(event) = subscription.events.try_recv() {
                 // No endpoint, username, credentials or server-provided text in these logs.
                 eprintln!("[rdp] {} connection event: {event:?}", session.session_id);
-                logged_in |= matches!(
-                    event,
-                    ConnectionEvent::LoginComplete | ConnectionEvent::Reconnected
-                );
+                let previous = session.connection.phase.key();
                 session.connection.apply(event);
+                if previous != session.connection.phase.key() {
+                    if session.connection.display_ready() {
+                        // A new login or reconnect may have lost the previous remote mode.
+                        session.last_display = None;
+                        logged_in = true;
+                    }
+                    emit_native_phase(&state.app, session);
+                }
             }
         }
     }
@@ -2456,6 +2527,23 @@ fn process_activex_connection_events(
     if logged_in {
         schedule_activex_login_resize(hwnd, state);
     }
+    refresh_activex_connection_feedback(hwnd, state);
+}
+
+#[cfg(windows)]
+fn show_activex_login(
+    hwnd: windows::Win32::Foundation::HWND,
+    state: &mut ActiveXHostWindowState,
+    panel: isize,
+) {
+    // A posted click can arrive after switching tabs or completing login.
+    let Some(session) = state.sessions.get_mut(state.active_index) else {
+        return;
+    };
+    if session.feedback.hwnd.0 as isize != panel || !session.connection.can_show_login() {
+        return;
+    }
+    session.connection.show_login();
     refresh_activex_connection_feedback(hwnd, state);
 }
 
@@ -2487,8 +2575,7 @@ fn retry_activex_connection(
             })?,
         );
         session.connection = connection_state::ConnectionState::new();
-        session.last_width = 0;
-        session.last_height = 0;
+        session.last_display = None;
         connect_activex_client(&session.client)
     })();
     if let Err(error) = result {
@@ -2496,6 +2583,7 @@ fn retry_activex_connection(
         session.subscription.take();
         session.connection.phase = connection_state::Phase::Stopped(error.message);
     }
+    emit_native_phase(&state.app, session);
     process_activex_connection_events(hwnd, state);
 }
 
@@ -2540,7 +2628,7 @@ fn run_activex_host(
     session_id: String,
     mut config: ActiveXRdpConfig,
     command_rx: Receiver<NativeRdpHostCommand>,
-    started: SyncSender<Result<HostedRdpSession, AppError>>,
+    started: &mut Option<HostReply>,
 ) -> Result<(), AppError> {
     use std::ffi::c_void;
     use windows::core::PCWSTR;
@@ -2675,8 +2763,13 @@ fn run_activex_host(
             );
         }
 
-        let hosted = match add_activex_host_session(hwnd, state.as_mut(), &atl, session_id, config)
-        {
+        let hosted = match add_activex_host_session(
+            hwnd,
+            state.as_mut(),
+            &atl,
+            session_id.clone(),
+            config,
+        ) {
             Ok(hosted) => hosted,
             Err(error) => {
                 unsafe {
@@ -2690,13 +2783,24 @@ fn run_activex_host(
                 return Err(error);
             }
         };
-        let _ = started.send(Ok(HostedRdpSession {
-            hwnd: hwnd.0 as isize,
-            session_hwnd: hosted.session_hwnd,
-            parent_hwnd: Some(owner_hwnd),
-            command_rx_ptr: Some((&command_rx as *const Receiver<NativeRdpHostCommand>) as usize),
-            atl_ptr: Some((&atl as *const AtlAxHost) as isize),
-        }));
+        let reply = started.take().expect("initial host reply");
+        if reply
+            .send(Ok(HostedRdpSession {
+                hwnd: hosted.hwnd,
+                command_rx_ptr: Some(
+                    (&command_rx as *const Receiver<NativeRdpHostCommand>) as usize,
+                ),
+                atl_ptr: Some((&atl as *const AtlAxHost) as isize),
+            }))
+            .is_err()
+        {
+            // The caller timed out. Never leave an unmanaged native window behind.
+            close_activex_host_session(hwnd, &mut state, &session_id, false);
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            return Ok(());
+        }
 
         unsafe {
             let _ = PostMessageW(
@@ -2730,7 +2834,7 @@ fn run_activex_host(
                 let _ = DestroyWindow(session.control_hwnd);
             }
             for session_id in closing_session_ids {
-                emit_rdp_session_closed(&state.app, session_id);
+                retire_native_session(&state.app, session_id, true);
             }
             let _ = DestroyWindow(hwnd);
             drop(state);
@@ -2756,10 +2860,10 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
     use windows::Win32::UI::Controls::WM_MOUSELEAVE;
     use windows::Win32::UI::WindowsAndMessaging::{
         DefWindowProcW, GetWindowLongPtrW, KillTimer, PostQuitMessage, SetWindowLongPtrW,
-        GWLP_USERDATA, HTCAPTION, SC_RESTORE, SIZE_MINIMIZED, WM_ACTIVATE, WM_CAPTURECHANGED,
-        WM_DPICHANGED, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-        WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
-        WM_PAINT, WM_SHOWWINDOW, WM_SIZE, WM_SYSCOMMAND, WM_TIMER,
+        GWLP_USERDATA, HTCAPTION, SIZE_MINIMIZED, WM_ACTIVATE, WM_CAPTURECHANGED, WM_DPICHANGED,
+        WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+        WM_MOUSEMOVE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_PAINT,
+        WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
     };
 
     if message == MX_RDP_HOST_PROCESS_COMMANDS {
@@ -2767,13 +2871,22 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         if !state.is_null() {
             let command_rx = wparam.0 as *const Receiver<NativeRdpHostCommand>;
             let atl = lparam.0 as *const AtlAxHost;
-            if !command_rx.is_null()
-                && !atl.is_null()
-                && !process_native_host_commands(hwnd, &mut *state, &*command_rx, &*atl)
-            {
-                PostQuitMessage(0);
+            if !command_rx.is_null() && !atl.is_null() {
+                process_native_host_commands(hwnd, &mut *state, &*command_rx, &*atl);
             }
         }
+        return windows::Win32::Foundation::LRESULT(0);
+    } else if message == MX_RDP_CLOSE_IF_EMPTY {
+        let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
+        if !state.is_null() && (*state).sessions.is_empty() {
+            return DefWindowProcW(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                wparam,
+                lparam,
+            );
+        }
+        return windows::Win32::Foundation::LRESULT(0);
     } else if message == WM_NCCALCSIZE {
         // 先让系统按标准 WS_OVERLAPPEDWINDOW 计算非客户区（正确处理最大化、多显示器、
         // 任务栏避让以及最小化→恢复的生命周期），再把客户区顶部复位到窗口顶部，
@@ -2821,37 +2934,32 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
             if message == WM_DPICHANGED || wparam.0 != SIZE_MINIMIZED as usize {
-                refresh_activex_host_window_after_restore(
-                    hwnd,
-                    &mut *state,
-                    message == WM_DPICHANGED,
-                );
+                refresh_activex_host_window_after_restore(hwnd, &mut *state);
             }
         }
     } else if message == WM_SHOWWINDOW && wparam.0 != 0 {
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
-            refresh_activex_host_window_after_restore(hwnd, &mut *state, false);
+            refresh_activex_host_window_after_restore(hwnd, &mut *state);
         }
-    } else if message == WM_SYSCOMMAND && (wparam.0 & 0xFFF0) == SC_RESTORE as usize {
-        // 处理从任务栏恢复窗口。WM_SYSCOMMAND 低 4 位被系统保留，需 & 0xFFF0 再比较。
+    } else if message == WM_ACTIVATE && (wparam.0 & 0xffff) != 0 {
+        // Normal activation needs focus only. WM_SIZE handles actual restores.
         let result = DefWindowProcW(hwnd, message, wparam, lparam);
-        let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
-        if !state.is_null() {
-            // 恢复后，主动唤醒 ActiveX child HWND
-            refresh_activex_host_window_after_restore(hwnd, &mut *state, false);
-            wake_activex_sessions_after_restore(hwnd, &mut *state);
-        }
-        return result;
-    } else if message == WM_ACTIVATE {
-        let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
-        if !state.is_null() {
-            let activated = (wparam.0 & 0xFFFF) != 0; // WA_INACTIVE = 0
-            if activated {
-                // 窗口激活时，确保当前 tab 的 ActiveX 也激活
-                wake_activex_sessions_after_restore(hwnd, &mut *state);
+        let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const ActiveXHostWindowState;
+        if let Some(state) = state.as_ref() {
+            if let Some(session) = state.sessions.get(state.active_index) {
+                if !session.connection.dialog_visible {
+                    tab_surface::focus(
+                        hwnd,
+                        session
+                            .feedback
+                            .visible_action()
+                            .unwrap_or(session.control_hwnd),
+                    );
+                }
             }
         }
+        return result;
     } else if message == WM_GETMINMAXINFO {
         update_native_host_minmax_info(hwnd, lparam);
     } else if message == WM_MOUSEMOVE {
@@ -2891,11 +2999,14 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         }
     } else if message == connection_events::EVENTS_MESSAGE
         || message == connection_feedback::RETRY_MESSAGE
+        || message == connection_feedback::SHOW_LOGIN_MESSAGE
     {
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
             if message == connection_events::EVENTS_MESSAGE {
                 process_activex_connection_events(hwnd, &mut *state);
+            } else if message == connection_feedback::SHOW_LOGIN_MESSAGE {
+                show_activex_login(hwnd, &mut *state, lparam.0);
             } else {
                 retry_activex_connection(hwnd, &mut *state, lparam.0);
             }
@@ -2913,7 +3024,9 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
             // Retry pending display updates, without renegotiating a successful one.
-            layout_activex_host_sessions(hwnd, &mut *state, false);
+            if let Some(session) = (&mut *state).sessions.get_mut((*state).active_index) {
+                sync_activex_session_display(hwnd, session);
+            }
             if (*state).login_resize_ticks_remaining > 0 {
                 (*state).login_resize_ticks_remaining -= 1;
             }
@@ -2940,6 +3053,10 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
     } else if message == WM_NCDESTROY {
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
+            let _ = (*state)
+                .app
+                .state::<RdpSessionManager>()
+                .clear_native_host_if(hwnd.0 as isize);
             let _ = persist_rdp_host_window_state(&(*state).app, hwnd);
         }
         let _ = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -3959,15 +4076,37 @@ fn configure_classic_activex_scale(
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy)]
+struct RemoteDisplay {
+    width: u32,
+    height: u32,
+    scale_factor: u32,
+}
+
+#[cfg(any(windows, test))]
+impl RemoteDisplay {
+    fn needs_update(self, last: Option<Self>) -> bool {
+        let Some(last) = last else { return true };
+        self.width.abs_diff(last.width) > 1
+            || self.height.abs_diff(last.height) > 1
+            || self.scale_factor != last.scale_factor
+    }
+}
+
 #[cfg(windows)]
 fn sync_activex_session_display(
     hwnd: windows::Win32::Foundation::HWND,
     session: &mut ActiveXHostSession,
-    force: bool,
 ) {
+    use windows::Win32::UI::WindowsAndMessaging::IsIconic;
+
     // The transport can report Connected while the server is still negotiating
     // logon/display capabilities. MSTSC rejects display updates in that phase.
-    if !session.dynamic_resize || !session.connection.display_ready() {
+    if !session.dynamic_resize
+        || !session.connection.display_ready()
+        || unsafe { IsIconic(hwnd).as_bool() }
+    {
         return;
     }
     let Some((width, height)) = rdp_content_size_for_window(hwnd) else {
@@ -3979,11 +4118,12 @@ fn sync_activex_session_display(
     let width = width as u32;
     let height = height as u32;
     let scale_factor = desktop_scale_factor_for_window(hwnd);
-    let changed = force
-        || width.abs_diff(session.last_width) > 1
-        || height.abs_diff(session.last_height) > 1
-        || scale_factor != session.last_scale_factor;
-    if !changed {
+    let display = RemoteDisplay {
+        width,
+        height,
+        scale_factor,
+    };
+    if !display.needs_update(session.last_display) {
         return;
     }
 
@@ -4041,9 +4181,7 @@ fn sync_activex_session_display(
 
     match result {
         Ok(()) => {
-            session.last_width = width;
-            session.last_height = height;
-            session.last_scale_factor = scale_factor;
+            session.last_display = Some(display);
         }
         Err(error) => {
             eprintln!(
@@ -4166,7 +4304,6 @@ fn invalidate_activex_host_window(hwnd: windows::Win32::Foundation::HWND) {
 fn refresh_activex_host_window_after_restore(
     hwnd: windows::Win32::Foundation::HWND,
     state: &mut ActiveXHostWindowState,
-    force_display_sync: bool,
 ) {
     use windows::Win32::Graphics::Gdi::{
         RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
@@ -4177,7 +4314,15 @@ fn refresh_activex_host_window_after_restore(
         return;
     }
 
-    layout_activex_host_sessions(hwnd, state, force_display_sync);
+    if let Some(session) = state.sessions.get_mut(state.active_index) {
+        if let Err(error) = tab_surface::resize(hwnd, session.control_hwnd) {
+            eprintln!("[rdp] control resize failed: {error}");
+            return;
+        }
+        install_activex_resize_subclasses(session.control_hwnd, hwnd);
+        sync_activex_session_display(hwnd, session);
+    }
+    refresh_activex_connection_feedback(hwnd, state);
     invalidate_activex_host_window(hwnd);
     unsafe {
         let _ = RedrawWindow(
@@ -4186,43 +4331,6 @@ fn refresh_activex_host_window_after_restore(
             None,
             RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN | RDW_FRAME,
         );
-    }
-}
-
-#[cfg(windows)]
-fn wake_activex_sessions_after_restore(
-    _hwnd: windows::Win32::Foundation::HWND,
-    state: &mut ActiveXHostWindowState,
-) {
-    use windows::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, ShowWindow, HWND_TOP, SET_WINDOW_POS_FLAGS, SWP_FRAMECHANGED, SWP_NOMOVE,
-        SWP_NOSIZE, SW_HIDE, SW_SHOW,
-    };
-
-    let active_index = state.active_index;
-    for (index, session) in state.sessions.iter_mut().enumerate() {
-        if index == active_index {
-            let child_hwnd = session.control_hwnd;
-            unsafe {
-                // 先隐藏再显示，强制 ActiveX surface 重新绘制。
-                let _ = ShowWindow(child_hwnd, SW_HIDE);
-                let _ = ShowWindow(child_hwnd, SW_SHOW);
-
-                let _ = SetWindowPos(
-                    child_hwnd,
-                    Some(HWND_TOP),
-                    0,
-                    0,
-                    0,
-                    0,
-                    SET_WINDOW_POS_FLAGS(SWP_NOMOVE.0 | SWP_NOSIZE.0 | SWP_FRAMECHANGED.0),
-                );
-
-                let _ = InvalidateRect(Some(child_hwnd), None, true);
-                let _ = UpdateWindow(child_hwnd);
-            }
-        }
     }
 }
 
@@ -6077,6 +6185,38 @@ mod tests {
     }
 
     #[test]
+    fn switching_uses_the_last_successful_display_for_each_session() {
+        use super::RemoteDisplay;
+        let monitor = RemoteDisplay {
+            width: 1280,
+            height: 720,
+            scale_factor: 100,
+        };
+        assert!(monitor.needs_update(None));
+        assert!(!monitor.needs_update(Some(monitor)));
+        assert!(!RemoteDisplay {
+            height: 721,
+            ..monitor
+        }
+        .needs_update(Some(monitor)));
+        assert!(RemoteDisplay {
+            width: 1440,
+            ..monitor
+        }
+        .needs_update(Some(monitor)));
+        assert!(RemoteDisplay {
+            height: 900,
+            ..monitor
+        }
+        .needs_update(Some(monitor)));
+        assert!(RemoteDisplay {
+            scale_factor: 150,
+            ..monitor
+        }
+        .needs_update(Some(monitor)));
+    }
+
+    #[test]
     fn rdp_fixed_resolution_does_not_enable_smart_sizing() {
         let content = serialize_rdp_file(
             &rdp_profile(),
@@ -6146,6 +6286,18 @@ mod tests {
         }
         let connected = get_activex_property_id(&dispatch, "Connected", 6).unwrap();
         assert_eq!(i32::try_from(&connected).unwrap(), 0);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn dropped_host_reply_is_not_a_successful_launch_or_a_timeout() {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        drop(tx);
+        let error = super::await_host_reply(rx)
+            .await
+            .err()
+            .expect("host exited");
+        assert_eq!(error.code, "rdp_activex_host_unavailable");
     }
 
     #[test]

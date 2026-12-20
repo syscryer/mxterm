@@ -6,6 +6,7 @@ import type {
 } from "../../features/tools/dockerTypes";
 import type {
   RdpSessionClosedEvent,
+  RdpSessionPhaseEvent,
   VncRunnerWindowMessageEvent,
   VncRunnerWindowPayload,
   VncRunnerWindowReadyEvent,
@@ -90,6 +91,10 @@ export function listenDockerLogStream(handler: (event: DockerLogStreamEvent) => 
 
 export function listenRdpSessionClosed(handler: (event: RdpSessionClosedEvent) => void) {
   return listen<RdpSessionClosedEvent>("rdp:session_closed", (event) => handler(event.payload));
+}
+
+export function listenRdpSessionPhase(handler: (event: RdpSessionPhaseEvent) => void) {
+  return listen<RdpSessionPhaseEvent>("rdp:session_phase", (event) => handler(event.payload));
 }
 
 export function listenAiChatStream(handler: (event: AiChatStreamEvent) => void) {
