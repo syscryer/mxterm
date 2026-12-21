@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
+import { workspaceFunction, workspaceShell } from "./workspace-source.mjs";
 
-const workspaceShell = readFileSync("src/features/layout/WorkspaceShell.tsx", "utf8");
 const appSelect = readFileSync("src/shared/ui/AppSelect.tsx", "utf8");
 const appCss = readFileSync("src/styles/app.css", "utf8");
-const remoteFilePanel = readFileSync("src/features/files/RemoteFilePanel.tsx", "utf8");
+const send = workspaceFunction("sendCommandTextToTargets");
+const panel = workspaceFunction("renderCommandSenderPanel");
 
 for (const needle of [
   "terminalWrite",
@@ -13,7 +14,9 @@ for (const needle of [
   "commandSenderTargets",
   "selectedCommandTargetKeys",
   "commandSenderInput",
-  "commandSenderHistory",
+  "commandHistoryEntries",
+  "commandHistoryList(",
+  "commandHistoryRecord(",
   "commandSenderRisky",
   "sendCommandToTargets",
   "buildCommandSenderTargets",
@@ -57,7 +60,9 @@ if (/\.command-sender-toggle[^{]*\{(?:(?!\n\})[\s\S])*margin-left:\s*auto;/.test
   throw new Error("Command Sender toggle must not be pushed to the far edge over the right-panel expand button.");
 }
 
-if (!/\.terminal-subtab-actions\s*\{(?:(?!\n\})[\s\S])*margin-left:\s*auto;/.test(appCss)) {
+// The scrollable list takes the remaining space, keeping the controls on the right.
+if (!/\.workbench-tab-scroll-list\s*\{[^}]*flex:\s*1 1 auto;/.test(appCss) ||
+    !/\.terminal-subtab-actions\s*\{[^}]*flex:\s*0 0 auto;/.test(appCss)) {
   throw new Error("Terminal subtab action group should own the far-right alignment.");
 }
 
@@ -91,7 +96,7 @@ for (const needle of [
   "onWheel={handleMenuWheel}",
   "menuMinWidth={176}",
 ]) {
-  const source = needle === "menuMinWidth={176}" ? workspaceShell : appSelect;
+  const source = needle === "menuMinWidth={176}" ? panel : appSelect;
   if (!source.includes(needle)) {
     throw new Error(`Command Sender compact selects must support wider menus: ${needle}`);
   }
@@ -101,36 +106,24 @@ if (!/function handleMenuWheel\(event: ReactWheelEvent<HTMLDivElement>\)[\s\S]*s
   throw new Error("Command Sender AppSelect menus must keep wheel scrolling usable inside modal scroll locks.");
 }
 
-const commandSenderToggle = workspaceShell.match(
-  /<button[\s\S]*?command-sender-toggle[\s\S]*?<\/button>/,
+const toolbar = workspaceShell.match(
+  /<nav\s+className=\{`terminal-subtabs\b(?:(?!<\/nav>)[\s\S])*?<\/nav>/,
 )?.[0];
-if (!commandSenderToggle) {
-  throw new Error("Command Sender toolbar toggle button is missing.");
-}
-if (commandSenderToggle.includes("<Clipboard ")) {
-  throw new Error("Command Sender toolbar toggle should not use the copy-looking Clipboard icon.");
-}
-if (!commandSenderToggle.includes('<Send className="ui-icon" aria-hidden="true" />')) {
-  throw new Error("Command Sender toolbar toggle should use the send icon.");
+const actions = toolbar?.match(/<div className="terminal-subtab-actions">[\s\S]*?<\/div>/)?.[0];
+if (!actions || !toolbar.includes('className="workbench-tab-scroll-list"')) {
+  throw new Error("Terminal subtabs must contain a scrolling tab list and a separate action group.");
 }
 
-const terminalToolbarActions = workspaceShell.match(
-  /<div\s+className="terminal-subtab-actions"[\s\S]*?<\/div>/,
-)?.[0];
-if (!terminalToolbarActions) {
-  throw new Error("Terminal subtabs should include a far-right action group.");
-}
-for (const needle of ["command-sender-toggle", "terminal-subtab-panel-toggle", "PanelRightOpen"]) {
-  if (!terminalToolbarActions.includes(needle)) {
-    throw new Error(`Terminal subtab action group is missing: ${needle}`);
-  }
+const buttons = actions.match(/<button\b[\s\S]*?<\/button>/g) ?? [];
+const sender = buttons.find((button) => button.includes("command-sender-toggle"));
+if (!sender?.includes("<Send ") || sender.includes("<Clipboard ") || !sender.includes("onClick={openCommandSender}")) {
+  throw new Error("The terminal action group must open Command Sender with the send icon.");
 }
 
-const rightPaneCollapseButton = remoteFilePanel.match(
-  /<button[\s\S]*?right-collapse-button[\s\S]*?<\/button>/,
-)?.[0];
-if (!rightPaneCollapseButton || !rightPaneCollapseButton.includes("PanelRightClose")) {
-  throw new Error("Right pane collapse button should use the panel-close icon.");
+const toggle = buttons.find((button) => button.includes("terminal-subtab-panel-toggle"));
+if (!toggle?.includes("setRightPaneCollapsed((collapsed) => !collapsed)") ||
+    !/rightPaneCollapsed \? \(\s*<PanelRightOpen [^>]*\/>\s*\) : \(\s*<PanelRightClose /.test(toggle)) {
+  throw new Error("The terminal action group must toggle the right pane and show the matching open/close icon.");
 }
 
 if (appSelect.includes("Math.max(50, optionCount * 34 + 16)")) {
@@ -141,20 +134,29 @@ if (workspaceShell.includes("commandSenderAppendEnter") || workspaceShell.includ
   throw new Error("Command Sender must use explicit send buttons instead of an append-enter checkbox.");
 }
 
-if (!workspaceShell.includes("void sendCommandToTargets(true);")) {
-  throw new Error("Command Sender Ctrl/Cmd+Enter should send with Enter by default.");
+const keyDown = workspaceFunction("handleCommandSenderInputKeyDown");
+if (!keyDown.includes('(event.ctrlKey || event.metaKey) && event.key === "Enter"') ||
+    !keyDown.includes("void sendCommandToTargets(true);") ||
+    !panel.includes("onKeyDown={handleCommandSenderInputKeyDown}") ||
+    !panel.includes("onClick={() => void sendCommandToTargets(true)}") ||
+    !panel.includes("onClick={() => void sendCommandToTargets(false)}")) {
+  throw new Error("Keep both send actions and the Ctrl/Cmd+Enter shortcut wired to Command Sender.");
 }
 
-if (workspaceShell.includes("const results = await Promise.all")) {
-  throw new Error("Command Sender sequential mode must not dispatch target writes with Promise.all.");
+if (send.includes("Promise.all") ||
+    !/for \(const target of targets\)[\s\S]*?await terminalWrite\(target\.sessionId, payload\);[\s\S]*?successfulTargets\.push\(target\);/.test(send)) {
+  throw new Error("Command Sender must await each target write before counting it as successful.");
 }
 
-if (!/for \(const target of targets\)[\s\S]*await terminalWrite\(target\.sessionId, payload\)/.test(workspaceShell)) {
-  throw new Error("Command Sender sequential mode must await terminalWrite per target.");
+if (!send.includes("const successCount = successfulTargets.length;") ||
+    !/if \(successCount > 0 && historyCommand && hasTauriRuntime\(\)\) \{\s*try \{\s*const historyEntry = await commandHistoryRecord\(/.test(send) ||
+    !send.includes('source: "command_sender"') || !send.includes("target_count: successCount")) {
+  throw new Error("Command Sender must record history only for successful writes, with the actual target count.");
 }
 
-if (!/setCommandSenderLastSentLabel\([\s\S]*?\);\s*setCommandSenderInput\(""\);/.test(workspaceShell)) {
-  throw new Error("Command Sender must clear the input after a completed send attempt.");
+if (!/setCommandSenderLastSentLabel\([\s\S]*?if \(options\.clearInput \?\? true\) \{\s*clearCommandSenderInput\(\);/.test(send) ||
+    !workspaceFunction("clearCommandSenderInput").includes('setCommandSenderInput("");')) {
+  throw new Error("Command Sender must clear the input by default after a completed send attempt.");
 }
 
 console.log("Command Sender MVP source check passed.");

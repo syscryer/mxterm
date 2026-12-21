@@ -54,8 +54,19 @@ for (const snippet of requiredBackendSnippets) {
   }
 }
 
-if (!backendConfigSource.includes("pub jump: crate::connections::ConnectionJumpConfig")) {
-  throw new Error("ResolvedSshConfig should carry jump config for future SSH jump implementation.");
+const resolved = backendConfigSource.match(/pub struct ResolvedSshConfig\s*\{([^}]*)\}/)?.[1];
+const imported = /use crate::connections::(?:ConnectionJumpConfig;|\{[^}]*\bConnectionJumpConfig\b)/.test(backendConfigSource);
+if (!resolved || !(/pub jump:\s*crate::connections::ConnectionJumpConfig,/.test(resolved) ||
+    (imported && /pub jump:\s*ConnectionJumpConfig,/.test(resolved)))) {
+  throw new Error("ResolvedSshConfig must carry the connections module's jump configuration.");
+}
+
+const repository = readFileSync("src-tauri/src/storage_repository.rs", "utf8");
+if (!/ResolvedSshConfig\s*\{[^}]*\bjump:\s*profile\.jump,/.test(repository)) {
+  throw new Error("Resolving an SSH profile must preserve its jump configuration.");
+}
+if (!/impl ResolvedSshConfig\s*\{\s*pub fn signature\([^)]*\)[\s\S]*?\bself\.jump,/.test(backendConfigSource)) {
+  throw new Error("SSH session reuse must account for changes to the jump configuration.");
 }
 
 console.log("Connection jump source check passed.");

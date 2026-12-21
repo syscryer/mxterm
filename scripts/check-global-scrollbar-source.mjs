@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("../src/styles/app.css", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const monitorPrototype = readFileSync(
   new URL("../prototype/light-neutral/mxterm-monitor-panel.html", import.meta.url),
   "utf8",
@@ -26,22 +26,26 @@ function assertIncludes(selector, expected) {
   }
 }
 
-function assertSourceIncludes(expected) {
-  if (!css.includes(expected)) {
-    throw new Error(`Expected app.css to include "${expected}"`);
+// Check the shell defaults, not a component's local scrollbar overrides.
+const defaults = css.match(/^\.app-shell\s*\{([^}]*)\}/m)?.[1];
+for (const [prefix, hover, active] of [
+  ["--mx-scrollbar-thumb", 8, 14],
+  ["--mx-terminal-scrollbar-thumb", 10, 18],
+]) {
+  if (!defaults?.includes(`${prefix}: transparent;`) ||
+      !defaults.includes(`${prefix}-hover: rgb(100 116 139 / ${hover}%);`) ||
+      !defaults.includes(`${prefix}-active: rgb(100 116 139 / ${active}%);`)) {
+    throw new Error(`Expected transparent ${prefix} with ${hover}% hover and ${active}% active opacity on .app-shell`);
   }
 }
 
-assertSourceIncludes("--mx-scrollbar-thumb: transparent;");
-assertSourceIncludes("--mx-scrollbar-thumb-hover: rgb(100 116 139 / 10%);");
-assertSourceIncludes("--mx-scrollbar-thumb-active: rgb(100 116 139 / 18%);");
-assertSourceIncludes("--mx-terminal-scrollbar-thumb-hover: rgb(100 116 139 / 14%);");
-assertSourceIncludes("--mx-terminal-scrollbar-thumb-active: rgb(100 116 139 / 22%);");
-
 assertIncludes(".app-shell *", "scrollbar-color: transparent transparent");
+assertIncludes(".app-shell *:hover", "scrollbar-color: var(--mx-scrollbar-thumb-hover) transparent");
+assertIncludes(".app-shell *::-webkit-scrollbar-button", "display: none");
 assertIncludes(".app-shell *::-webkit-scrollbar-track,\n.app-shell *::-webkit-scrollbar-corner", "background: transparent");
 assertIncludes(".app-shell *::-webkit-scrollbar-thumb", "background-color: var(--mx-scrollbar-thumb)");
 assertIncludes(".app-shell *::-webkit-scrollbar-thumb:active", "background-color: var(--mx-scrollbar-thumb-active)");
+assertIncludes(".terminal-host .xterm .xterm-scrollable-element > .scrollbar > .slider:hover", "var(--mx-terminal-scrollbar-thumb-hover)");
 assertIncludes(".terminal-host .xterm .xterm-scrollable-element > .scrollbar > .slider.active", "var(--mx-terminal-scrollbar-thumb-active)");
 
 for (const [name, source] of [

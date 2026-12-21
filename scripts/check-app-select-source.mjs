@@ -22,7 +22,10 @@ for (const snippet of requiredSnippets) {
   }
 }
 
-if (!/createPortal\([\s\S]*<DismissableLayerBranch asChild>[\s\S]*className="app-select-menu select-menu-content"[\s\S]*document\.body/.test(selectSource)) {
+const menu = selectSource.match(
+  /createPortal\(\s*<DismissableLayerBranch asChild>\s*<div\b([\s\S]*?)>[\s\S]*?<\/DismissableLayerBranch>,\s*document\.body/,
+)?.[1];
+if (!menu || !/className=(?:"app-select-menu select-menu-content"|\{`app-select-menu select-menu-content(?:\$\{|`))/.test(menu)) {
   throw new Error(
     "AppSelect portal menu should be wrapped in DismissableLayerBranch so Radix dialogs treat it as an interactive branch.",
   );
@@ -48,8 +51,10 @@ const selectedStyleMatch = styleSource.match(
 if (!selectedStyleMatch) {
   throw new Error("AppSelect should define a selected option style.");
 }
-if (selectedStyleMatch[0].includes("var(--mx-primary)")) {
-  throw new Error("AppSelect selected option should stay neutral instead of using blue primary text/background.");
+const selectedStyle = selectedStyleMatch[0];
+if (!/\bcolor:\s*var\(--mx-text\);/.test(selectedStyle) ||
+    !/background:\s*color-mix\(in srgb, var\(--mx-primary\) 10%, var\(--mx-panel\)\);/.test(selectedStyle)) {
+  throw new Error("AppSelect selection must keep normal text contrast and a subtle accent tint on the panel.");
 }
 
 console.log("AppSelect source check passed.");

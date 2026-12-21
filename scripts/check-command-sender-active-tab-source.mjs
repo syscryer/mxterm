@@ -1,33 +1,29 @@
-import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { workspaceFunction } from "./workspace-source.mjs";
 
-const workspaceShell = readFileSync("src/features/layout/WorkspaceShell.tsx", "utf8");
+const sync = workspaceFunction("syncCommandSenderTargetTab");
+assert.match(sync, /setCommandSenderTargetTabByConnectionId\([\s\S]*?\[connectionId\]: tabId/);
+assert.match(sync, /setSelectedCommandTargetKeys\([\s\S]*?keyConnectionId === connectionId \? commandSenderTargetKey\(connectionId, tabId\) : key/);
 
-for (const needle of [
-  "function syncCommandSenderTargetTab(",
-  "setCommandSenderTargetTabByConnectionId((tabs) =>",
-  "setSelectedCommandTargetKeys((keys) =>",
-  "syncCommandSenderTargetTab(tab.connectionId, tab.id);",
-  "syncCommandSenderTargetTab(localCommandSenderTargetId, tab.id);",
+const focus = workspaceFunction("focusTerminalSplitPane");
+assert.match(workspaceFunction("activateTerminalSplitTab"), /focusTerminalSplitPane\(nextPane\.id\)/);
+
+for (const [kind, suffix, connectionId, activation] of [
+  ["ssh", "TerminalTab", "tab.connectionId", "rememberActiveTab(tab);"],
+  ["local", "LocalTerminalTab", "localCommandSenderTargetId", "setActiveLocalTerminalTabId(tab.id);"],
 ]) {
-  if (!workspaceShell.includes(needle)) {
-    throw new Error(`WorkspaceShell should keep Command Sender target tab aligned with active tabs: ${needle}`);
-  }
-}
+  const activate = workspaceFunction("activate" + suffix);
+  const standalone = workspaceFunction("activateStandalone" + suffix);
+  assert.ok(activate.includes('findTerminalSplitPaneByBinding(terminalSplitLayout, { kind: "' + kind + '", tabId: tab.id })'));
+  assert.match(activate, /if \(pane\) \{\s*activateTerminalSplitTab\(pane\.id\);\s*return;\s*\}/);
+  assert.ok(activate.includes("activateStandalone" + suffix + "(tab);"));
 
-if (
-  !/function activateTerminalTab\(tab: TerminalTab\) \{[\s\S]*?rememberActiveTab\(tab\);[\s\S]*?syncCommandSenderTargetTab\(tab\.connectionId, tab\.id\);[\s\S]*?\}/.test(
-    workspaceShell,
-  )
-) {
-  throw new Error("SSH terminal activation should sync the Command Sender target tab.");
-}
-
-if (
-  !/function activateLocalTerminalTab\(tab: LocalTerminalTab\) \{[\s\S]*?setActiveLocalTerminalTabId\(tab\.id\);[\s\S]*?syncCommandSenderTargetTab\(localCommandSenderTargetId, tab\.id\);[\s\S]*?\}/.test(
-    workspaceShell,
-  )
-) {
-  throw new Error("Local terminal activation should sync the Command Sender target tab.");
+  const update = "syncCommandSenderTargetTab(" + connectionId + ", tab.id);";
+  assert.ok(standalone.includes(activation) && standalone.indexOf(update) > standalone.indexOf(activation),
+    kind + " standalone activation must sync the Command Sender target");
+  const select = kind === "ssh" ? "setActiveTabId(tab.id);" : activation;
+  assert.ok(focus.includes(select) && focus.slice(focus.indexOf(select) + select.length).trimStart().startsWith(update),
+    kind + " split pane focus must sync the Command Sender target");
 }
 
 console.log("Command Sender active-tab source check passed.");
