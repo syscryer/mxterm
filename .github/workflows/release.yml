@@ -185,7 +185,7 @@ jobs:
 
           find release-assets -type f -print | sort
 
-      - name: Validate packaged AppImage icon
+      - name: Validate packaged AppImage launcher and icon
         if: matrix.target == 'linux-x64'
         shell: bash
         run: |
@@ -194,6 +194,15 @@ jobs:
           image="$PWD/release-assets/MXterm-$version-x86_64.AppImage"
           cd "$(mktemp -d)"
           "$image" --appimage-extract > /dev/null
+          # The extracting user owns these files. A simple -x check would
+          # miss launchers that deny access to users outside the root group.
+          for entry in AppRun AppRun.wrapped usr/bin/m-xterm; do
+            mode="$(stat -Lc '%a' "squashfs-root/$entry")"
+            if [[ "$mode" != 755 ]]; then
+              echo "::error::AppImage $entry has mode $mode, expected 755"
+              exit 1
+            fi
+          done
           icon="$(realpath -e squashfs-root/.DirIcon)"
           if [[ "$icon" != "$PWD/squashfs-root/"* || "$(file -b --mime-type "$icon")" != image/png ]]; then
             echo "::error::AppImage .DirIcon must resolve to a PNG inside the AppDir"

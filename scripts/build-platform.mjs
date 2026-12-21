@@ -26,8 +26,10 @@ const SUPPORTED_TARGETS = new Map([
     {
       label: "Linux x64",
       command: [
-        "pnpm",
+        "bash",
         [
+          "scripts/with-appimage-launcher.sh",
+          "pnpm",
           "tauri",
           "build",
           "--target",

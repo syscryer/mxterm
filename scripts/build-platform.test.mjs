@@ -18,8 +18,8 @@ test("build plans cover release targets without runtime flavor variants", () => 
     ["tauri", "build", "--target", "aarch64-apple-darwin", "--bundles", "app,dmg"],
   ]);
   assert.deepEqual(getBuildPlan("linux-x64").command, [
-    "pnpm",
-    ["tauri", "build", "--target", "x86_64-unknown-linux-gnu", "--bundles", "deb,rpm,appimage"],
+    "bash",
+    ["scripts/with-appimage-launcher.sh", "pnpm", "tauri", "build", "--target", "x86_64-unknown-linux-gnu", "--bundles", "deb,rpm,appimage"],
   ]);
 
   assert.throws(() => getBuildPlan("mac-x64"), /Unsupported platform target/);

@@ -1612,6 +1612,7 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD=<GitHub Secret, optional>
 - Release builds must set `NODE_OPTIONS=--max-old-space-size=4096` so the Vite/TypeScript build does not hit the default Node heap limit on GitHub-hosted macOS Apple Silicon runners.
 - `latest.json` must include only signed updater-installable artifacts: Windows NSIS `.exe`, macOS Apple Silicon `.app.tar.gz`, and Linux `.AppImage`. Windows portable zip, Linux deb, and Linux rpm are manual-download assets only.
 - Publish the signed Linux bundle as `MXterm-<version>-x86_64.AppImage` with a matching `.sig`. Before upload, extract the final bundle and verify that `.DirIcon` resolves to a PNG inside its AppDir.
+- Use `pnpm package:linux` for Linux builds. Its wrapper verifies the pinned upstream AppRun in the project-local Tauri cache and sets mode `0755` before bundling and signing. Check `AppRun`, `AppRun.wrapped` and `usr/bin/m-xterm` in the extracted image for mode `0755` so ordinary users can launch a root-owned image.
 
 ### 4. Validation & Error Matrix
 
