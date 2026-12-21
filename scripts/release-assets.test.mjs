@@ -23,10 +23,12 @@ test("asset name splitting preserves compound extensions", () => {
   });
 });
 
-test("release asset names append platform suffix only", () => {
+test("only AppImage uses the canonical architecture without a redundant Linux suffix", () => {
   assert.equal(buildReleaseAssetName("mXterm_0.1.0_x64-setup.exe", "windows-x64"), "mXterm_0.1.0_x64-setup-windows-x64.exe");
   assert.equal(buildReleaseAssetName("mXterm.app.tar.gz", "macos-arm64"), "mXterm-macos-arm64.app.tar.gz");
-  assert.equal(buildReleaseAssetName("mXterm_0.1.0_amd64.AppImage", "linux-x64"), "mXterm_0.1.0_amd64-linux-x64.AppImage");
+  assert.equal(buildReleaseAssetName("MXterm_0.1.0_amd64.AppImage", "linux-x64"), "MXterm-0.1.0-x86_64.AppImage");
+  assert.equal(buildReleaseAssetName("MXterm_0.1.0_amd64.deb", "linux-x64"), "MXterm_0.1.0_amd64-linux-x64.deb");
+  assert.throws(() => buildReleaseAssetName("MXterm_0.1.0_arm64.AppImage", "linux-x64"), /Unexpected AppImage/);
 });
 
 test("supported asset list includes release formats and excludes updater signatures", () => {

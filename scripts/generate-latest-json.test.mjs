@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -9,6 +9,7 @@ import {
   findUpdaterArtifact,
   generateLatestJson,
 } from "./generate-latest-json.mjs";
+import { collectAndCopyReleaseAssets } from "./release-assets.mjs";
 
 test("latest.json selects only signed installer updater targets", async () => {
   const assetsDir = await mkdtemp(path.join(os.tmpdir(), "mxterm-latest-json-"));
@@ -17,7 +18,10 @@ test("latest.json selects only signed installer updater targets", async () => {
     await writeSignedAsset(assetsDir, "mXterm_0.1.0_x64-setup-windows-x64.exe", "win-signature");
     await writeFile(path.join(assetsDir, "mXterm-0.1.0-windows-x64-portable.zip"), "portable");
     await writeSignedAsset(assetsDir, "mXterm-macos-arm64.app.tar.gz", "mac-signature");
-    await writeSignedAsset(assetsDir, "mXterm_0.1.0_amd64-linux-x64.AppImage", "linux-signature");
+    const bundleRoot = path.join(assetsDir, "bundle");
+    await mkdir(bundleRoot);
+    await writeSignedAsset(bundleRoot, "MXterm_0.1.0_amd64.AppImage", "linux-signature");
+    await collectAndCopyReleaseAssets({ bundleRoot, outDir: assetsDir, artifact: "linux-x64" });
     await writeSignedAsset(assetsDir, "mXterm_0.1.0_amd64-linux-x64.deb", "deb-signature");
     await writeSignedAsset(assetsDir, "mXterm_0.1.0_x86_64-linux-x64.rpm", "rpm-signature");
 
@@ -43,7 +47,10 @@ test("latest.json selects only signed installer updater targets", async () => {
       latest.platforms["windows-x86_64"].url,
       "https://github.com/syscryer/mxterm/releases/download/v0.1.0/mXterm_0.1.0_x64-setup-windows-x64.exe",
     );
-    assert.match(latest.platforms["linux-x86_64"].url, /\.AppImage$/);
+    assert.deepEqual(latest.platforms["linux-x86_64"], {
+      url: "https://github.com/syscryer/mxterm/releases/download/v0.1.0/MXterm-0.1.0-x86_64.AppImage",
+      signature: "linux-signature",
+    });
     assert.doesNotMatch(JSON.stringify(latest), /portable|\.deb|\.rpm|darwin-x86_64|example\.com/i);
   } finally {
     await rm(assetsDir, { recursive: true, force: true });
@@ -76,7 +83,7 @@ test("latest.json generation requires non-empty signatures", async () => {
     await writeFile(path.join(assetsDir, "mXterm_0.1.0_x64-setup-windows-x64.exe"), "installer");
     await writeFile(path.join(assetsDir, "mXterm_0.1.0_x64-setup-windows-x64.exe.sig"), "  \n");
     await writeSignedAsset(assetsDir, "mXterm-macos-arm64.app.tar.gz", "mac-signature");
-    await writeSignedAsset(assetsDir, "mXterm_0.1.0_amd64-linux-x64.AppImage", "linux-signature");
+    await writeSignedAsset(assetsDir, "MXterm-0.1.0-x86_64.AppImage", "linux-signature");
 
     await assert.rejects(
       () =>

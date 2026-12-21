@@ -42,6 +42,13 @@ export function splitAssetName(fileName) {
 
 export function buildReleaseAssetName(fileName, artifact) {
   const { stem, extension } = splitAssetName(fileName);
+  if (extension === ".AppImage") {
+    const match = /^(.+)_([^_]+)_amd64$/.exec(stem);
+    if (artifact !== "linux-x64" || !match) {
+      throw new Error(`Unexpected AppImage for ${artifact}: ${fileName}`);
+    }
+    return `${match[1]}-${match[2]}-x86_64.AppImage`;
+  }
   return `${stem}-${artifact}${extension}`;
 }
 

@@ -15,7 +15,7 @@ const updaterTargets = [
   },
   {
     platform: "linux-x86_64",
-    match: (fileName) => fileName.endsWith("-linux-x64.AppImage"),
+    match: (fileName) => fileName.endsWith("-x86_64.AppImage"),
   },
 ];
 

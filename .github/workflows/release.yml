@@ -185,6 +185,22 @@ jobs:
 
           find release-assets -type f -print | sort
 
+      - name: Validate packaged AppImage icon
+        if: matrix.target == 'linux-x64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          image="$PWD/release-assets/MXterm-$version-x86_64.AppImage"
+          cd "$(mktemp -d)"
+          "$image" --appimage-extract > /dev/null
+          icon="$(realpath -e squashfs-root/.DirIcon)"
+          if [[ "$icon" != "$PWD/squashfs-root/"* || "$(file -b --mime-type "$icon")" != image/png ]]; then
+            echo "::error::AppImage .DirIcon must resolve to a PNG inside the AppDir"
+            exit 1
+          fi
+          echo "Validated .DirIcon -> $icon"
+
       - name: Upload platform artifacts
         uses: actions/upload-artifact@v4
         with:
