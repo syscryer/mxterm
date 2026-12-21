@@ -47,7 +47,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             firejail dbus libfuse2 xvfb xauth x11-utils xdotool stalonetray \
             libgl1-mesa-dri libgl1-mesa-dev mesa-utils libosmesa6 libvulkan1 mesa-vulkan-drivers
-          dpkg-query -W firejail xvfb stalonetray >> "$RUNNER_TEMP/diagnostics.txt"
+          dpkg-query -W firejail xvfb stalonetray libx11-6 libxcb1 >> "$RUNNER_TEMP/diagnostics.txt"
 
       - name: Check startup with and without a system tray
         shell: bash
@@ -55,23 +55,13 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/probe"
           report="$RUNNER_TEMP/diagnostics.txt"
-          # The runner is ephemeral. Keep crash data local and private to this step.
-          cores=$(mktemp -d)
-          previous=$(cat /proc/sys/kernel/core_pattern)
-          # shellcheck disable=SC2317 # called by the EXIT trap
-          cleanup() {
-            printf '%s\n' "$previous" | sudo tee /proc/sys/kernel/core_pattern >/dev/null
-            rm -rf -- "$cores"
-          }
-          trap 'cleanup' EXIT
-          echo "$cores/%e.%P.%s" | sudo tee /proc/sys/kernel/core_pattern >/dev/null
           failed=0
           for mode in no-tray with-tray; do
             echo "mode=$mode" >> "$report"
             start=$(date +%s)
             status=0
             env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin LANG=C.UTF-8 \
-                CI=true GITHUB_ACTIONS=true MXTERM_CORE_LIMIT=524288 timeout -k 10 75 \
+                CI=true GITHUB_ACTIONS=true timeout -k 10 75 \
                 xvfb-run -a -s '-screen 0 800x600x24 -nolisten tcp -noreset' \
                 dbus-run-session -- bash "$GITHUB_WORKSPACE/scripts/diagnose-appimage.sh" \
                 "$mode" "$report" || status=$?
@@ -85,27 +75,6 @@ jobs:
               echo "kernel_log=unavailable" >> "$report"
             fi
           done
-          shopt -s nullglob
-          for core in "$cores"/m-xterm.* "$cores"/WebKit*.*; do
-            if [[ ! -d squashfs-root ]]; then
-              ./BeingTested.AppImage --appimage-extract >/dev/null
-              sudo apt-get install -y --no-install-recommends gdb
-            fi
-            case ${core##*/} in
-              m-xterm.*) exe=squashfs-root/usr/bin/m-xterm ;;
-              WebKitWebProces.*) exe=squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitWebProcess ;;
-              WebKitNetworkPr.*) exe=squashfs-root/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1/WebKitNetworkProcess ;;
-              *) continue ;;
-            esac
-            echo "crash=${exe##*/} signal=${core##*.}" >> "$report"
-            gdb -nx -batch -iex 'set auto-load off' \
-              -iex "set solib-search-path $PWD/squashfs-root/usr/lib" \
-              -ex 'set print frame-arguments none' -ex 'bt 30' "$exe" "$core" \
-              > "$cores/stack" 2>&1 || echo "stack=unavailable" >> "$report"
-            sed -nE \
-              -e 's/^#([0-9]+) +(0x[0-9a-f]+ in )?([A-Za-z0-9_:.?<>~+-]+) .*/frame=\1 \3/p' \
-              "$cores/stack" >> "$report"
-          done
           cat "$report"
           exit "$failed"
 
@@ -115,7 +84,6 @@ jobs:
           set -euo pipefail
           report="$RUNNER_TEMP/diagnostics.txt"
           grep -q '^result=early-exit ' "$report" || exit 0
-          if grep -q '^crash=' "$report"; then exit 0; fi
           sudo apt-get install -y --no-install-recommends gdb
           cd "$RUNNER_TEMP/probe"
           ./BeingTested.AppImage --appimage-extract >/dev/null
@@ -134,10 +102,11 @@ jobs:
           echo "extracted_trace_status=$status" >> "$report"
           # Export signal names, function names and modules only. Omit arguments and paths.
           sed -nE \
+            -e 's/^(#[0-9]+ +)0x[0-9a-f]+( in )?/\1/' \
             -e 's/^.*received signal (SIG[A-Z0-9]+).*$/signal=\1/p' \
             -e 's/^.*call to syscall (exit_group).*$/syscall=\1/p' \
             -e '/^#/h' \
-            -e 's/^#([0-9]+) +(0x[0-9a-f]+ in )?([A-Za-z0-9_:.?<>~+-]+) .*/frame=\1 \3/p' \
+            -e 's/^#([0-9]+) +([A-Za-z0-9_:.?<>~+-]+) .*/frame=\1 \2/p' \
             -e '/^frame=/g' \
             -e 's/^#.* from .+\/(lib[A-Za-z0-9_.+-]+\.so[.0-9]*).*$/module=\1/p' \
             -e '/^No stack\./s/.*/stack=unavailable/p' "$trace" | tee -a "$report"

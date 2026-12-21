@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run once per fresh X display in a disposable Linux runner.
 set -euo pipefail
-ulimit -Sc "${MXTERM_CORE_LIMIT:-0}"
+ulimit -c 0
 mode=${1:?expected no-tray or with-tray}
 [[ $mode == no-tray || $mode == with-tray ]] || exit 2
 [[ -x ./BeingTested.AppImage && $EUID != 0 ]] || exit 2
@@ -88,6 +88,7 @@ patterns='AT-SPI|Gdk-CRITICAL|panicked at|segmentation fault|aborted|permission 
 patterns+='|cannot open display|no such file or directory|invalid argument|cannot mount|failed to mount|error loading shared libraries'
 patterns+='|lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*|symbol lookup error|illegal instruction|failed to create|failed to initialize|sandboxing disabled|unrecognized option'
 patterns+='|X Window System error|Bad[A-Za-z]+|XIO:|X connection|fatal IO error|broken pipe|assertion failed|assertion failure|out of memory|could not connect|SIG[A-Z]{3,12}'
+patterns+='|Xlib is not thread-safe|could not initialize Xlib thread support'
 if grep -Eio "$patterns" "$log" | sort | uniq -c; then
   if grep -qi 'sandboxing disabled' "$log"; then exit 2; fi
 elif [[ $? != 1 ]]; then
