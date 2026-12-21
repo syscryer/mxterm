@@ -78,6 +78,38 @@ jobs:
           cat "$report"
           exit "$failed"
 
+      - name: Trace the extracted launcher after an early exit
+        if: failure()
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/diagnostics.txt"
+          grep -q '^result=early-exit ' "$report" || exit 0
+          sudo apt-get install -y --no-install-recommends gdb
+          cd "$RUNNER_TEMP/probe"
+          ./BeingTested.AppImage --appimage-extract >/dev/null
+          trace=$(mktemp)
+          trap 'rm -f "$trace"' EXIT
+          status=0
+          env -i HOME="$HOME" USER="$USER" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+            CI=true GITHUB_ACTIONS=true timeout -k 5 45 \
+            xvfb-run -a -s '-screen 0 800x600x24 -nolisten tcp -noreset' dbus-run-session -- \
+            firejail --quiet --noprofile --net=none --read-only="$PWD" --allow-debuggers \
+            gdb -nx -batch -iex 'set auto-load off' -ex 'set disable-randomization off' \
+              -ex 'set print frame-arguments none' -ex 'handle SIGPIPE nostop noprint pass' \
+              -ex 'catch syscall exit_group' -ex run -ex 'bt 24' \
+              --args /bin/bash ./squashfs-root/AppRun >"$trace" 2>&1 || status=$?
+          echo "extracted_trace_status=$status" >> "$report"
+          # Export signal names, function names and modules only. Omit arguments and paths.
+          sed -nE \
+            -e 's/^.*received signal (SIG[A-Z0-9]+).*$/signal=\1/p' \
+            -e 's/^.*call to syscall (exit_group).*$/syscall=\1/p' \
+            -e '/^#/h' \
+            -e 's/^#([0-9]+) +(0x[0-9a-f]+ in )?([A-Za-z0-9_:.?<>~+-]+) .*/frame=\1 \3/p' \
+            -e '/^frame=/g' \
+            -e 's/^#.* from .+\/(lib[A-Za-z0-9_.+-]+\.so[.0-9]*).*$/module=\1/p' \
+            -e '/^No stack\./s/.*/stack=unavailable/p' "$trace" | tee -a "$report"
+
       - name: Save diagnostic report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
