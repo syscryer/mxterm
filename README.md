@@ -1,11 +1,15 @@
 # mXterm
 
+简体中文 · [English](README.en.md)
+
 [![Release](https://img.shields.io/github/v/release/syscryer/mxterm?label=release)](https://github.com/syscryer/mxterm/releases)
 [![GitHub Release](https://img.shields.io/github/actions/workflow/status/syscryer/mxterm/release.yml?label=release)](https://github.com/syscryer/mxterm/actions/workflows/release.yml)
 
 mXterm 是一个基于 Tauri v2、React 和 Rust 的本地优先、跨平台终端与远程运维工作区，面向需要同时管理本地 Shell、SSH、RDP、VNC、Telnet、串口和服务器工具的开发者与运维人员。
 
 项目把终端、远程桌面、SFTP 文件管理、Docker、端口隧道、主机监控、远程任务、AI 助手和 MCP 能力整合在一个轻量桌面应用中。运行时不依赖 Node/Express 本地服务；前端负责桌面交互，连接协议、本地存储和跨平台能力由 Rust/Tauri 承载。
+
+在 **设置 → 基础设置 → 界面语言** 中可选择跟随系统、简体中文或 English，切换后立即生效。跟随系统时，中文环境显示简体中文，其他环境显示英文。
 
 ## 功能概览
 
@@ -87,6 +91,12 @@ git push github vX.Y.Z
 ```
 
 Release workflow 会构建 Windows x64、macOS Apple Silicon 和 Linux x64，并生成平台安装包、源码 zip、源码 tar.gz、`latest.json` 和 `SHA256SUMS.txt`。Windows 代码签名、macOS Developer ID 签名和 notarization 暂未接入，workflow 中保留后续扩展入口。
+
+### 排查 AppImage 启动问题
+
+在 GitHub 的 **Actions → AppImage diagnostics → Run workflow** 中填写已发布的标签（如 `v0.1.25`）。[诊断工作流](.github/workflows/appimage-diagnostics.yml) 会校验发布包的 SHA-256，再在 Ubuntu 22.04 的虚拟显示器上分别测试无托盘和有托盘两种环境。它使用 Ubuntu 自带的 Firejail，禁用应用网络并将工作目录设为只读，不会创建或修改发布版本。
+
+下载 `appimage-diagnostics` 工件查看窗口尺寸、耗时、退出状态和错误摘要。如果 `stopped_by=probe`，表示测试主动停止了进程，此时的退出码不能用来判断应用是否崩溃。
 
 ## 项目文档
 
