@@ -167,6 +167,7 @@ pub fn run() {
             commands::get_supported_window_materials,
             commands::set_window_material,
             tray::set_close_to_tray_enabled,
+            tray::set_tray_language,
             commands::remote_file_list,
             commands::remote_file_read,
             commands::remote_file_write,

@@ -1,3 +1,4 @@
+import { t, applyLanguage } from "../../shared/i18n/language";
 import {
   useCallback,
   useEffect,
@@ -40,7 +41,7 @@ import {
 } from "../../shared/tauri/windowMaterial";
 import { syncCurrentWebviewBackground } from "../../shared/tauri/webviewBackground";
 import { resolveSettingsStyle } from "../settings/settingsTypes";
-import { useSettings } from "../settings/useSettings";
+import { readStartupSettings, settingsStorageKey } from "../settings/startupSettings";
 import { VncViewerSurface } from "./VncViewerSurface";
 
 interface VncRunnerHostSession {
@@ -51,7 +52,17 @@ interface VncRunnerHostSession {
 }
 
 export function VncRunnerWindowApp() {
-  const { settings } = useSettings();
+  const [settings, setSettings] = useState(readStartupSettings);
+  useEffect(() => {
+    function syncSettings(event: StorageEvent) {
+      if (event.key !== settingsStorageKey && event.key !== null) return;
+      const next = readStartupSettings();
+      applyLanguage(next.basic.language);
+      setSettings(next);
+    }
+    window.addEventListener("storage", syncSettings);
+    return () => window.removeEventListener("storage", syncSettings);
+  }, []);
   const [windowLabel, setWindowLabel] = useState("vnc-runner-host");
   const [sessions, setSessions] = useState<VncRunnerHostSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -213,7 +224,7 @@ export function VncRunnerWindowApp() {
               const nextSession: VncRunnerHostSession = {
                 createdAt: Date.now(),
                 error: null,
-                message: "VNC 画面准备连接。",
+                message: t("VNC 画面准备连接。", "Preparing VNC display."),
                 payload,
               };
               const exists = current.some(
@@ -226,7 +237,7 @@ export function VncRunnerWindowApp() {
                       ? {
                           ...session,
                           error: null,
-                          message: "VNC 画面准备连接。",
+                          message: t("VNC 画面准备连接。", "Preparing VNC display."),
                           payload,
                         }
                       : session,
@@ -365,7 +376,7 @@ export function VncRunnerWindowApp() {
         onDoubleClick={() => void runWindowAction("toggleMaximize")}
         onPointerDown={handleTitlebarPointerDown}
       >
-        <nav className="vnc-runner-tabs" aria-label="VNC 会话标签">
+        <nav className="vnc-runner-tabs" aria-label={t("VNC 会话标签", "VNC tabs")}>
           {sessions.length === 0 ? (
             <div className="vnc-runner-tab active">
               <MonitorPlay className="ui-icon" aria-hidden="true" />
@@ -392,7 +403,7 @@ export function VncRunnerWindowApp() {
                   <button
                     className="vnc-runner-tab-close"
                     type="button"
-                    aria-label={`关闭 ${session.payload.connection.name || "VNC"}`}
+                    aria-label={t("关闭 {0}", "Close {0}", session.payload.connection.name || "VNC")}
                     onClick={() => closeSession(workspaceSessionId)}
                   >
                     <X className="ui-icon" aria-hidden="true" />
@@ -403,28 +414,28 @@ export function VncRunnerWindowApp() {
           )}
         </nav>
         <div className="vnc-runner-window-controls">
-          <button type="button" aria-label="最小化" onClick={() => void runWindowAction("minimize")}>
+          <button type="button" aria-label={t("最小化", "Minimize")} onClick={() => void runWindowAction("minimize")}>
             <Minus className="ui-icon" aria-hidden="true" />
           </button>
           <button
             type="button"
-            aria-label="最大化或还原"
+            aria-label={t("最大化或还原", "Maximize or restore")}
             onClick={() => void runWindowAction("toggleMaximize")}
           >
             <Square className="ui-icon" aria-hidden="true" />
           </button>
-          <button className="danger" type="button" aria-label="关闭窗口" onClick={closeWholeWindow}>
+          <button className="danger" type="button" aria-label={t("关闭窗口", "Close window")} onClick={closeWholeWindow}>
             <X className="ui-icon" aria-hidden="true" />
           </button>
         </div>
       </header>
 
-      <section className="vnc-runner-content" aria-label="VNC 画面">
+      <section className="vnc-runner-content" aria-label={t("VNC 画面", "VNC display")}>
         {sessions.length === 0 ? (
           <div className="vnc-runner-empty" role="status">
             <Loader2 className="ui-icon spin" aria-hidden="true" />
-            <strong>等待 VNC 会话</strong>
-            <span>从主窗口打开 VNC 连接后会显示在这里。</span>
+            <strong>{t("等待 VNC 会话", "Waiting for a VNC session")}</strong>
+            <span>{t("从主窗口打开 VNC 连接后会显示在这里。", "Open a VNC connection in the main window to see it here.")}</span>
           </div>
         ) : (
           sessions.map((session) => {
@@ -439,10 +450,10 @@ export function VncRunnerWindowApp() {
                 {session.error ? (
                   <div className="vnc-runner-error" role="alert">
                     <CircleAlert className="ui-icon" aria-hidden="true" />
-                    <strong>VNC 连接失败</strong>
+                    <strong>{t("VNC 连接失败", "VNC connection failed")}</strong>
                     <pre>{session.error}</pre>
                     <button type="button" onClick={() => closeSession(workspaceSessionId)}>
-                      关闭
+                      {t("关闭", "Close")}
                     </button>
                   </div>
                 ) : (

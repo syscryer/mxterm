@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import { createPortal } from "react-dom";
 import type {
   CSSProperties,
@@ -136,33 +137,33 @@ export function AppTitlebar({
       onDoubleClick={handleTitlebarDoubleClick}
       onPointerDown={handleDragStart}
     >
-      <div className="macos-traffic-lights" role="group" aria-label="窗口控制">
+      <div className="macos-traffic-lights" role="group" aria-label={t("窗口控制", "Window controls")}>
         <button
           className="macos-traffic-light close"
           type="button"
-          aria-label="关闭窗口"
+          aria-label={t("关闭窗口", "Close window")}
           onClick={() => void runTauriWindowAction("close")}
         />
         <button
           className="macos-traffic-light minimize"
           type="button"
-          aria-label="最小化"
+          aria-label={t("最小化", "Minimize")}
           onClick={() => void runTauriWindowAction("minimize")}
         />
         <button
           className="macos-traffic-light zoom"
           type="button"
-          aria-label="缩放窗口"
+          aria-label={t("缩放窗口", "Zoom window")}
           onClick={() => void runTauriWindowAction("toggleMaximize")}
         />
       </div>
 
       <div className="title-leading">
-        <Tooltip label={leftPaneCollapsed ? "展开侧边栏" : "收起侧边栏"}>
+        <Tooltip label={leftPaneCollapsed ? t("展开侧边栏", "Show sidebar") : t("收起侧边栏", "Hide sidebar")}>
           <button
             className="title-tool-button title-pane-toggle"
             type="button"
-            aria-label={leftPaneCollapsed ? "展开侧边栏" : "收起侧边栏"}
+            aria-label={leftPaneCollapsed ? t("展开侧边栏", "Show sidebar") : t("收起侧边栏", "Hide sidebar")}
             aria-expanded={!leftPaneCollapsed}
             onClick={onToggleLeftPane}
           >
@@ -171,34 +172,34 @@ export function AppTitlebar({
         </Tooltip>
 
         <div className="title-sidebar-tools">
-          <Tooltip label="首页">
+          <Tooltip label={t("首页", "Home")}>
             <button
               className={`title-sidebar-home ${homeActive ? "active" : ""}`}
               type="button"
-              aria-label="首页"
+              aria-label={t("首页", "Home")}
               aria-current={homeActive ? "page" : undefined}
               onClick={onOpenHome}
             >
               <HomeGlyph />
-              <span>首页</span>
+              <span>{t("首页", "Home")}</span>
             </button>
           </Tooltip>
-          <Tooltip label="终端">
+          <Tooltip label={t("终端", "Terminal")}>
             <button
               className={`title-sidebar-home ${localTerminalActive ? "active" : ""}`}
               type="button"
-              aria-label="终端"
+              aria-label={t("终端", "Terminal")}
               aria-current={localTerminalActive ? "page" : undefined}
               onClick={onOpenLocalTerminal}
             >
               <LocalTerminalWorkspaceIcon className="title-tool-icon" />
-              <span>终端</span>
+              <span>{t("终端", "Terminal")}</span>
             </button>
           </Tooltip>
         </div>
       </div>
 
-      <nav ref={titleTabsRef} className="title-session-tabs" aria-label="工作区标签">
+      <nav ref={titleTabsRef} className="title-session-tabs" aria-label={t("工作区标签", "Workspace tabs")}>
         {visibleConnectionSessions.map((session, index) => {
           const hasOtherSessions = connectionSessions.length > 1;
           const hasRightSessions = index < visibleConnectionSessions.length - 1;
@@ -208,23 +209,23 @@ export function AppTitlebar({
               actions={[
                 {
                   hint: "Ctrl+F4",
-                  label: "关闭",
+                  label: t("关闭", "Close"),
                   onSelect: () => onCloseConnectionSession(session.connectionId),
                 },
                 {
                   disabled: !hasOtherSessions,
-                  label: "关闭其他",
+                  label: t("关闭其他", "Close others"),
                   onSelect: () => onCloseOtherConnectionSessions(session.connectionId),
                 },
                 {
                   disabled: !hasRightSessions,
-                  label: "关闭右侧标签页",
+                  label: t("关闭右侧标签页", "Close tabs to the right"),
                   onSelect: () => onCloseConnectionSessionsToRight(session.connectionId),
                 },
                 {
                   disabled: connectionSessions.length === 0,
                   hint: "Ctrl+K W",
-                  label: "全部关闭",
+                  label: t("全部关闭", "Close all"),
                   onSelect: onCloseAllConnectionSessions,
                 },
               ]}
@@ -256,7 +257,7 @@ export function AppTitlebar({
                 <button
                   className="tab-close"
                   type="button"
-                  aria-label={`关闭 ${connectionName(session.connectionId, connectionById)}`}
+                  aria-label={t("关闭 {0}", "Close {0}", connectionName(session.connectionId, connectionById))}
                   onClick={() => onCloseConnectionSession(session.connectionId)}
                 >
                   <CloseGlyph />
@@ -280,16 +281,16 @@ export function AppTitlebar({
 
       <div className="title-trailing">
         {appUpdateNotice ? (
-          <div className="title-update-entry" aria-label="应用更新">
+          <div className="title-update-entry" aria-label={t("应用更新", "App updates")}>
             <button className="title-update-pill" type="button" onClick={appUpdateNotice.onOpen}>
               <Download className="title-tool-icon" aria-hidden="true" />
               <span>{appUpdateNotice.label}</span>
             </button>
-            <Tooltip label="关闭本次提示">
+            <Tooltip label={t("关闭本次提示", "Dismiss")}>
               <button
                 className="title-update-close"
                 type="button"
-                aria-label="关闭本次更新提示"
+                aria-label={t("关闭本次更新提示", "Dismiss update")}
                 onClick={appUpdateNotice.onDismiss}
               >
                 <X className="title-tool-icon" aria-hidden="true" />
@@ -297,11 +298,11 @@ export function AppTitlebar({
             </Tooltip>
           </div>
         ) : null}
-        <div className="window-controls" aria-label="窗口控制">
+        <div className="window-controls" aria-label={t("窗口控制", "Window controls")}>
         <button
           className="window-control"
           type="button"
-          aria-label="最小化"
+          aria-label={t("最小化", "Minimize")}
           onClick={() => void runTauriWindowAction("minimize")}
         >
           <MinimizeGlyph />
@@ -309,7 +310,7 @@ export function AppTitlebar({
         <button
           className="window-control"
           type="button"
-          aria-label="最大化或还原"
+          aria-label={t("最大化或还原", "Maximize or restore")}
           onClick={() => void runTauriWindowAction("toggleMaximize")}
         >
           <MaximizeGlyph />
@@ -317,7 +318,7 @@ export function AppTitlebar({
         <button
           className="window-control close"
           type="button"
-          aria-label="关闭窗口"
+          aria-label={t("关闭窗口", "Close window")}
           onClick={() => void runTauriWindowAction("close")}
         >
           <CloseGlyph />
@@ -408,7 +409,7 @@ function TitlebarSessionSwitcher({
         query,
         searchConnections.length,
       ),
-    [query, searchConnections],
+    [getLanguage(), query, searchConnections],
   );
   const selectedIndex = Math.min(highlightedIndex, Math.max(0, entries.length - 1));
   const selectedEntry = entries[selectedIndex] || null;
@@ -528,14 +529,14 @@ function TitlebarSessionSwitcher({
 
   return (
     <>
-      <Tooltip label={`更多会话${hiddenSessionCount > 0 ? ` · ${hiddenSessionCount}` : ""}`}>
+      <Tooltip label={t("更多会话{0}", "More sessions{0}", hiddenSessionCount > 0 ? ` · ${hiddenSessionCount}` : "")}>
         <button
           ref={triggerRef}
           className="title-tool-button title-session-switcher-button"
           type="button"
           aria-haspopup="dialog"
           aria-expanded={open}
-          aria-label={`更多会话${hiddenSessionCount > 0 ? `，${hiddenSessionCount} 个隐藏会话` : ""}`}
+          aria-label={t("更多会话{0}", "More sessions{0}", hiddenSessionCount > 0 ? t("，{0} 个隐藏会话", ", {0} hidden", hiddenSessionCount) : "")}
           onClick={() => {
             if (open) {
               closeMenu();
@@ -562,48 +563,48 @@ function TitlebarSessionSwitcher({
                 } as CSSProperties
               }
               role="dialog"
-              aria-label="会话切换"
+              aria-label={t("会话切换", "Switch session")}
               onPointerDown={(event) => event.stopPropagation()}
             >
               <div className="connection-search-head title-session-switcher-head">
                 <div>
-                  <div className="connection-search-title">会话切换</div>
-                  <p className="title-session-switcher-subtitle">搜索已打开的会话</p>
+                  <div className="connection-search-title">{t("会话切换", "Switch session")}</div>
+                  <p className="title-session-switcher-subtitle">{t("搜索已打开的会话", "Search open sessions")}</p>
                 </div>
                 <button
                   className="icon-button dialog-close-button"
                   type="button"
-                  aria-label="关闭会话切换"
+                  aria-label={t("关闭会话切换", "Close session switcher")}
                   onClick={closeMenu}
                 >
                   <X className="ui-icon" aria-hidden="true" />
                 </button>
               </div>
 
-              <label className="connection-search-input-wrap title-session-switcher-input-wrap" aria-label="搜索会话">
+              <label className="connection-search-input-wrap title-session-switcher-input-wrap" aria-label={t("搜索会话", "Search sessions")}>
                 <Search className="ui-icon" aria-hidden="true" />
                 <input
                   ref={inputRef}
                   spellCheck={false}
                   value={query}
-                  placeholder="搜索会话、主机、分组"
+                  placeholder={t("搜索会话、主机、分组", "Search sessions, hosts or groups")}
                   onKeyDown={handleMenuKeyDown}
                   onChange={(event) => setQuery(event.currentTarget.value)}
                 />
               </label>
 
               <div className="connection-search-section-title">
-                <span>{query.trim().length > 0 ? "搜索结果" : "最近会话"}</span>
+                <span>{query.trim().length > 0 ? t("搜索结果", "Results") : t("最近会话", "Recent sessions")}</span>
                 <small>{entries.length.toString()}</small>
               </div>
 
               <div
                 className="title-session-switcher-results connection-search-results"
                 role="listbox"
-                aria-label="会话列表"
+                aria-label={t("会话列表", "Sessions")}
               >
                 {entries.length === 0 ? (
-                  <p className="connection-search-empty">暂无可切换的会话</p>
+                  <p className="connection-search-empty">{t("暂无可切换的会话", "No other sessions")}</p>
                 ) : null}
 
                 {entries.map((entry, index) => {
@@ -626,12 +627,12 @@ function TitlebarSessionSwitcher({
                       </span>
                       <div className="connection-search-result-side title-session-switcher-side">
                         <span className="connection-search-result-meta">{entry.metaLabel}</span>
-                        {current ? <span className="connection-search-badge">当前</span> : null}
-                        <Tooltip label={`关闭 ${connection.name}`}>
+                        {current ? <span className="connection-search-badge">{t("当前", "Current")}</span> : null}
+                        <Tooltip label={t("关闭 {0}", "Close {0}", connection.name)}>
                           <button
                             className="title-session-switcher-close"
                             type="button"
-                            aria-label={`关闭 ${connection.name}`}
+                            aria-label={t("关闭 {0}", "Close {0}", connection.name)}
                             onClick={(event) => {
                               event.stopPropagation();
                               onCloseConnectionSession(connection.id);
@@ -799,7 +800,7 @@ function estimateTitlebarSessionWidth(
   connectionById: Map<string, ConnectionProfile>,
 ) {
   const connection = connectionById.get(session.connectionId);
-  const labelLength = (connection?.name || "连接已删除").trim().length;
+  const labelLength = (connection?.name || t("连接已删除", "Connection deleted")).trim().length;
   return Math.min(182, Math.max(118, 80 + labelLength * 5.2));
 }
 
@@ -823,7 +824,7 @@ function connectionName(
   connectionId: string,
   connectionById: Map<string, ConnectionProfile>,
 ) {
-  return connectionById.get(connectionId)?.name || "连接已删除";
+  return connectionById.get(connectionId)?.name || t("连接已删除", "Connection deleted");
 }
 
 function isInteractiveDragTarget(target: EventTarget) {

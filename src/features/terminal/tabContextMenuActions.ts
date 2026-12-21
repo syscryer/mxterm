@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 // 终端 / 本地终端 / 分屏组 subtab 的右键菜单 actions 单一来源。
 //
 // 之前 renderSshTerminalSubtab 和 renderLocalTerminalSubtab 各写了一份
@@ -45,7 +46,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
   if (!overrides.hideClose) {
     out.push({
       hint: "Ctrl+F4",
-      label: "关闭",
+      label: t("关闭", "Close"),
       onSelect: () => {
         if (tab) ctx.close(tab);
       },
@@ -54,7 +55,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
   if (!overrides.hideCloseOthers) {
     out.push({
       disabled: ctx.tabs.length <= 1,
-      label: "关闭其他",
+      label: t("关闭其他", "Close others"),
       onSelect: () => {
         if (tab) ctx.closeOthers(tab);
       },
@@ -63,7 +64,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
   if (!overrides.hideCloseRight) {
     out.push({
       disabled: ctx.index >= ctx.tabs.length - 1,
-      label: "关闭右侧标签页",
+      label: t("关闭右侧标签页", "Close tabs to the right"),
       onSelect: () => {
         if (tab) ctx.closeRight(tab);
       },
@@ -73,7 +74,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
     out.push({
       disabled: ctx.tabs.length === 0,
       hint: "Ctrl+K W",
-      label: "全部关闭",
+      label: t("全部关闭", "Close all"),
       onSelect: () => ctx.closeAll(),
     });
   }
@@ -81,7 +82,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
     const splitDisabled = !canSplit;
     out.push({
       disabled: splitDisabled,
-      label: "向右分屏",
+      label: t("向右分屏", "Split right"),
       onSelect: () => {
         if (tab) {
           ctx.activate(tab);
@@ -92,7 +93,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
     });
     out.push({
       disabled: splitDisabled,
-      label: "向下分屏",
+      label: t("向下分屏", "Split down"),
       onSelect: () => {
         if (tab) {
           ctx.activate(tab);
@@ -102,7 +103,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
     });
     out.push({
       disabled: false,
-      label: "四分屏",
+      label: t("四分屏", "Four panes"),
       onSelect: () => {
         if (tab) {
           ctx.activate(tab);
@@ -113,7 +114,7 @@ export function buildTerminalSubtabActions<T extends { id: string }>(
   }
   if (ctx.restoreSplit) {
     out.push({
-      label: "恢复上下分屏",
+      label: t("恢复上下分屏", "Restore vertical split"),
       onSelect: () => {
         if (tab) ctx.restoreSplit!(tab);
       },

@@ -1,3 +1,5 @@
+import { t, getLanguage } from "../../shared/i18n/language";
+import { useLanguage } from "../../shared/i18n/useLanguage";
 import {
   Activity,
   Ban,
@@ -316,45 +318,45 @@ export function AiAssistantPanel({
   const agentModeOptions: Array<AppSelectOption<AiExecutionMode>> = [
     {
       value: "chat",
-      label: "对话",
-      triggerLabel: "对话",
+      label: t("对话", "Chat"),
+      triggerLabel: t("对话", "Chat"),
       icon: <Bot className="ui-icon ai-agent-mode-icon ai-agent-mode-chat" aria-hidden="true" />,
     },
     {
       value: "execute",
-      label: "执行",
-      triggerLabel: "执行",
+      label: t("执行", "Run"),
+      triggerLabel: t("执行", "Run"),
       icon: <Zap className="ui-icon ai-agent-mode-icon ai-agent-mode-execute" aria-hidden="true" />,
     },
     {
       value: "full",
-      label: "完全访问",
-      triggerLabel: "完全访问",
+      label: t("完全访问", "Full access"),
+      triggerLabel: t("完全访问", "Full access"),
       icon: <Shield className="ui-icon ai-agent-mode-icon ai-agent-mode-full-icon" aria-hidden="true" />,
     },
   ];
   const agentModeOptionDescriptions: Record<AiExecutionMode, string> = {
-    chat: "仅对话和建议，不执行命令",
-    execute: "执行排查命令，高风险命令会先请你确认",
-    full: "完全访问：AI 可执行高风险命令，请确认当前终端主机",
+    chat: t("仅对话和建议，不执行命令", "Chat and suggest commands without running them"),
+    execute: t("执行排查命令，高风险命令会先请你确认", "Run diagnostic commands. High-risk commands require confirmation."),
+    full: t("完全访问：AI 可执行高风险命令，请确认当前终端主机", "Full access allows high-risk commands. Verify the target host first."),
   };
   const agentModeDescription = effectiveAgentMode === "chat"
-      ? "仅对话和建议，不执行命令"
+      ? t("仅对话和建议，不执行命令", "Chat and suggest commands without running them")
       : effectiveAgentMode === "full"
-        ? "完全访问：AI 可执行高风险命令，请确认当前终端主机"
+        ? t("完全访问：AI 可执行高风险命令，请确认当前终端主机", "Full access allows high-risk commands. Verify the target host first.")
         : connection
-          ? "当前 SSH 主机执行；本地文件工作区可单独操作"
+          ? t("当前 SSH 主机执行；本地文件工作区可单独操作", "Runs on the current SSH host. Local files use a separate workspace.")
           : localWorkspace
-            ? "当前本机终端执行；可操作本地文件"
-            : "当前本机终端执行；选择本地文件工作区后可操作文件";
+            ? t("当前本机终端执行；可操作本地文件", "Runs in the local terminal with access to local files.")
+            : t("当前本机终端执行；选择本地文件工作区后可操作文件", "Runs in the local terminal. Select a workspace to access files.");
   const hostDisplay = connection
     ? `${connection.username}@${connection.host}`
-    : terminalTitle || "本机终端";
-  const localFileDisplay = localWorkspace || "本地文件未选择";
+    : terminalTitle || t("本机终端", "Local terminal");
+  const localFileDisplay = localWorkspace || t("本地文件未选择", "No local workspace");
   const remoteFileDisplay = connection
     ? remoteWorkspacePath?.trim() || "~"
     : terminalDirectory?.trim() || "~";
-  const scopeDisplay = `主机：${hostDisplay}；${connection ? "SSH 工作区" : "本机目录"}：${remoteFileDisplay}${localWorkspace ? `；本机工作区：${localFileDisplay}` : ""}`;
+  const scopeDisplay = t("主机：{0}；{1}：{2}{3}", "Host: {0} · {1}: {2}{3}", hostDisplay, connection ? t("SSH 工作区", "SSH workspace") : t("本机目录", "Local folder"), remoteFileDisplay, localWorkspace ? t("；本机工作区：{0}", " · Local workspace: {0}", localFileDisplay) : "");
   const currentHostScope = connection
     ? `${connection.username}@${connection.host}:${connection.port}`
     : null;
@@ -390,13 +392,13 @@ export function AiAssistantPanel({
     const isCurrent = item.id === connection?.id;
     historyScopeOptions.push({
       value: isCurrent ? HISTORY_SCOPE_CURRENT : `conn:${item.id}`,
-      label: `${name}${dupSuffix}${isCurrent ? " · 当前" : ""}`,
+      label: `${name}${dupSuffix}${isCurrent ? t(" · 当前", " · Current") : ""}`,
     });
   }
   if (unboundSessionCount > 0) {
-    historyScopeOptions.push({ value: HISTORY_SCOPE_NONE, label: "未绑定" });
+    historyScopeOptions.push({ value: HISTORY_SCOPE_NONE, label: t("未绑定", "Unassigned") });
   }
-  historyScopeOptions.push({ value: HISTORY_SCOPE_ALL, label: "全部会话" });
+  historyScopeOptions.push({ value: HISTORY_SCOPE_ALL, label: t("全部会话", "All chats") });
   const historyScopeFilter = historyScopeOptions.some(
     (option) => option.value === historyScopeChoice,
   )
@@ -415,10 +417,10 @@ export function AiAssistantPanel({
     return session.connection_id === target;
   });
   const activeSessionTitle =
-    sessions.find((session) => session.id === activeSessionId)?.title?.trim() || "新会话";
+    sessions.find((session) => session.id === activeSessionId)?.title?.trim() || t("新会话", "New chat");
   const historyScopeLabel =
     historyScopeOptions.find((option) => option.value === historyScopeFilter)?.label ??
-    "全部会话";
+    t("全部会话", "All chats");
   const normalizedScopeQuery = historyScopeQuery.trim().toLocaleLowerCase();
   const visibleScopeOptions = normalizedScopeQuery
     ? historyScopeOptions.filter((option) =>
@@ -436,12 +438,12 @@ export function AiAssistantPanel({
   const showStopControl = Boolean(streamState) && !hasComposeContent;
   const sendDisabled = loading || imageAttachmentLoading || !selectedProvider || !hasComposeContent;
   const insertComposeImmediately = runningSendBehavior === "immediate" && Boolean(streamState?.request?.agent) && !streamState?.stopRequested;
-  const composeSendLabel = streamState ? insertComposeImmediately ? "立即插入" : "加入队列" : "发送";
+  const composeSendLabel = streamState ? insertComposeImmediately ? t("立即插入", "Send now") : t("加入队列", "Queue") : t("发送", "Send");
   const composeActionLabel = showStopControl
-    ? streamState?.stopRequested ? "正在停止" : "停止生成"
-    : loading ? "准备中" : streamState
-      ? insertComposeImmediately ? "取消当前执行并立即插入" : "加入队列，本轮结束后发送"
-      : "发送";
+    ? streamState?.stopRequested ? t("正在停止", "Stopping") : t("停止生成", "Stop generating")
+    : loading ? t("准备中", "Preparing") : streamState
+      ? insertComposeImmediately ? t("取消当前执行并立即插入", "Stop the current run and send now") : t("加入队列，本轮结束后发送", "Send after this turn")
+      : t("发送", "Send");
   const visibleAuditEvents = auditEvents.filter((entry) => {
     const query = auditQuery.trim().toLocaleLowerCase();
     if (!query) {
@@ -596,19 +598,19 @@ export function AiAssistantPanel({
       if (effect.kind === "background_task") {
         setNotice(
           effect.status === "succeeded"
-            ? "后台任务已完成。"
+            ? t("后台任务已完成。", "Background task completed.")
             : effect.status === "cancelled"
-              ? "后台任务已停止。"
+              ? t("后台任务已停止。", "Background task stopped.")
               : effect.status === "stop_requested_unconfirmed"
-                ? "后台任务已发出停止请求，但远端停止状态尚未确认。"
-                : "后台任务执行失败。",
+                ? t("后台任务已发出停止请求，但远端停止状态尚未确认。", "Stop requested. The remote task has not confirmed it stopped.")
+                : t("后台任务执行失败。", "Background task failed."),
         );
         return;
       }
       if (effect.status === "error") {
-        setError(effect.error || "AI 回复失败。");
+        setError(effect.error || t("AI 回复失败。", "AI response failed."));
       } else if (effect.status === "stopped") {
-        setNotice("已停止生成，当前内容已保留。");
+        setNotice(t("已停止生成，当前内容已保留。", "Generation stopped. The partial response was kept."));
       }
       void reloadSessions();
     });
@@ -695,7 +697,7 @@ export function AiAssistantPanel({
     setError(null);
     setHistoryOpen(false);
     setPendingDangerousCommand(null);
-    setNotice("已切换到新对话。");
+    setNotice(t("已切换到新对话。", "Started a new chat."));
   }
 
   async function submit(event?: FormEvent<HTMLFormElement>) {
@@ -710,15 +712,15 @@ export function AiAssistantPanel({
     }
     const normalizedContent = content.trim();
     if (!runtimeAvailable) {
-      setError("桌面端才能调用 AI 服务。");
+      setError(t("桌面端才能调用 AI 服务。", "AI services require the desktop app."));
       return;
     }
     if (!selectedProvider) {
-      setError("请先在设置中添加 AI 配置。");
+      setError(t("请先在设置中添加 AI 配置。", "Add an AI provider in Settings first."));
       return;
     }
     if (!normalizedContent && contexts.length === 0) {
-      setError("请输入问题或添加附件。");
+      setError(t("请输入问题或添加附件。", "Enter a question or attach a file."));
       return;
     }
     setError(null);
@@ -806,7 +808,7 @@ export function AiAssistantPanel({
     const optionId = selectedUserOptionIds[call.id] || null;
     const text = userInputDrafts[call.id]?.trim() || null;
     if (!cancelled && !optionId && !text) {
-      setError("请选择一个选项，或填写补充回答。");
+      setError(t("请选择一个选项，或填写补充回答。", "Select an option or add a reply."));
       return;
     }
     setAnsweringToolCallIds((ids) => [...ids, call.id]);
@@ -867,7 +869,7 @@ export function AiAssistantPanel({
       }
       setPendingDeleteSession(null);
       await reloadSessions();
-      setNotice("AI 会话已删除。");
+      setNotice(t("AI 会话已删除。", "Chat deleted."));
     } catch (nextError) {
       setError(formatAiError(nextError));
     }
@@ -878,7 +880,7 @@ export function AiAssistantPanel({
       return;
     }
     if (readCurrentStreamState()) {
-      setError("请先停止生成，再清空当前会话。");
+      setError(t("请先停止生成，再清空当前会话。", "Stop generation before clearing this chat."));
       setClearSessionOpen(false);
       return;
     }
@@ -891,7 +893,7 @@ export function AiAssistantPanel({
       setPendingDangerousCommand(null);
       setClearSessionOpen(false);
       await reloadSessions();
-      setNotice("当前 AI 会话已清空。");
+      setNotice(t("当前 AI 会话已清空。", "Chat cleared."));
     } catch (nextError) {
       setError(formatAiError(nextError));
     }
@@ -900,25 +902,25 @@ export function AiAssistantPanel({
   const copyMessage = useCallback(async (content: string) => {
     try {
       await copyTextToClipboard(content);
-      setNotice("消息已复制。");
+      setNotice(t("消息已复制。", "Message copied."));
     } catch {
-      setError("复制消息失败。");
+      setError(t("复制消息失败。", "Could not copy the message."));
     }
   }, []);
 
   const copyCommand = useCallback(async (command: string) => {
     try {
       await copyTextToClipboard(command);
-      setNotice("命令已复制。");
+      setNotice(t("命令已复制。", "Command copied."));
     } catch {
-      setError("复制命令失败。");
+      setError(t("复制命令失败。", "Could not copy the command."));
     }
   }, []);
 
   const runSendCommand = useCallback(async (command: string) => {
     try {
       await onSendCommand(command);
-      setNotice("命令已发送到终端。");
+      setNotice(t("命令已发送到终端。", "Command sent to terminal."));
     } catch (nextError) {
       setError(formatAiError(nextError));
     }
@@ -989,11 +991,11 @@ export function AiAssistantPanel({
     const selectedImages = selected.filter((file) => isImageAttachment(file)).length;
     const selectedFiles = selected.length - selectedImages;
     if (existingImages + selectedImages > maxImageAttachments) {
-      setError(`一次最多添加 ${maxImageAttachments.toString()} 张图片。`);
+      setError(t("一次最多添加 {0} 张图片。", "Attach up to {0} images at once.", maxImageAttachments.toString()));
       return;
     }
     if (existingFiles + selectedFiles > maxTextAttachments) {
-      setError(`一次最多添加 ${maxTextAttachments.toString()} 个文本附件。`);
+      setError(t("一次最多添加 {0} 个文本附件。", "Attach up to {0} text files at once.", maxTextAttachments.toString()));
       return;
     }
     setImageAttachmentLoading(true);
@@ -1004,15 +1006,15 @@ export function AiAssistantPanel({
         const id = `attachment-${Date.now().toString()}-${blocks.length.toString()}`;
         if (isImageAttachment(file)) {
           if (file.size <= 0 || file.size > maxImageAttachmentBytes) {
-            throw new Error(`图片超过 12 MB 限制：${file.name}`);
+            throw new Error(t("图片超过 12 MB 限制：{0}", "Image exceeds 12 MB: {0}", file.name));
           }
           const dataUrl = await readFileAsDataUrl(file);
           blocks.push({
             id,
             kind: "image",
-            title: file.name || "图片附件",
-            content: `图片附件：${file.name || "未命名图片"}`,
-            source: "本地附件",
+            title: file.name || t("图片附件", "Image"),
+            content: t("图片附件：{0}", "Image: {0}", file.name || t("未命名图片", "Untitled image")),
+            source: t("本地附件", "Local file"),
             line_count: 1,
             char_count: file.size,
             data_url: dataUrl,
@@ -1020,21 +1022,21 @@ export function AiAssistantPanel({
           continue;
         }
         if (!isTextAttachment(file)) {
-          throw new Error(`不支持的附件格式：${file.name || "未命名文件"}`);
+          throw new Error(t("不支持的附件格式：{0}", "Unsupported attachment type: {0}", file.name || t("未命名文件", "Untitled file")));
         }
         const content = await readFileAsText(file);
         blocks.push({
           id,
           kind: "file",
-          title: file.name || "文本附件",
+          title: file.name || t("文本附件", "Text file"),
           content,
-          source: "本地附件",
+          source: t("本地附件", "Local file"),
           line_count: content.split(/\r?\n/).length,
           char_count: Array.from(content).length,
         });
       }
       appendContextBlocks(blocks);
-      setNotice(`已添加 ${blocks.length.toString()} 个附件。`);
+      setNotice(t("已添加 {0} 个附件。", "Attachments added: {0}", blocks.length.toString()));
     } catch (nextError) {
       setError(formatAiError(nextError));
     } finally {
@@ -1071,8 +1073,8 @@ export function AiAssistantPanel({
     appendContextBlocks([
       buildContextBlock({
         kind: "terminal_output",
-        title: "最近终端输出",
-        source: terminalTitle || "当前终端",
+        title: t("最近终端输出", "Recent terminal output"),
+        source: terminalTitle || t("当前终端", "Current terminal"),
         content: tailByChars(content, 8000),
       }),
     ]);
@@ -1092,7 +1094,7 @@ export function AiAssistantPanel({
     event.preventDefault();
     const path = remoteWorkspaceDraft.trim();
     if (path && !path.startsWith("/")) {
-      setRemoteWorkspaceError("请输入 SSH 主机上的绝对路径，例如 /home/user/project。");
+      setRemoteWorkspaceError(t("请输入 SSH 主机上的绝对路径，例如 /home/user/project。", "Enter an absolute SSH path, such as /home/user/project."));
       return;
     }
     setRemoteWorkspacePath(path || null);
@@ -1101,7 +1103,7 @@ export function AiAssistantPanel({
     }
     setRemoteWorkspaceError(null);
     setRemoteWorkspaceDialogOpen(false);
-    setNotice(path ? `已切换 SSH 工作区：${path}` : "已恢复跟随当前终端目录。");
+    setNotice(path ? t("已切换 SSH 工作区：{0}", "SSH workspace changed to {0}", path) : t("已恢复跟随当前终端目录。", "Following the current terminal directory again."));
   }
 
   function addConnectionContext() {
@@ -1109,17 +1111,17 @@ export function AiAssistantPanel({
       return;
     }
     const lines = [
-      `连接名称: ${connection.name}`,
-      `目标: ${connection.username}@${connection.host}:${connection.port.toString()}`,
-      connection.group ? `分组: ${connection.group}` : null,
-      connection.remote_os_name ? `系统: ${connection.remote_os_name}` : null,
-      terminalDirectory ? `当前目录: ${terminalDirectory}` : null,
+      t("连接名称: {0}", "Connection: {0}", connection.name),
+      t("目标: {0}@{1}:{2}", "Target: {0}@{1}:{2}", connection.username, connection.host, connection.port.toString()),
+      connection.group ? t("分组: {0}", "Group: {0}", connection.group) : null,
+      connection.remote_os_name ? t("系统: {0}", "System: {0}", connection.remote_os_name) : null,
+      terminalDirectory ? t("当前目录: {0}", "Current directory: {0}", terminalDirectory) : null,
     ].filter(Boolean);
     appendContextBlocks([
       buildContextBlock({
         kind: "connection",
-        title: "当前连接信息",
-        source: "已脱敏连接元数据",
+        title: t("当前连接信息", "Current connection"),
+        source: t("已脱敏连接元数据", "Redacted connection details"),
         content: lines.join("\n"),
       }),
     ]);
@@ -1133,7 +1135,7 @@ export function AiAssistantPanel({
     appendContextBlocks([
       buildContextBlock({
         kind: "command_draft",
-        title: "命令草稿",
+        title: t("命令草稿", "Command draft"),
         source: "Command Sender",
         content,
       }),
@@ -1151,8 +1153,8 @@ export function AiAssistantPanel({
     appendContextBlocks([
       buildContextBlock({
         kind: "recent_commands",
-        title: "最近命令",
-        source: "命令历史",
+        title: t("最近命令", "Recent commands"),
+        source: t("命令历史", "Command history"),
         content,
       }),
     ]);
@@ -1245,20 +1247,20 @@ export function AiAssistantPanel({
       ? userInputOptions.find((option) => option.id === call.answer?.option_id)
       : null;
     const answerSummary = call.answer?.cancelled
-      ? "用户取消了选择。"
+      ? t("用户取消了选择。", "Selection canceled.")
       : [
           answeredOption?.label,
-          call.answer?.text?.trim() ? `补充：${call.answer.text.trim()}` : null,
+          call.answer?.text?.trim() ? t("补充：{0}", "Additional details: {0}", call.answer.text.trim()) : null,
         ]
           .filter(Boolean)
           .join("；");
     const outputMeta = [
       call.exit_status !== null && call.exit_status !== undefined
-        ? `退出码 ${call.exit_status.toString()}`
+        ? t("退出码 {0}", "Exit code {0}", call.exit_status.toString())
         : null,
       call.duration_ms !== null && call.duration_ms !== undefined ? formatDuration(call.duration_ms) : null,
-      call.output_truncated ? "仅显示末尾" : null,
-      call.output_artifact_id ? "完整输出已保存" : null,
+      call.output_truncated ? t("仅显示末尾", "End of output only") : null,
+      call.output_artifact_id ? t("完整输出已保存", "Full output saved") : null,
     ].filter(Boolean);
     return (
       <article
@@ -1308,18 +1310,18 @@ export function AiAssistantPanel({
             ) : null}
             {call.name === "update_plan" ? (
               <div className="ai-plan-content">
-                <strong>当前计划</strong>
+                <strong>{t("当前计划", "Current plan")}</strong>
                 <pre>{formatPlanOutput(call.output)}</pre>
               </div>
             ) : null}
             {call.name === "ask_user" ? (
               <div className="ai-question-content">
-                <strong>{pendingUserInput ? "需要你的选择" : call.answer ? "已记录回答" : "AI 提问"}</strong>
-                <p>{call.question || call.output || "AI 正在等待你的回答。"}</p>
+                <strong>{pendingUserInput ? t("需要你的选择", "Your input is needed") : call.answer ? t("已记录回答", "Answer saved") : t("AI 提问", "AI question")}</strong>
+                <p>{call.question || call.output || t("AI 正在等待你的回答。", "Waiting for your answer.")}</p>
                 {pendingUserInput ? (
                   <>
                     {userInputOptions.length > 0 ? (
-                      <div className="ai-user-options" role="radiogroup" aria-label="选择一个选项">
+                      <div className="ai-user-options" role="radiogroup" aria-label={t("选择一个选项", "Select an option")}>
                         {userInputOptions.map((option) => {
                           const selected = selectedOptionId === option.id;
                           return (
@@ -1345,9 +1347,9 @@ export function AiAssistantPanel({
                     ) : null}
                     {allowFreeText ? (
                       <textarea
-                        aria-label="补充回答"
+                        aria-label={t("补充回答", "Additional answer")}
                         className="ai-user-answer-input"
-                        placeholder={userInputOptions.length > 0 ? "也可以补充说明（可选）" : "输入你的回答"}
+                        placeholder={userInputOptions.length > 0 ? t("也可以补充说明（可选）", "Add details (optional)") : t("输入你的回答", "Your answer")}
                         rows={2}
                         value={answerDraft}
                         onChange={(event) =>
@@ -1363,7 +1365,7 @@ export function AiAssistantPanel({
                         onClick={() => void answerToolCall(call, true)}
                       >
                         <Ban className="ui-icon" aria-hidden="true" />
-                        <span>取消</span>
+                        <span>{t("取消", "Cancel")}</span>
                       </button>
                       <button
                         className="ai-mini-button active"
@@ -1372,7 +1374,7 @@ export function AiAssistantPanel({
                         onClick={() => void answerToolCall(call)}
                       >
                         {answering ? <LoaderCircle className="ui-icon ai-tool-spinner" aria-hidden="true" /> : <Check className="ui-icon" aria-hidden="true" />}
-                        <span>提交</span>
+                        <span>{t("提交", "Submit")}</span>
                       </button>
                     </div>
                   </>
@@ -1386,11 +1388,11 @@ export function AiAssistantPanel({
             {call.error ? <p>{call.error}</p> : null}
             {call.output && call.name !== "ask_user" ? (
               <div className="ai-tool-output">
-                <small className="ai-tool-meta">{[call.name.startsWith("preview_") ? "变更预览" : "输出", ...outputMeta].join(" · ")}</small>
+                <small className="ai-tool-meta">{[call.name.startsWith("preview_") ? t("变更预览", "Preview changes") : t("输出", "Output"), ...outputMeta].join(" · ")}</small>
                 <pre>{call.output}</pre>
               </div>
             ) : outputMeta.length > 0 && call.status === "completed" ? (
-              <small className="ai-tool-meta">{["无输出", ...outputMeta].join(" · ")}</small>
+              <small className="ai-tool-meta">{[t("无输出", "No output"), ...outputMeta].join(" · ")}</small>
             ) : null}
           </div>
         ) : null}
@@ -1403,7 +1405,7 @@ export function AiAssistantPanel({
               onClick={() => void decideToolCall(call, false)}
             >
               <Ban className="ui-icon" aria-hidden="true" />
-              <span>拒绝</span>
+              <span>{t("拒绝", "Reject")}</span>
             </button>
             <button
               className="ai-mini-button danger"
@@ -1412,7 +1414,7 @@ export function AiAssistantPanel({
               onClick={() => void decideToolCall(call, true)}
             >
               <Check className="ui-icon" aria-hidden="true" />
-              <span>执行</span>
+              <span>{t("执行", "Run")}</span>
             </button>
           </div>
         ) : null}
@@ -1429,7 +1431,7 @@ export function AiAssistantPanel({
       <div className="ai-command-suggestions ai-command-suggestions-compact">
         {suggestions.map((suggestion, index) => (
           <article
-            aria-label={`命令建议：${suggestion.command}`}
+            aria-label={t("命令建议：{0}", "Suggested command: {0}", suggestion.command)}
             className={`ai-command-card ai-command-card-compact ${suggestion.risk === "dangerous" ? "danger" : ""}`}
             key={`${message.id}-${index.toString()}`}
           >
@@ -1438,48 +1440,48 @@ export function AiAssistantPanel({
               {suggestion.risk === "dangerous" ? (
                 <span
                   className="ai-command-card-risk"
-                  title={suggestion.reasons.join("；") || "高风险命令"}
+                  title={suggestion.reasons.join("；") || t("高风险命令", "High-risk command")}
                 >
                   <ShieldAlert className="ui-icon" aria-hidden="true" />
-                  高风险
+                  {t("高风险", "High risk")}
                 </span>
               ) : null}
             </div>
             <footer>
-              <Tooltip label="复制命令">
-                <button type="button" aria-label="复制命令" onClick={() => void copyCommand(suggestion.command)}>
+              <Tooltip label={t("复制命令", "Copy command")}>
+                <button type="button" aria-label={t("复制命令", "Copy command")} onClick={() => void copyCommand(suggestion.command)}>
                   <Copy className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="插入到命令操作台">
+              <Tooltip label={t("插入到命令操作台", "Insert into command bar")}>
                 <button
                   type="button"
-                  aria-label="插入到命令操作台"
+                  aria-label={t("插入到命令操作台", "Insert into command bar")}
                   onClick={() => {
                     onInsertCommand(suggestion.command);
-                    setNotice("命令已插入命令操作台。");
+                    setNotice(t("命令已插入命令操作台。", "Inserted into command bar."));
                   }}
                 >
                   <CornerDownLeft className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="保存为命令片段">
+              <Tooltip label={t("保存为命令片段", "Save as snippet")}>
                 <button
                   type="button"
-                  aria-label="保存为命令片段"
+                  aria-label={t("保存为命令片段", "Save as snippet")}
                   onClick={() => {
                     onSaveCommand(suggestion.command);
-                    setNotice("已打开命令片段保存窗口。");
+                    setNotice(t("已打开命令片段保存窗口。", "Opened the snippet dialog."));
                   }}
                 >
                   <Save className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="发送到终端">
+              <Tooltip label={t("发送到终端", "Send to terminal")}>
                 <button
                   className="primary"
                   type="button"
-                  aria-label="发送到终端"
+                  aria-label={t("发送到终端", "Send to terminal")}
                   onClick={() => void requestSendCommand(suggestion.command)}
                 >
                   <Play className="ui-icon" aria-hidden="true" />
@@ -1518,7 +1520,7 @@ export function AiAssistantPanel({
               </div>
               {localWorkspace ? (
                 <div className="ai-workspace-row ai-workspace-local-row">
-                  <span className="ai-scope-local-label">本机工作区：</span>
+                  <span className="ai-scope-local-label">{t("本机工作区：", "Local workspace: ")}</span>
                   <FolderOpen className="ui-icon ai-scope-local-icon" aria-hidden="true" />
                   <span className="ai-scope-local" title={localFileDisplay}>{localFileDisplay}</span>
                 </div>
@@ -1527,17 +1529,17 @@ export function AiAssistantPanel({
           </Tooltip>
         </div>
         <div className="ai-assistant-head-actions">
-          <Tooltip label="新对话">
-            <button type="button" aria-label="新对话" onClick={startNewSession}>
+          <Tooltip label={t("新对话", "New chat")}>
+            <button type="button" aria-label={t("新对话", "New chat")} onClick={startNewSession}>
               <Plus className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="历史会话">
+          <Tooltip label={t("历史会话", "Chat history")}>
             <button
               ref={historyTriggerRef}
               className={historyOpen ? "active" : ""}
               type="button"
-              aria-label="历史会话"
+              aria-label={t("历史会话", "Chat history")}
               aria-expanded={historyOpen}
               aria-haspopup="menu"
               onClick={() => setHistoryOpen((open) => !open)}
@@ -1545,12 +1547,12 @@ export function AiAssistantPanel({
               <History className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="AI 设置">
+          <Tooltip label={t("AI 设置", "AI settings")}>
             <button
               ref={auditTriggerRef}
               className={auditOpen ? "active" : ""}
               type="button"
-              aria-label="审计日志"
+              aria-label={t("审计日志", "Audit log")}
               aria-expanded={auditOpen}
               aria-haspopup="dialog"
               onClick={() => setAuditOpen((open) => !open)}
@@ -1558,8 +1560,8 @@ export function AiAssistantPanel({
               <ClipboardList className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="AI 设置">
-            <button type="button" aria-label="AI 设置" onClick={onOpenSettings}>
+          <Tooltip label={t("AI 设置", "AI settings")}>
+            <button type="button" aria-label={t("AI 设置", "AI settings")} onClick={onOpenSettings}>
               <Settings className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
@@ -1569,7 +1571,7 @@ export function AiAssistantPanel({
       <AnchoredSurfacePortal
         align="end"
         anchorRef={historyTriggerRef}
-        ariaLabel="AI 历史会话"
+        ariaLabel={t("AI 历史会话", "AI chat history")}
         className="ai-history-menu popover-content"
         desiredHeight={340}
         minHeight={96}
@@ -1579,11 +1581,11 @@ export function AiAssistantPanel({
         onOpenChange={setHistoryOpen}
       >
         <div className="ai-history-menu-header">
-          <strong>历史会话</strong>
+          <strong>{t("历史会话", "Chat history")}</strong>
           <button
             aria-expanded={historyScopeOpen}
             aria-haspopup="listbox"
-            aria-label="会话范围"
+            aria-label={t("会话范围", "Scope")}
             className="ai-history-scope-toggle"
             type="button"
             onClick={() => setHistoryScopeOpen((open) => !open)}
@@ -1591,18 +1593,18 @@ export function AiAssistantPanel({
             <span className="ai-history-scope-toggle-label">{historyScopeLabel}</span>
             <ChevronDown className="ui-icon" aria-hidden="true" />
           </button>
-          <span>{historySessions.length.toString()} 条</span>
+          <span>{historySessions.length.toString()} {t("条", " items")}</span>
         </div>
         <div className="ai-history-menu-body">
           {historyScopeOpen ? (
-            <div aria-label="会话范围" className="ai-history-scope-panel" role="listbox">
+            <div aria-label={t("会话范围", "Scope")} className="ai-history-scope-panel" role="listbox">
               {historyScopeOptions.length > 8 ? (
                 <div className="app-select-search-shell">
                   <input
                     autoFocus
-                    aria-label="搜索连接"
+                    aria-label={t("搜索连接", "Search connections")}
                     className="app-select-search-input"
-                    placeholder="搜索连接"
+                    placeholder={t("搜索连接", "Search connections")}
                     type="search"
                     value={historyScopeQuery}
                     onChange={(event) => setHistoryScopeQuery(event.currentTarget.value)}
@@ -1633,7 +1635,7 @@ export function AiAssistantPanel({
                   </button>
                 ))}
                 {visibleScopeOptions.length === 0 ? (
-                  <div className="app-select-empty">没有匹配项</div>
+                  <div className="app-select-empty">{t("没有匹配项", "No matches")}</div>
                 ) : null}
               </div>
             </div>
@@ -1641,10 +1643,10 @@ export function AiAssistantPanel({
           {historySessions.length === 0 ? (
             <p className="ai-history-empty">
               {historyScopeFilter === HISTORY_SCOPE_ALL
-                ? "暂无历史会话。"
+                ? t("暂无历史会话。", "No chat history yet.")
                 : historyScopeFilter === HISTORY_SCOPE_NONE
-                  ? "暂无未绑定的会话。"
-                  : "该连接暂无历史会话。"}
+                  ? t("暂无未绑定的会话。", "No unassigned chats.")
+                  : t("该连接暂无历史会话。", "No chats for this connection.")}
             </p>
           ) : (
             <div className="ai-history-menu-list">
@@ -1660,12 +1662,12 @@ export function AiAssistantPanel({
                     onClick={() => void openSession(session.id)}
                   >
                     <strong>{session.title}</strong>
-                    <small>{session.last_message_preview || `${session.message_count.toString()} 条消息`}</small>
+                    <small>{session.last_message_preview || t("{0} 条消息", "Messages: {0}", session.message_count.toString())}</small>
                   </button>
                   <button
                     className="ai-history-menu-item-delete"
                     type="button"
-                    aria-label={`删除会话 ${session.title}`}
+                    aria-label={t("删除会话 {0}", "Delete chat {0}", session.title)}
                     onClick={(event) => {
                       event.preventDefault();
                       event.stopPropagation();
@@ -1685,7 +1687,7 @@ export function AiAssistantPanel({
       <AnchoredSurfacePortal
         align="end"
         anchorRef={auditTriggerRef}
-        ariaLabel="审计日志"
+        ariaLabel={t("审计日志", "Audit log")}
         className="ai-audit-menu popover-content"
         desiredHeight={360}
         minHeight={120}
@@ -1695,12 +1697,12 @@ export function AiAssistantPanel({
         onOpenChange={setAuditOpen}
       >
         <div className="ai-history-menu-header">
-          <strong>审计日志</strong>
-          <span>{activeSessionId ? `${visibleAuditEvents.length.toString()}${auditHasMore ? "+" : ""} 条` : "暂无会话"}</span>
+          <strong>{t("审计日志", "Audit log")}</strong>
+          <span>{activeSessionId ? t("{0}{1} 条", "{0}{1} items", visibleAuditEvents.length.toString(), auditHasMore ? "+" : "") : t("暂无会话", "No chats")}</span>
           <button
             className="ai-audit-export"
             type="button"
-            aria-label="导出审计日志"
+            aria-label={t("导出审计日志", "Export audit log")}
             disabled={!activeSessionId || auditExporting || auditLoading}
             onClick={exportAuditLog}
           >
@@ -1709,22 +1711,22 @@ export function AiAssistantPanel({
         </div>
         <div className="ai-audit-menu-body">
           <input
-            aria-label="筛选审计日志"
+            aria-label={t("筛选审计日志", "Filter audit log")}
             className="app-select-search-input ai-audit-search"
-            placeholder="筛选工具或状态"
+            placeholder={t("筛选工具或状态", "Filter by tool or status")}
             type="search"
             value={auditQuery}
             onChange={(event) => setAuditQuery(event.currentTarget.value)}
           />
-          {auditLoading ? <p className="ai-history-empty">加载中…</p> : null}
+          {auditLoading ? <p className="ai-history-empty">{t("加载中…", "Loading…")}</p> : null}
           {!auditLoading && auditError ? <p className="ai-audit-error" role="alert">{auditError}</p> : null}
           {!auditLoading && !auditError && visibleAuditEvents.length === 0 ? (
-            <p className="ai-history-empty">当前会话暂无审计记录。</p>
+            <p className="ai-history-empty">{t("当前会话暂无审计记录。", "No audit entries for this chat.")}</p>
           ) : null}
           {!auditLoading
             ? visibleAuditEvents.map((entry) => {
                 const event = entry.event as Record<string, unknown>;
-                const name = typeof event.name === "string" ? event.name : "工具调用";
+                const name = typeof event.name === "string" ? event.name : t("工具调用", "Tool call");
                 const status = typeof event.status === "string" ? event.status : "unknown";
                 const statusLabel = formatAuditStatus(status);
                 const command = typeof event.command === "string" ? event.command : "";
@@ -1741,24 +1743,24 @@ export function AiAssistantPanel({
                         <small className={`ai-audit-status ai-audit-status-${status}`}>{statusLabel}</small>
                       </span>
                       <small>
-                        {new Date(Number(entry.created_at_ms)).toLocaleString()} · #{entry.id.toString()}
+                        {new Date(Number(entry.created_at_ms)).toLocaleString(getLanguage())} · #{entry.id.toString()}
                       </small>
                     </button>
                     {command ? <code className="ai-audit-command">{command}</code> : null}
                     {auditExpandedId === entry.id ? (
                       <small className="ai-audit-detail">
                         {[
-                          typeof event.workspace === "string" && event.workspace ? `工作区：${event.workspace}` : "",
-                          typeof event.risk === "string" && event.risk ? `风险：${event.risk}` : "",
+                          typeof event.workspace === "string" && event.workspace ? t("工作区：{0}", "Workspace: {0}", event.workspace) : "",
+                          typeof event.risk === "string" && event.risk ? t("风险：{0}", "Risk: {0}", event.risk) : "",
                           typeof event.approval_decision === "string" && event.approval_decision
-                            ? `审批：${event.approval_decision}`
+                            ? t("审批：{0}", "Approval: {0}", event.approval_decision)
                             : "",
-                          typeof event.exit_status === "number" ? `退出：${event.exit_status}` : "",
-                          typeof event.duration_ms === "number" ? `耗时：${event.duration_ms} ms` : "",
-                          typeof event.error === "string" && event.error ? `错误：${event.error}` : "",
+                          typeof event.exit_status === "number" ? t("退出：{0}", "Exit: {0}", event.exit_status) : "",
+                          typeof event.duration_ms === "number" ? t("耗时：{0} ms", "Time: {0} ms", event.duration_ms) : "",
+                          typeof event.error === "string" && event.error ? t("错误：{0}", "Error: {0}", event.error) : "",
                         ]
                           .filter(Boolean)
-                          .join(" · ") || "无其他详情"}
+                          .join(" · ") || t("无其他详情", "No further details")}
                       </small>
                     ) : null}
                   </div>
@@ -1767,22 +1769,22 @@ export function AiAssistantPanel({
             : null}
           {!auditLoading && !auditError && auditHasMore ? (
             <button className="ai-audit-load-more" type="button" disabled={auditLoadingMore} onClick={() => void loadMoreAuditEvents()}>
-              {auditLoadingMore ? "加载中…" : "加载更早记录"}
+              {auditLoadingMore ? t("加载中…", "Loading…") : t("加载更早记录", "Load earlier entries")}
             </button>
           ) : null}
         </div>
       </AnchoredSurfacePortal>
 
       {!runtimeAvailable ? (
-        <p className="ai-inline-notice">桌面端才能保存配置和调用模型。</p>
+        <p className="ai-inline-notice">{t("桌面端才能保存配置和调用模型。", "Save settings and use models in the desktop app.")}</p>
       ) : null}
       {providerConfigsLoaded && providerConfigs.length === 0 ? (
         <div className="ai-config-empty">
-          <strong>还没有 AI 配置</strong>
-          <span>添加配置名称、接入模式、API Key、请求地址和模型后即可开始对话。</span>
+          <strong>{t("还没有 AI 配置", "No AI provider yet")}</strong>
+          <span>{t("添加配置名称、接入模式、API Key、请求地址和模型后即可开始对话。", "Add a name, API format, API key, endpoint and model to start chatting.")}</span>
           <button className="primary-button" type="button" onClick={onOpenSettings}>
             <Settings className="ui-icon" aria-hidden="true" />
-            <span>打开 AI 设置</span>
+            <span>{t("打开 AI 设置", "Open AI settings")}</span>
           </button>
         </div>
       ) : null}
@@ -1790,14 +1792,14 @@ export function AiAssistantPanel({
       <div className="ai-message-list-shell">
         <section
           className="ai-message-list"
-          aria-label="AI 对话"
+          aria-label={t("AI 对话", "AI chat")}
           ref={messageListRef}
         >
           <div className="ai-message-list-content" ref={messageListContentRef}>
           {messages.length === 0 ? (
             <div className="ai-welcome">
               <Terminal className="ui-icon" aria-hidden="true" />
-              <strong>描述现象，或把终端输出放进上下文。</strong>
+              <strong>{t("描述现象，或把终端输出放进上下文。", "Describe the issue or add terminal output as context.")}</strong>
               <span>{agentModeDescription}</span>
             </div>
           ) : (
@@ -1817,11 +1819,11 @@ export function AiAssistantPanel({
           <button
             className="ai-new-content-button"
             type="button"
-            aria-label="回到底部查看新内容"
+            aria-label={t("回到底部查看新内容", "Jump to the latest message")}
             onClick={scrollMessageListToBottom}
           >
             <ChevronDown className="ui-icon" aria-hidden="true" />
-            <span>新内容</span>
+            <span>{t("新内容", "New content")}</span>
           </button>
         ) : null}
       </div>
@@ -1835,7 +1837,7 @@ export function AiAssistantPanel({
         type="file"
         accept="image/png,image/jpeg,image/gif,image/webp,text/*,.txt,.md,.json,.yaml,.yml,.toml,.ini,.cfg,.conf,.log,.csv,.tsv,.rs,.js,.jsx,.ts,.tsx,.py,.go,.java,.kt,.sh,.bash,.zsh,.ps1,.sql,.html,.htm,.css,.scss,.xml,.env,.gitignore,Dockerfile"
         multiple
-        aria-label="选择图片附件"
+        aria-label={t("选择图片附件", "Select images")}
         onChange={(event) => {
           const files = event.currentTarget.files;
           if (files) {
@@ -1857,7 +1859,7 @@ export function AiAssistantPanel({
         />
         <div className="ai-compose-box">
           {contextBlocks.length > 0 ? (
-            <div className="ai-compose-context-list" aria-label={`已添加 ${contextBlocks.length.toString()} 个上下文片段`}>
+            <div className="ai-compose-context-list" aria-label={t("已添加 {0} 个上下文片段", "Context items added: {0}", contextBlocks.length.toString())}>
               {contextBlocks.map((block) => {
                 const sensitive = contextLooksSensitive(block.content);
                 return (
@@ -1869,7 +1871,7 @@ export function AiAssistantPanel({
                     <button
                       className="ai-compose-context-preview"
                       type="button"
-                      aria-label={`预览附件 ${block.title}`}
+                      aria-label={t("预览附件 {0}", "Preview attachment {0}", block.title)}
                       onClick={() => void openAttachmentPreview(block)}
                     >
                       {block.kind === "image" && block.data_url ? (
@@ -1882,16 +1884,16 @@ export function AiAssistantPanel({
                       <strong>{block.title}</strong>
                       <small>
                         {block.kind === "image"
-                          ? `${block.source} · 图片附件`
+                          ? t("{0} · 图片附件", "{0} · Image", block.source)
                           : block.kind === "file"
-                            ? `${block.source} · 文本附件`
-                          : `${block.source} · ${block.line_count.toString()} 行 · ${block.char_count.toString()} 字`}
+                            ? t("{0} · 文本附件", "{0} · Text", block.source)
+                          : t("{0} · {1} 行 · {2} 字", "{0} · {1} lines · {2} characters", block.source, block.line_count.toString(), block.char_count.toString())}
                       </small>
                     </span>
-                    {sensitive ? <ShieldAlert className="ui-icon" aria-label="可能包含敏感信息" /> : null}
+                    {sensitive ? <ShieldAlert className="ui-icon" aria-label={t("可能包含敏感信息", "May contain sensitive information")} /> : null}
                     <button
                       type="button"
-                      aria-label={`移除上下文 ${block.title}`}
+                      aria-label={t("移除上下文 {0}", "Remove context {0}", block.title)}
                       onClick={() =>
                         setContextBlocks((blocks) => blocks.filter((item) => item.id !== block.id))
                       }
@@ -1904,9 +1906,9 @@ export function AiAssistantPanel({
             </div>
           ) : null}
           <textarea
-            aria-label="输入问题"
+            aria-label={t("输入问题", "Ask a question")}
             value={input}
-            placeholder="输入问题，例如：解释这段报错，或生成排查命令"
+            placeholder={t("输入问题，例如：解释这段报错，或生成排查命令", "Ask about an error or request diagnostic commands")}
             spellCheck={false}
             onPaste={handleAttachmentPaste}
             onChange={(event) => setInput(event.currentTarget.value)}
@@ -1931,12 +1933,12 @@ export function AiAssistantPanel({
           />
           <footer>
             <div className="ai-compose-footer-left">
-              <Tooltip label={`添加上下文${contextBlocks.length > 0 ? `（${contextBlocks.length.toString()} 个片段）` : ""}`}>
+              <Tooltip label={t("添加上下文{0}", "Add context{0}", contextBlocks.length > 0 ? t("（{0} 个片段）", " ({0} items)", contextBlocks.length.toString()) : "")}>
                 <button
                   ref={contextTriggerRef}
                   aria-expanded={contextMenuOpen}
                   aria-haspopup="menu"
-                  aria-label="添加上下文"
+                  aria-label={t("添加上下文", "Add context")}
                   className={`ai-context-add-button ${contextMenuOpen ? "active" : ""}`}
                   type="button"
                   onClick={() => setContextMenuOpen((open) => !open)}
@@ -1949,7 +1951,7 @@ export function AiAssistantPanel({
               </Tooltip>
               <Tooltip label={agentModeDescription}>
                 <AppSelect
-                  ariaLabel="AI 执行模式"
+                  ariaLabel={t("AI 执行模式", "AI execution mode")}
                   className={`ai-agent-mode-select ai-agent-mode-${effectiveAgentMode}`}
                   disabled={Boolean(streamState)}
                   menuMinWidth={300}
@@ -1976,7 +1978,7 @@ export function AiAssistantPanel({
               </Tooltip>
             </div>
           <div className="ai-compose-footer-right">
-            <Tooltip label="选择供应商与模型；模型列表来自对应配置的接口">
+            <Tooltip label={t("选择供应商与模型；模型列表来自对应配置的接口", "Choose a provider and a model from its API")}>
               <AiModelPicker
                 providers={providerConfigs}
                 selectedProviderId={selectedProviderId}
@@ -2018,14 +2020,14 @@ export function AiAssistantPanel({
               />
             </Tooltip>
             {reasoningOptions.length > 0 ? (
-              <Tooltip label="思考等级（由模型目录或接口提供）">
+              <Tooltip label={t("思考等级（由模型目录或接口提供）", "Reasoning level from the model catalog or API")}>
                 <AppSelect
-                  ariaLabel="思考等级"
+                  ariaLabel={t("思考等级", "Reasoning level")}
                   className="ai-reasoning-select"
                   disabled={Boolean(streamState)}
                   menuMinWidth={112}
                   options={reasoningOptions}
-                  placeholder="思考"
+                  placeholder={t("思考", "Reasoning")}
                   value={selectedReasoningLevel}
                   onChange={(value) => {
                     setSelectedReasoningLevel(value);
@@ -2042,7 +2044,7 @@ export function AiAssistantPanel({
             ) : null}
             <Tooltip label={composeActionLabel}>
               <button
-                aria-label={showStopControl ? composeActionLabel : loading ? "准备中" : composeSendLabel}
+                aria-label={showStopControl ? composeActionLabel : loading ? t("准备中", "Preparing") : composeSendLabel}
                 className="ai-compose-send"
                 type={showStopControl ? "button" : "submit"}
                 disabled={showStopControl ? streamState?.stopRequested : sendDisabled}
@@ -2059,7 +2061,7 @@ export function AiAssistantPanel({
       <AnchoredSurfacePortal
         align="start"
         anchorRef={contextTriggerRef}
-        ariaLabel="添加上下文"
+        ariaLabel={t("添加上下文", "Add context")}
         className="ai-context-menu popover-content"
         desiredHeight={connection ? 258 : 220}
         minHeight={120}
@@ -2069,7 +2071,7 @@ export function AiAssistantPanel({
         width={204}
         onOpenChange={setContextMenuOpen}
       >
-        <div className="ai-context-menu-title">添加上下文</div>
+        <div className="ai-context-menu-title">{t("添加上下文", "Add context")}</div>
         <button
           className="ai-context-menu-item"
           disabled={imageAttachmentLoading}
@@ -2081,7 +2083,7 @@ export function AiAssistantPanel({
           }}
         >
           <ImageIcon className="ui-icon" aria-hidden="true" />
-          <span>{imageAttachmentLoading ? "读取附件中…" : "图片或文本附件"}</span>
+          <span>{imageAttachmentLoading ? t("读取附件中…", "Reading attachment…") : t("图片或文本附件", "Image or text file")}</span>
         </button>
         <button
           className="ai-context-menu-item"
@@ -2094,7 +2096,7 @@ export function AiAssistantPanel({
           }}
         >
           <Terminal className="ui-icon" aria-hidden="true" />
-          <span>最近输出</span>
+          <span>{t("最近输出", "Recent output")}</span>
         </button>
         <button
           className="ai-context-menu-item"
@@ -2102,13 +2104,13 @@ export function AiAssistantPanel({
           type="button"
           onClick={() => {
             void selectAiWorkspaceDirectory().then((path) => {
-              if (path) { setLocalWorkspace(path); setAgentMode("execute"); setNotice(`已选择本地工作区：${path}`); }
+              if (path) { setLocalWorkspace(path); setAgentMode("execute"); setNotice(t("已选择本地工作区：{0}", "Local workspace: {0}", path)); }
             });
             setContextMenuOpen(false);
           }}
         >
           <FileText className="ui-icon" aria-hidden="true" />
-          <span>{localWorkspace ? "更换本地工作区" : "选择本地工作区"}</span>
+          <span>{localWorkspace ? t("更换本地工作区", "Change local workspace") : t("选择本地工作区", "Select local workspace")}</span>
         </button>
         {connection ? (
           <button
@@ -2119,7 +2121,7 @@ export function AiAssistantPanel({
             onClick={openRemoteWorkspaceDialog}
           >
             <FolderOpen className="ui-icon" aria-hidden="true" />
-            <span>{remoteWorkspacePath ? "更换 SSH 工作区" : "选择 SSH 工作区"}</span>
+            <span>{remoteWorkspacePath ? t("更换 SSH 工作区", "Change SSH workspace") : t("选择 SSH 工作区", "Select SSH workspace")}</span>
           </button>
         ) : null}
         <button
@@ -2133,7 +2135,7 @@ export function AiAssistantPanel({
           }}
         >
           <ListPlus className="ui-icon" aria-hidden="true" />
-          <span>连接</span>
+          <span>{t("连接", "Connection")}</span>
         </button>
         <button
           className="ai-context-menu-item"
@@ -2146,7 +2148,7 @@ export function AiAssistantPanel({
           }}
         >
           <CornerDownLeft className="ui-icon" aria-hidden="true" />
-          <span>草稿</span>
+          <span>{t("草稿", "Draft")}</span>
         </button>
         <button
           className="ai-context-menu-item"
@@ -2159,7 +2161,7 @@ export function AiAssistantPanel({
           }}
         >
           <Clock3 className="ui-icon" aria-hidden="true" />
-          <span>最近命令</span>
+          <span>{t("最近命令", "Recent commands")}</span>
         </button>
       </AnchoredSurfacePortal>
 
@@ -2182,24 +2184,24 @@ export function AiAssistantPanel({
             <form onSubmit={submitRemoteWorkspace}>
               <header className="dialog-head">
                 <div className="dialog-title-group">
-                  <Dialog.Title>更换 SSH 工作区</Dialog.Title>
+                  <Dialog.Title>{t("更换 SSH 工作区", "Change SSH workspace")}</Dialog.Title>
                   <Dialog.Description className="dialog-subtitle">
-                    文件工具会在当前 SSH 主机的这个目录下工作。
+                    {t("文件工具会在当前 SSH 主机的这个目录下工作。", "File tools will work in this directory on the current SSH host.")}
                   </Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
-                  <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                  <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                     <X className="ui-icon" aria-hidden="true" />
                   </button>
                 </Dialog.Close>
               </header>
               <label className="ai-ssh-workspace-field">
-                <span>工作区路径</span>
+                <span>{t("工作区路径", "Workspace path")}</span>
                 <input
                   autoFocus
                   aria-describedby={remoteWorkspaceError ? "ai-ssh-workspace-error" : undefined}
                   aria-invalid={Boolean(remoteWorkspaceError)}
-                  placeholder="例如 /home/user/project"
+                  placeholder={t("例如 /home/user/project", "e.g. /home/user/project")}
                   spellCheck={false}
                   value={remoteWorkspaceDraft}
                   onChange={(event) => {
@@ -2225,15 +2227,15 @@ export function AiAssistantPanel({
                     }
                     setRemoteWorkspaceError(null);
                     setRemoteWorkspaceDialogOpen(false);
-                    setNotice("已恢复跟随当前终端目录。");
+                    setNotice(t("已恢复跟随当前终端目录。", "Following the current terminal directory again."));
                   }}
                 >
-                  跟随当前目录
+                  {t("跟随当前目录", "Follow current directory")}
                 </button>
                 <Dialog.Close asChild>
-                  <button type="button">取消</button>
+                  <button type="button">{t("取消", "Cancel")}</button>
                 </Dialog.Close>
-                <button className="primary-button" type="submit">保存</button>
+                <button className="primary-button" type="submit">{t("保存", "Save")}</button>
               </footer>
             </form>
           </Dialog.Content>
@@ -2242,9 +2244,9 @@ export function AiAssistantPanel({
 
       <ConfirmDialog
         open={active && Boolean(pendingDeleteSession) }
-        title="删除 AI 会话"
-        description={`确认删除“${pendingDeleteSession?.title || "该会话"}”吗？此操作不会影响终端。`}
-        confirmLabel="删除"
+        title={t("删除 AI 会话", "Delete chat")}
+        description={t("确认删除“{0}”吗？此操作不会影响终端。", "Delete “{0}”? Your terminal will stay open.", pendingDeleteSession?.title || t("该会话", "this chat"))}
+        confirmLabel={t("删除", "Delete")}
         onConfirm={confirmDeleteSession}
         onOpenChange={(open) => {
           if (!open) {
@@ -2254,21 +2256,21 @@ export function AiAssistantPanel({
       />
       <ConfirmDialog
         open={active && clearSessionOpen}
-        title="清空当前 AI 会话"
-        description="会删除当前会话内的消息记录，但保留会话入口。"
-        confirmLabel="清空"
+        title={t("清空当前 AI 会话", "Clear this chat")}
+        description={t("会删除当前会话内的消息记录，但保留会话入口。", "Delete all messages and keep the chat in your list.")}
+        confirmLabel={t("清空", "Clear")}
         onConfirm={clearCurrentSession}
         onOpenChange={setClearSessionOpen}
       />
       <ConfirmDialog
         open={active && Boolean(pendingDangerousCommand) }
-        title="确认发送危险命令"
+        title={t("确认发送危险命令", "Send a dangerous command?")}
         description={
           pendingDangerousCommand
-            ? pendingDangerousCommand.reasons.join("；") || "该命令可能影响系统或数据。"
-            : "该命令可能影响系统或数据。"
+            ? pendingDangerousCommand.reasons.join("；") || t("该命令可能影响系统或数据。", "This command may affect your system or data.")
+            : t("该命令可能影响系统或数据。", "This command may affect your system or data.")
         }
-        confirmLabel="发送"
+        confirmLabel={t("发送", "Send")}
         onConfirm={async () => {
           const command = pendingDangerousCommand?.command;
           setPendingDangerousCommand(null);
@@ -2330,10 +2332,10 @@ function readFileAsDataUrl(file: File): Promise<string> {
       if (value) {
         resolve(value);
       } else {
-        reject(new Error(`读取图片失败：${file.name}`));
+        reject(new Error(t("读取图片失败：{0}", "Could not read image: {0}", file.name)));
       }
     });
-    reader.addEventListener("error", () => reject(reader.error || new Error(`读取图片失败：${file.name}`)));
+    reader.addEventListener("error", () => reject(reader.error || new Error(t("读取图片失败：{0}", "Could not read image: {0}", file.name))));
     reader.readAsDataURL(file);
   });
 }
@@ -2360,7 +2362,7 @@ function readFileAsText(file: File): Promise<string> {
     try {
       return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
     } catch {
-      throw new Error(`无法按 UTF-8 读取文本附件：${file.name || "未命名文件"}`);
+      throw new Error(t("无法按 UTF-8 读取文本附件：{0}", "Could not read text file as UTF-8: {0}", file.name || t("未命名文件", "Untitled file")));
     }
   });
 }
@@ -2529,6 +2531,7 @@ const AiConversationMessage = memo(function AiConversationMessage({
   message, isStreaming, ticking, agentModeEnabled, hasStream, renderTool, renderSuggestions,
   onCopy, onOpenAttachment, onUndo,
 }: AiConversationMessageProps) {
+  useLanguage();
   const showStatus =
     Boolean(message.status) &&
     message.status !== "complete" &&
@@ -2588,10 +2591,10 @@ const AiConversationMessage = memo(function AiConversationMessage({
         </>
       )}
       <div className="ai-message-meta">
-        <Tooltip label="复制">
+        <Tooltip label={t("复制", "Copy")}>
           <button
             type="button"
-            aria-label="复制消息"
+            aria-label={t("复制消息", "Copy message")}
             className="ai-message-meta-button"
             onClick={() => void onCopy(message.content)}
           >
@@ -2978,16 +2981,16 @@ function assessCommandLocally(command: string): AiCommandAssessment {
   const lower = command.toLowerCase();
   const reasons: string[] = [];
   if (/\brm\s+-[^\n\r]*r[^\n\r]*f/i.test(command)) {
-    reasons.push("包含递归强制删除。");
+    reasons.push(t("包含递归强制删除。", "Forces recursive deletion."));
   }
   if (/\b(?:mkfs|fdisk|parted|wipefs|shutdown|reboot|halt|poweroff)\b/i.test(command)) {
-    reasons.push("可能修改磁盘或重启主机。");
+    reasons.push(t("可能修改磁盘或重启主机。", "May modify disks or restart the host."));
   }
   if (/\bdd\b/i.test(command) && /\bof=/.test(command)) {
-    reasons.push("包含 dd 写入目标。");
+    reasons.push(t("包含 dd 写入目标。", "Writes to a target using dd."));
   }
   if (/\b(?:curl|wget)\b[^\n\r|]*\|\s*(?:sh|bash)\b/i.test(command)) {
-    reasons.push("包含下载脚本后直接执行。");
+    reasons.push(t("包含下载脚本后直接执行。", "Downloads and runs a script directly."));
   }
   if (
     lower.includes("iptables") ||
@@ -2999,7 +3002,7 @@ function assessCommandLocally(command: string): AiCommandAssessment {
     lower.includes("systemctl stop") ||
     (lower.includes("service ") && lower.includes(" stop"))
   ) {
-    reasons.push("可能影响网络或服务状态。");
+    reasons.push(t("可能影响网络或服务状态。", "May affect the network or services."));
   }
   if (
     lower.includes("chmod -r 777") ||
@@ -3008,10 +3011,10 @@ function assessCommandLocally(command: string): AiCommandAssessment {
     lower.includes("passwd ") ||
     (lower.includes("/etc/ssh") && (lower.includes(">") || lower.includes("tee ")))
   ) {
-    reasons.push("可能改变权限、用户、认证或 SSH 配置。");
+    reasons.push(t("可能改变权限、用户、认证或 SSH 配置。", "May change permissions, users, authentication or SSH settings."));
   }
   if (containsSensitiveCommandText(lower)) {
-    reasons.push("包含凭据、密钥或 token 明文。");
+    reasons.push(t("包含凭据、密钥或 token 明文。", "Contains unencrypted credentials, keys or tokens."));
   }
   return {
     command,
@@ -3220,18 +3223,18 @@ function formatMessageTime(value: string) {
 
 function formatMessageStatus(status: string) {
   if (status === "streaming") {
-    return "生成中";
+    return t("生成中", "Generating");
   }
   if (status === "complete") {
-    return "完成";
+    return t("完成", "Done");
   }
   if (status === "stopped") {
-    return "已停止";
+    return t("已停止", "Stopped");
   }
   if (status === "error") {
-    return "失败";
+    return t("失败", "Failed");
   }
-  return status || "完成";
+  return status || t("完成", "Done");
 }
 
 function upsertToolCall(calls: AiToolCallRecord[], record: AiToolCallRecord) {
@@ -3451,32 +3454,32 @@ function applyAiStreamEventToScope(
 
 function formatToolCallTitle(name: string) {
   if (name === "run_command") {
-    return "执行命令";
+    return t("执行命令", "Run command");
   }
   if (name === "server_monitor") {
-    return "服务器状态";
+    return t("服务器状态", "Server status");
   }
   if (name === "read_terminal_output") {
-    return "读取终端输出";
+    return t("读取终端输出", "Read terminal output");
   }
-  if (name === "read_file") return "读取文件";
-  if (name === "glob") return "查找文件";
-  if (name === "grep") return "搜索内容";
-  if (name === "preview_patch") return "预览文件修改";
-  if (name === "apply_patch") return "应用文件修改";
-  if (name === "preview_file_change") return "预览文件操作";
-  if (name === "apply_file_change") return "应用文件操作";
-  if (name === "workspace_changes") return "汇总工作区变更";
-  if (name === "create_workspace_checkpoint") return "创建工作区检查点";
-  if (name === "rollback_workspace") return "整体回滚工作区";
-  if (name === "start_task") return "启动后台任务";
-  if (name === "task_status") return "查询任务状态";
-  if (name === "task_output") return "读取任务输出";
-  if (name === "cancel_task") return "停止后台任务";
-  if (name === "update_plan") return "更新计划";
-  if (name === "ask_user") return "等待用户选择";
-  if (name === "web_search") return "联网搜索";
-  if (name === "web_fetch") return "读取网页";
+  if (name === "read_file") return t("读取文件", "Read file");
+  if (name === "glob") return t("查找文件", "Find files");
+  if (name === "grep") return t("搜索内容", "Search contents");
+  if (name === "preview_patch") return t("预览文件修改", "Preview edits");
+  if (name === "apply_patch") return t("应用文件修改", "Apply edits");
+  if (name === "preview_file_change") return t("预览文件操作", "Preview file operations");
+  if (name === "apply_file_change") return t("应用文件操作", "Apply file operations");
+  if (name === "workspace_changes") return t("汇总工作区变更", "Summarize workspace changes");
+  if (name === "create_workspace_checkpoint") return t("创建工作区检查点", "Create checkpoint");
+  if (name === "rollback_workspace") return t("整体回滚工作区", "Roll back workspace");
+  if (name === "start_task") return t("启动后台任务", "Start background task");
+  if (name === "task_status") return t("查询任务状态", "Check task status");
+  if (name === "task_output") return t("读取任务输出", "Read task output");
+  if (name === "cancel_task") return t("停止后台任务", "Stop background task");
+  if (name === "update_plan") return t("更新计划", "Update plan");
+  if (name === "ask_user") return t("等待用户选择", "Wait for user input");
+  if (name === "web_search") return t("联网搜索", "Search the web");
+  if (name === "web_fetch") return t("读取网页", "Read web page");
   return name;
 }
 
@@ -3485,13 +3488,13 @@ function formatToolCallSummary(call: AiToolCallRecord) {
     return (call.command || "").replace(/\s+/g, " ").trim();
   }
   if (call.name === "server_monitor") {
-    return "负载、内存与磁盘概况";
+    return t("负载、内存与磁盘概况", "Load, memory and disk usage");
   }
   if (call.name === "read_terminal_output") {
-    return "发送时的终端输出快照";
+    return t("发送时的终端输出快照", "Terminal output when sent");
   }
-  if (call.name === "workspace_changes") return "汇总待应用、已应用变更和检查点";
-  if (call.name === "create_workspace_checkpoint") return "保存当前多文件变更状态";
+  if (call.name === "workspace_changes") return t("汇总待应用、已应用变更和检查点", "Review pending and applied changes and checkpoints");
+  if (call.name === "create_workspace_checkpoint") return t("保存当前多文件变更状态", "Save the current changes across files");
   if (call.name === "run_command" || call.name === "start_task") return (call.command || "").replace(/\s+/g, " ").trim();
   if (
     call.name === "apply_patch" ||
@@ -3501,10 +3504,10 @@ function formatToolCallSummary(call: AiToolCallRecord) {
     call.name === "rollback_patch" ||
     call.name === "rollback_workspace"
   ) {
-    return call.command || "等待文件变更确认";
+    return call.command || t("等待文件变更确认", "Waiting for file approval");
   }
-  if (call.name === "update_plan") return "已更新编码计划";
-  if (call.name === "ask_user") return "等待用户选择";
+  if (call.name === "update_plan") return t("已更新编码计划", "Coding plan updated");
+  if (call.name === "ask_user") return t("等待用户选择", "Wait for user input");
   if (call.name === "web_search") return (call.command || "").replace(/\s+/g, " ").trim();
   if (call.name === "web_fetch") return (call.command || "").replace(/\s+/g, " ").trim();
   return "";
@@ -3519,27 +3522,27 @@ function formatPlanOutput(value: string) {
   } catch {
     // Older records can contain the raw plan text.
   }
-  return value || "计划尚未填写。";
+  return value || t("计划尚未填写。", "No plan yet.");
 }
 
 function formatToolCallStatus(call: AiToolCallRecord) {
   switch (call.status) {
     case "pending_approval":
-      return "待确认";
+      return t("待确认", "Pending approval");
     case "pending_user_input":
-      return "待选择";
+      return t("待选择", "Awaiting input");
     case "running":
-      return "执行中";
+      return t("执行中", "Running");
     case "completed":
       return call.exit_status && call.exit_status !== 0
-        ? `退出码 ${call.exit_status.toString()}`
-        : "完成";
+        ? t("退出码 {0}", "Exit code {0}", call.exit_status.toString())
+        : t("完成", "Done");
     case "failed":
-      return "失败";
+      return t("失败", "Failed");
     case "rejected":
-      return "已拒绝";
+      return t("已拒绝", "Rejected");
     case "cancelled":
-      return "已取消";
+      return t("已取消", "Canceled");
     default:
       return call.status;
   }
@@ -3548,19 +3551,19 @@ function formatToolCallStatus(call: AiToolCallRecord) {
 function formatAuditStatus(status: string) {
   switch (status) {
     case "pending_approval":
-      return "待确认";
+      return t("待确认", "Pending approval");
     case "pending_user_input":
-      return "待选择";
+      return t("待选择", "Awaiting input");
     case "running":
-      return "执行中";
+      return t("执行中", "Running");
     case "completed":
-      return "完成";
+      return t("完成", "Done");
     case "failed":
-      return "失败";
+      return t("失败", "Failed");
     case "rejected":
-      return "已拒绝";
+      return t("已拒绝", "Rejected");
     case "cancelled":
-      return "已取消";
+      return t("已取消", "Canceled");
     default:
       return status;
   }
@@ -3589,11 +3592,11 @@ function formatDuration(durationMs: number) {
 function formatReasoningLevel(level: string) {
   switch (level.trim().toLowerCase().replace(/[\s-]+/g, "_")) {
     case "low":
-      return "低";
+      return t("低", "Low");
     case "medium":
-      return "中";
+      return t("中", "Medium");
     case "high":
-      return "高";
+      return t("高", "High");
     case "xhigh":
     case "x_high":
     case "very_high":
@@ -3601,18 +3604,18 @@ function formatReasoningLevel(level: string) {
     case "max":
     case "maximum":
     case "ultra":
-      return "最高";
+      return t("最高", "Maximum");
     case "enabled":
     case "enable":
     case "on":
     case "true":
-      return "开启";
+      return t("开启", "On");
     case "disabled":
     case "disable":
     case "off":
     case "false":
     case "none":
-      return "关闭";
+      return t("关闭", "Close");
     default:
       return level;
   }
@@ -3671,7 +3674,7 @@ function tailByChars(content: string, maxChars: number) {
 
 function formatAiError(error: unknown) {
   if (typeof error === "object" && error && "message" in error) {
-    return String((error as { message?: unknown }).message || "AI 操作失败。");
+    return String((error as { message?: unknown }).message || t("AI 操作失败。", "AI action failed."));
   }
-  return error instanceof Error ? error.message : "AI 操作失败。";
+  return error instanceof Error ? error.message : t("AI 操作失败。", "AI action failed.");
 }

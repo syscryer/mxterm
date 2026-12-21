@@ -1,6 +1,6 @@
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Mutex,
+    Mutex, OnceLock,
 };
 
 use tauri::{
@@ -18,6 +18,7 @@ const QUIT_APPLICATION_ID: &str = "quit-application";
 pub struct TrayRuntimeState {
     close_to_tray_enabled: AtomicBool,
     tray_ready: AtomicBool,
+    menu_items: OnceLock<(MenuItem<Wry>, MenuItem<Wry>)>,
     tray_icon: Mutex<Option<TrayIcon<Wry>>>,
 }
 
@@ -75,10 +76,48 @@ pub fn initialize(app: &AppHandle) -> Result<(), AppError> {
             true,
         )
     })?;
+    state.menu_items.set((show_item, quit_item)).map_err(|_| {
+        AppError::new(
+            "tray_already_initialized",
+            "托盘已初始化",
+            "duplicate tray initialization",
+            false,
+        )
+    })?;
     *slot = Some(tray_icon);
     state.tray_ready.store(true, Ordering::Release);
     state.close_to_tray_enabled.store(true, Ordering::Release);
     Ok(())
+}
+
+#[derive(serde::Deserialize)]
+pub enum TrayLanguage {
+    #[serde(rename = "zh-CN")]
+    Chinese,
+    #[serde(rename = "en")]
+    English,
+}
+
+#[tauri::command]
+pub fn set_tray_language(
+    language: TrayLanguage,
+    state: State<'_, TrayRuntimeState>,
+) -> Result<(), AppError> {
+    let (show, quit) = state.menu_items.get().ok_or_else(|| {
+        AppError::new(
+            "tray_unavailable",
+            "系统托盘不可用",
+            "tray initialization did not complete",
+            true,
+        )
+    })?;
+    let (show_label, quit_label) = match language {
+        TrayLanguage::Chinese => ("显示 MXterm", "退出 MXterm"),
+        TrayLanguage::English => ("Show MXterm", "Quit MXterm"),
+    };
+    show.set_text(show_label)
+        .and_then(|_| quit.set_text(quit_label))
+        .map_err(|error| tray_error("tray_language_failed", "无法更新托盘菜单语言", error))
 }
 
 #[tauri::command]

@@ -1,3 +1,4 @@
+import { t, normalizeLanguage, type LanguagePreference } from "../../shared/i18n/language";
 import type { CSSProperties } from "react";
 import type {
   LocalTerminalProfileInput,
@@ -53,6 +54,7 @@ export type UiFontPreset =
 export type RemoteFileOpenMode = "split" | "unified";
 
 export interface BasicSettings {
+  language: LanguagePreference;
   autoCheckAppUpdate: boolean;
   closeWindowToTray: boolean;
   filePanelFollowsActiveConnection: boolean;
@@ -134,11 +136,11 @@ export const accentColorPresets: Array<{
   light: string;
   value: Exclude<AccentColor, "custom" | "slate">;
 }> = [
-  { value: "blue", label: "蓝", light: "#2374C6", dark: "#73B7FF" },
-  { value: "emerald", label: "绿", light: "#168264", dark: "#57D8AE" },
-  { value: "amber", label: "琥", light: "#C97A19", dark: "#FFBF66" },
-  { value: "rose", label: "玫", light: "#C85F82", dark: "#FF9DB8" },
-  { value: "violet", label: "紫", light: "#7460DE", dark: "#AC9CFF" },
+  { value: "blue", get label() { return t("蓝", "Blue"); }, light: "#2374C6", dark: "#73B7FF" },
+  { value: "emerald", get label() { return t("绿", "Green"); }, light: "#168264", dark: "#57D8AE" },
+  { value: "amber", get label() { return t("琥", "Amber"); }, light: "#C97A19", dark: "#FFBF66" },
+  { value: "rose", get label() { return t("玫", "Rose"); }, light: "#C85F82", dark: "#FF9DB8" },
+  { value: "violet", get label() { return t("紫", "Purple"); }, light: "#7460DE", dark: "#AC9CFF" },
 ];
 
 const legacyAccentColors: Record<Extract<AccentColor, "slate">, { light: string; dark: string }> = {
@@ -152,7 +154,7 @@ export const uiFontPresets: Array<{
 }> = [
   {
     value: "system",
-    label: "系统默认",
+    get label() { return t("系统默认", "System default"); },
     stack: "system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif",
   },
   {
@@ -162,7 +164,7 @@ export const uiFontPresets: Array<{
   },
   {
     value: "microsoft-yahei",
-    label: "微软雅黑",
+    get label() { return t("微软雅黑", "Microsoft YaHei"); },
     stack: "\"Microsoft YaHei UI\", \"Microsoft YaHei\", \"Segoe UI\", sans-serif",
   },
   {
@@ -219,6 +221,7 @@ export const defaultSettings: MxtermSettings = {
     runningSendBehavior: "queue",
   },
   basic: {
+    language: "system",
     autoCheckAppUpdate: true,
     closeWindowToTray: true,
     filePanelFollowsActiveConnection: true,
@@ -301,6 +304,7 @@ export function normalizeSettings(value: unknown): MxtermSettings {
       ),
     },
     basic: {
+      language: normalizeLanguage(basic.language),
       autoCheckAppUpdate: normalizeBoolean(
         basic.autoCheckAppUpdate,
         defaultSettings.basic.autoCheckAppUpdate,

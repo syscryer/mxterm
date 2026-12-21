@@ -13,6 +13,8 @@ try {
     [
       resolve("node_modules", "typescript", "bin", "tsc"),
       "src/features/files/remoteFileMetadataPresentation.ts",
+      "--rootDir", "src",
+      "--rewriteRelativeImportExtensions",
       "--outDir",
       outDir,
       "--module",
@@ -34,7 +36,7 @@ try {
   }
 
   const presentation = await import(
-    pathToFileURL(join(outDir, "remoteFileMetadataPresentation.js")).href
+    pathToFileURL(join(outDir, "features", "files", "remoteFileMetadataPresentation.js")).href
   );
 
   assert.equal(presentation.formatRemoteFileIdentity("deploy", 1001, "UID"), "deploy");

@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertTriangle,
@@ -169,33 +170,33 @@ const protocolOptions: Array<{
   { icon: Monitor, label: "RDP", value: "rdp" },
   { icon: MonitorPlay, label: "VNC", value: "vnc" },
   { icon: TerminalSquare, label: "Telnet", value: "telnet" },
-  { icon: Cable, label: "串口", value: "serial" },
+  { icon: Cable, get label() { return t("串口", "Serial"); }, value: "serial" },
 ];
 
 const credentialModeOptions: Array<{
   label: string;
   value: ConnectionCredentialMode;
 }> = [
-  { label: "使用保存的账号", value: "saved" },
-  { label: "在此连接中保存", value: "inline" },
-  { label: "每次询问", value: "prompt" },
+  { get label() { return t("使用保存的账号", "Saved account"); }, value: "saved" },
+  { get label() { return t("在此连接中保存", "Save with connection"); }, value: "inline" },
+  { get label() { return t("每次询问", "Ask every time"); }, value: "prompt" },
 ];
 
 const authKindOptions: Array<{
   label: string;
   value: ConnectionAuthKind;
 }> = [
-  { label: "密码", value: "password" },
-  { label: "私钥", value: "private_key" },
+  { get label() { return t("密码", "Password"); }, value: "password" },
+  { get label() { return t("私钥", "Private key"); }, value: "private_key" },
 ];
 
 const networkPathOptions: Array<{
   label: string;
   value: ConnectionNetworkPathMode;
 }> = [
-  { label: "直连", value: "direct" },
-  { label: "网络代理", value: "proxy" },
-  { label: "SSH 跳板机", value: "ssh_jump" },
+  { get label() { return t("直连", "Direct"); }, value: "direct" },
+  { get label() { return t("网络代理", "Proxy"); }, value: "proxy" },
+  { get label() { return t("SSH 跳板机", "SSH jump host"); }, value: "ssh_jump" },
 ];
 
 const proxyKindOptions: Array<{
@@ -207,53 +208,53 @@ const proxyKindOptions: Array<{
 ];
 
 const rdpDisplayOptions: Array<{ label: string; value: RdpDisplayMode }> = [
-  { label: "禁用", value: "embedded" },
-  { label: "允许（单显示器）", value: "fullscreen" },
-  { label: "允许（所有显示器）", value: "all_monitors" },
+  { get label() { return t("禁用", "Disabled"); }, value: "embedded" },
+  { get label() { return t("允许（单显示器）", "Allow on one display"); }, value: "fullscreen" },
+  { get label() { return t("允许（所有显示器）", "Allow on all displays"); }, value: "all_monitors" },
 ];
 
 const rdpResolutionModeOptions: Array<{ label: string; value: "adaptive" | "fixed" }> = [
-  { label: "适应窗口大小", value: "adaptive" },
-  { label: "固定分辨率", value: "fixed" },
+  { get label() { return t("适应窗口大小", "Fit window"); }, value: "adaptive" },
+  { get label() { return t("固定分辨率", "Fixed resolution"); }, value: "fixed" },
 ];
 
 const rdpAudioOptions: Array<{ label: string; value: RdpAudioMode }> = [
-  { label: "本机播放", value: "local" },
-  { label: "远端播放", value: "remote" },
-  { label: "禁用", value: "disabled" },
+  { get label() { return t("本机播放", "Play locally"); }, value: "local" },
+  { get label() { return t("远端播放", "Play remotely"); }, value: "remote" },
+  { get label() { return t("禁用", "Disabled"); }, value: "disabled" },
 ];
 
 const rdpGatewayOptions: Array<{ label: string; value: RdpGatewayMode }> = [
-  { label: "关闭", value: "disabled" },
-  { label: "自动", value: "auto" },
-  { label: "指定网关", value: "explicit" },
+  { get label() { return t("关闭", "Close"); }, value: "disabled" },
+  { get label() { return t("自动", "Automatic"); }, value: "auto" },
+  { get label() { return t("指定网关", "Custom gateway"); }, value: "explicit" },
 ];
 
 const rdpPerformanceOptions: Array<{ label: string; value: RdpPerformancePreset }> = [
-  { label: "自动", value: "auto" },
-  { label: "局域网", value: "lan" },
-  { label: "均衡", value: "balanced" },
-  { label: "低带宽", value: "low_bandwidth" },
+  { get label() { return t("自动", "Automatic"); }, value: "auto" },
+  { get label() { return t("局域网", "LAN"); }, value: "lan" },
+  { get label() { return t("均衡", "Balanced"); }, value: "balanced" },
+  { get label() { return t("低带宽", "Low bandwidth"); }, value: "low_bandwidth" },
 ];
 
 const vncRunnerModeOptions: Array<{ label: string; value: VncRenderMode }> = [
-  { label: "内嵌 noVNC", value: "embedded" },
-  { label: "RDP 窗口 noVNC", value: "windowed" },
-  { label: "外部 Viewer", value: "external" },
-  { label: "自定义客户端", value: "custom" },
+  { get label() { return t("内嵌 noVNC", "Embedded noVNC"); }, value: "embedded" },
+  { get label() { return t("RDP 窗口 noVNC", "noVNC in RDP window"); }, value: "windowed" },
+  { get label() { return t("外部 Viewer", "External viewer"); }, value: "external" },
+  { get label() { return t("自定义客户端", "Custom client"); }, value: "custom" },
 ];
 
 const vncScaleModeOptions: Array<{ label: string; value: VncScaleMode }> = [
-  { label: "适应窗口", value: "fit" },
-  { label: "拉伸填满", value: "stretch" },
-  { label: "原始尺寸", value: "actual" },
+  { get label() { return t("适应窗口", "Fit window"); }, value: "fit" },
+  { get label() { return t("拉伸填满", "Stretch to fill"); }, value: "stretch" },
+  { get label() { return t("原始尺寸", "Actual size"); }, value: "actual" },
 ];
 
 const vncPerformanceOptions: Array<{ label: string; value: VncPerformancePreset }> = [
-  { label: "自动", value: "auto" },
-  { label: "画质优先", value: "quality" },
-  { label: "均衡", value: "balanced" },
-  { label: "低带宽", value: "low_bandwidth" },
+  { get label() { return t("自动", "Automatic"); }, value: "auto" },
+  { get label() { return t("画质优先", "High quality"); }, value: "quality" },
+  { get label() { return t("均衡", "Balanced"); }, value: "balanced" },
+  { get label() { return t("低带宽", "Low bandwidth"); }, value: "low_bandwidth" },
 ];
 
 const telnetEnterModeOptions: Array<{ label: string; value: TelnetEnterMode }> = [
@@ -286,21 +287,21 @@ const serialStopBitsOptions: Array<{ label: string; value: SerialStopBits }> = [
 ];
 
 const serialFlowControlOptions: Array<{ label: string; value: SerialFlowControl }> = [
-  { label: "无", value: "none" },
-  { label: "软件", value: "software" },
-  { label: "硬件", value: "hardware" },
+  { get label() { return t("无", "None"); }, value: "none" },
+  { get label() { return t("软件", "Software"); }, value: "software" },
+  { get label() { return t("硬件", "Hardware"); }, value: "hardware" },
 ];
 
 const rdpNlaOptions: Array<{ label: string; value: RdpNetworkLevelAuthentication }> = [
-  { label: "自动", value: "auto" },
-  { label: "启用", value: "enabled" },
-  { label: "禁用", value: "disabled" },
+  { get label() { return t("自动", "Automatic"); }, value: "auto" },
+  { get label() { return t("启用", "Enabled"); }, value: "enabled" },
+  { get label() { return t("禁用", "Disabled"); }, value: "disabled" },
 ];
 
 const rdpCertificateOptions: Array<{ label: string; value: RdpCertificatePolicy }> = [
-  { label: "警告后可继续", value: "prompt" },
-  { label: "信任证书错误", value: "trust" },
-  { label: "严格校验", value: "strict" },
+  { get label() { return t("警告后可继续", "Warn and allow"); }, value: "prompt" },
+  { get label() { return t("信任证书错误", "Ignore certificate errors"); }, value: "trust" },
+  { get label() { return t("严格校验", "Strict validation"); }, value: "strict" },
 ];
 
 export function ConnectionDialog({
@@ -332,7 +333,7 @@ export function ConnectionDialog({
   const busyRef = useRef(false);
   const groupOptions = useMemo(
     () => buildGroupOptions(groups, form.group || ""),
-    [form.group, groups],
+    [getLanguage(), form.group, groups],
   );
   const desktopPlatform = useMemo(() => resolveDesktopPlatform(), []);
   const platformCapabilities = useMemo(
@@ -347,7 +348,7 @@ export function ConnectionDialog({
     () => {
       const options: Array<{ label: string; value: RdpRenderMode }> = [];
       if (platformCapabilities.supportsEmbeddedRdp) {
-        options.push({ label: "内置宿主", value: "embedded" });
+        options.push({ label: t("内置宿主", "Built-in host"), value: "embedded" });
       }
       options.push({
         label: rdpExternalModeLabelForPlatform(desktopPlatform),
@@ -355,7 +356,7 @@ export function ConnectionDialog({
       });
       return options;
     },
-    [desktopPlatform, platformCapabilities.supportsEmbeddedRdp],
+    [getLanguage(), desktopPlatform, platformCapabilities.supportsEmbeddedRdp],
   );
   const rdpExternalModeNote = useMemo(
     () => rdpExternalModeNoteForPlatform(desktopPlatform),
@@ -369,22 +370,22 @@ export function ConnectionDialog({
   const isCharacterProtocol = isTelnet || isSerial;
   const dialogTabs: Array<[ConnectionDialogTab, string]> = isRdp
     ? [
-        ["basic", "基本"],
+        ["basic", t("基本", "General")],
         ["rdp", "RDP"],
-        ["advanced", "高级"],
+        ["advanced", t("高级", "Advanced")],
       ]
     : isVnc
       ? [
-          ["basic", "基本"],
+          ["basic", t("基本", "General")],
           ["vnc", "VNC"],
-          ["advanced", "高级"],
+          ["advanced", t("高级", "Advanced")],
         ]
       : isCharacterProtocol
-        ? [["basic", "基本"]]
+        ? [["basic", t("基本", "General")]]
     : [
-        ["basic", "基本"],
-        ["proxy", "网络路径"],
-        ["advanced", "高级"],
+        ["basic", t("基本", "General")],
+        ["proxy", t("网络路径", "Network")],
+        ["advanced", t("高级", "Advanced")],
       ];
   const [serialPorts, setSerialPorts] = useState<SerialPortEntry[]>([]);
   const [serialPortsLoading, setSerialPortsLoading] = useState(false);
@@ -459,8 +460,8 @@ export function ConnectionDialog({
     if (isCharacterProtocol) {
       setTestState("success");
       setFeedback({
-        detail: "Telnet 和串口会在打开标签页时建立运行时会话；当前表单会先保存为连接配置。",
-        title: "配置可保存",
+        detail: t("Telnet 和串口会在打开标签页时建立运行时会话；当前表单会先保存为连接配置。", "Save the profile now. Telnet and serial sessions start when you open a tab."),
+        title: t("配置可保存", "Ready to save"),
       });
       return;
     }
@@ -481,38 +482,36 @@ export function ConnectionDialog({
     setBusy(true);
     setTestState("running");
     setFeedback({
-      detail: "正在检查本机 RDP runner 能力，不会发起远程登录。",
-      title: "正在检查 RDP runner",
+      detail: t("正在检查本机 RDP runner 能力，不会发起远程登录。", "Checking the local RDP client without signing in remotely."),
+      title: t("正在检查 RDP runner", "Checking RDP client"),
     });
 
     try {
       if (!hasTauriRuntime()) {
         setTestState("success");
         setFeedback({
-          detail: "浏览器预览模式使用静态 runner 状态，桌面运行时会执行真实探测。",
-          title: "RDP runner 预览可用",
+          detail: t("浏览器预览模式使用静态 runner 状态，桌面运行时会执行真实探测。", "Preview uses sample client status. The desktop app checks the installed client."),
+          title: t("RDP runner 预览可用", "RDP preview available"),
         });
         return;
       }
       const result = await rdpTestRunner((form.rdp || defaultRdpConfig).runner);
       if (result.default_runner) {
-        const availabilityDetail = `${formatRdpRunnerKind(result.default_runner)} 可用。${
-          result.supports_embedded
-            ? "当前平台支持嵌入式会话。"
-            : "嵌入式 host 暂不可用时会自动外部启动。"
-        }`;
+        const availabilityDetail = t("{0} 可用。{1}", "{0} available. {1}", formatRdpRunnerKind(result.default_runner), result.supports_embedded
+            ? t("当前平台支持嵌入式会话。", "Embedded sessions supported.")
+            : t("嵌入式 host 暂不可用时会自动外部启动。", "An external client will open if the embedded host is unavailable."));
         setTestState("success");
         setFeedback({
           detail: result.setup_hint
             ? `${availabilityDetail}${result.setup_hint}`
             : availabilityDetail,
-          title: "RDP runner 检查通过",
+          title: t("RDP runner 检查通过", "RDP client ready"),
         });
       } else {
         setTestState("error");
         setFeedback({
-          detail: result.setup_hint || "未找到可用 RDP runner，请确认系统远程桌面组件可用。",
-          title: "未找到可用 RDP runner",
+          detail: result.setup_hint || t("未找到可用 RDP runner，请确认系统远程桌面组件可用。", "No RDP client found. Check your remote desktop installation."),
+          title: t("未找到可用 RDP runner", "No RDP client found"),
         });
       }
     } catch (nextError) {
@@ -529,16 +528,16 @@ export function ConnectionDialog({
     setBusy(true);
     setTestState("running");
     setFeedback({
-      detail: "正在检查本机 VNC runner 能力，不会发起远程登录。",
-      title: "正在检查 VNC runner",
+      detail: t("正在检查本机 VNC runner 能力，不会发起远程登录。", "Checking the local VNC client without signing in remotely."),
+      title: t("正在检查 VNC runner", "Checking VNC client"),
     });
 
     try {
       if (!hasTauriRuntime()) {
         setTestState("success");
         setFeedback({
-          detail: "浏览器预览模式使用静态 runner 状态，桌面运行时会执行真实探测。",
-          title: "VNC runner 预览可用",
+          detail: t("浏览器预览模式使用静态 runner 状态，桌面运行时会执行真实探测。", "Preview uses sample client status. The desktop app checks the installed client."),
+          title: t("VNC runner 预览可用", "VNC preview available"),
         });
         return;
       }
@@ -546,16 +545,14 @@ export function ConnectionDialog({
       if (result.default_runner) {
         setTestState("success");
         setFeedback({
-          detail: `${formatVncRunnerKind(result.default_runner)} 可用。${
-            result.supports_embedded ? "当前平台支持内嵌 noVNC 会话。" : "可使用外部 viewer。"
-          }`,
-          title: "VNC runner 检查通过",
+          detail: t("{0} 可用。{1}", "{0} available. {1}", formatVncRunnerKind(result.default_runner), result.supports_embedded ? t("当前平台支持内嵌 noVNC 会话。", "Embedded noVNC supported.") : t("可使用外部 viewer。", "External viewers supported.")),
+          title: t("VNC runner 检查通过", "VNC client ready"),
         });
       } else {
         setTestState("error");
         setFeedback({
-          detail: result.setup_hint || "未找到可用 VNC runner，请确认 noVNC 或外部 viewer 配置可用。",
-          title: "未找到可用 VNC runner",
+          detail: result.setup_hint || t("未找到可用 VNC runner，请确认 noVNC 或外部 viewer 配置可用。", "No VNC client found. Check noVNC or external viewer settings."),
+          title: t("未找到可用 VNC runner", "No VNC client found"),
         });
       }
     } catch (nextError) {
@@ -578,9 +575,9 @@ export function ConnectionDialog({
     setFeedback({
       detail:
         feedback.hostKeyDecision === "changed"
-          ? "正在更新本机保存的主机密钥信任，然后继续测试。"
-          : "正在保存本机主机密钥信任，然后继续测试。",
-      title: "正在确认主机密钥",
+          ? t("正在更新本机保存的主机密钥信任，然后继续测试。", "Updating trusted host key before resuming the test.")
+          : t("正在保存本机主机密钥信任，然后继续测试。", "Saving trusted host key before resuming the test."),
+      title: t("正在确认主机密钥", "Verifying host key"),
     });
     setTestState("running");
 
@@ -603,8 +600,8 @@ export function ConnectionDialog({
     busyRef.current = true;
     setBusy(true);
     setFeedback({
-      detail: "测试会复用当前表单配置，不会打开终端。",
-      title: `${formatAddress(input)} 正在检查`,
+      detail: t("测试会复用当前表单配置，不会打开终端。", "Test these settings without opening a terminal."),
+      title: t("{0} 正在检查", "Checking {0}", formatAddress(input)),
     });
     setTestState("running");
 
@@ -612,8 +609,8 @@ export function ConnectionDialog({
       await onTest(input);
       setTestState("success");
       setFeedback({
-        detail: "当前配置可以继续保存。",
-        title: "连接测试通过",
+        detail: t("当前配置可以继续保存。", "You can save these settings."),
+        title: t("连接测试通过", "Connection test passed"),
       });
     } catch (nextError) {
       setActiveTab(tabForError(nextError));
@@ -732,30 +729,30 @@ export function ConnectionDialog({
               <header className="dialog-head">
                 <div className="dialog-title-group">
                   <Dialog.Title asChild>
-                    <strong>{duplicate ? "复制连接" : connection ? "编辑连接" : "新增连接"}</strong>
+                    <strong>{duplicate ? t("复制连接", "Duplicate connection") : connection ? t("编辑连接", "Edit connection") : t("新增连接", "Add connection")}</strong>
                   </Dialog.Title>
                   <Dialog.Description className="dialog-subtitle">
                     {form.host
                       ? formatAddress(form)
                       : isRdp
-                        ? "保存一条可跨平台启动的 RDP 连接配置。"
+                        ? t("保存一条可跨平台启动的 RDP 连接配置。", "Save a cross-platform RDP connection.")
                         : isVnc
-                          ? "保存一条 noVNC 或外部 viewer VNC 连接配置。"
+                          ? t("保存一条 noVNC 或外部 viewer VNC 连接配置。", "Save a VNC connection for noVNC or an external viewer.")
                           : isTelnet
-                            ? "保存一条 Telnet 字符终端连接配置。"
+                            ? t("保存一条 Telnet 字符终端连接配置。", "Save a Telnet terminal connection.")
                             : isSerial
-                              ? "保存一条串口字符终端连接配置。"
-                              : "保存一条可维护的 SSH 连接配置。"}
+                              ? t("保存一条串口字符终端连接配置。", "Save a serial terminal connection.")
+                              : t("保存一条可维护的 SSH 连接配置。", "Save an SSH connection.")}
                   </Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
-                  <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                  <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                     <X className="ui-icon" aria-hidden="true" />
                   </button>
                 </Dialog.Close>
               </header>
 
-              <div className="protocol-switch" aria-label="连接协议">
+              <div className="protocol-switch" aria-label={t("连接协议", "Protocol")}>
                 {protocolOptions.map((item) => {
                   const Icon = item.icon;
                   const active = protocol === item.value;
@@ -774,7 +771,7 @@ export function ConnectionDialog({
                 })}
               </div>
 
-              <nav className="connection-dialog-tabs" aria-label="连接配置页签">
+              <nav className="connection-dialog-tabs" aria-label={t("连接配置页签", "Connection tabs")}>
                 {dialogTabs.map(([id, label]) => (
                   <button
                     className={activeTab === id ? "active" : ""}
@@ -817,29 +814,29 @@ export function ConnectionDialog({
                       {feedback.rawMessage && testState !== "host-key" ? (
                         <>
                           {" "}
-                          原因：<code>{feedback.rawMessage}</code>
+                          {t("原因：", "Reason: ")}<code>{feedback.rawMessage}</code>
                         </>
                       ) : null}
                     </span>
                     {feedback.hostKey ? (
                       <dl className="fb-host-key">
                         <div>
-                          <dt>主机</dt>
+                          <dt>{t("主机", "Host")}</dt>
                           <dd>{feedback.hostKey.host}:{feedback.hostKey.port.toString()}</dd>
                         </div>
                         <div>
-                          <dt>算法</dt>
+                          <dt>{t("算法", "Algorithm")}</dt>
                           <dd>{feedback.hostKey.key_algorithm}</dd>
                         </div>
                         {feedback.oldHostKeyFingerprint ? (
                           <div>
-                            <dt>已保存指纹</dt>
+                            <dt>{t("已保存指纹", "Saved fingerprint")}</dt>
                             <dd>{feedback.oldHostKeyFingerprint}</dd>
                           </div>
                         ) : null}
                         <div>
                           <dt>
-                            {feedback.oldHostKeyFingerprint ? "当前指纹" : "SHA256 指纹"}
+                            {feedback.oldHostKeyFingerprint ? t("当前指纹", "Current fingerprint") : t("SHA256 指纹", "SHA256 fingerprint")}
                           </dt>
                           <dd>{feedback.hostKey.fingerprint_sha256}</dd>
                         </div>
@@ -854,7 +851,7 @@ export function ConnectionDialog({
                           onClick={testConnection}
                         >
                           <RefreshCw className="ui-icon" aria-hidden="true" />
-                          <span>重试</span>
+                          <span>{t("重试", "Retry")}</span>
                         </button>
                       </div>
                     ) : null}
@@ -869,8 +866,8 @@ export function ConnectionDialog({
                           <RefreshCw className="ui-icon" aria-hidden="true" />
                           <span>
                             {feedback.hostKeyDecision === "changed"
-                              ? "更新信任并继续测试"
-                              : "信任并继续测试"}
+                              ? t("更新信任并继续测试", "Update trust and test")
+                              : t("信任并继续测试", "Trust and test")}
                           </span>
                         </button>
                       </div>
@@ -888,7 +885,7 @@ export function ConnectionDialog({
                       type="button"
                       onClick={() => setDeleteConfirmOpen(true)}
                     >
-                      删除
+                      {t("删除", "Delete")}
                     </button>
                   ) : null}
                   <button
@@ -897,17 +894,17 @@ export function ConnectionDialog({
                     type="button"
                     onClick={testConnection}
                   >
-                    {isRdp || isVnc ? "检查 Runner" : isCharacterProtocol ? "检查配置" : "测试连接"}
+                    {isRdp || isVnc ? t("检查 Runner", "Check client") : isCharacterProtocol ? t("检查配置", "Check settings") : t("测试连接", "Test connection")}
                   </button>
                 </div>
                 <div className="dialog-action-right">
                   <Dialog.Close asChild>
                     <button disabled={busy} type="button">
-                      取消
+                      {t("取消", "Cancel")}
                     </button>
                   </Dialog.Close>
                   <button className="primary-button" disabled={busy} type="submit">
-                    {duplicate ? "创建副本" : connection ? "保存连接" : "创建连接"}
+                    {duplicate ? t("创建副本", "Create copy") : connection ? t("保存连接", "Save connection") : t("创建连接", "Create connection")}
                   </button>
                 </div>
               </footer>
@@ -918,10 +915,10 @@ export function ConnectionDialog({
 
       {connection && !duplicate ? (
         <ConfirmDialog
-          confirmLabel="删除"
-          description={`确认删除连接“${connection.name}”吗？这个操作无法撤销。`}
+          confirmLabel={t("删除", "Delete")}
+          description={t("确认删除连接“{0}”吗？这个操作无法撤销。", "Delete “{0}”? This cannot be undone.", connection.name)}
           open={deleteConfirmOpen}
-          title="删除连接"
+          title={t("删除连接", "Delete connection")}
           onConfirm={remove}
           onOpenChange={setDeleteConfirmOpen}
         />
@@ -944,21 +941,21 @@ export function ConnectionDialog({
         <div className="connection-dialog-fields">
           <div className={`form-grid ${showGroupField ? "form-grid-wide" : "form-grid-single"}`}>
             <label>
-              <span>名称（可以为空）</span>
+              <span>{t("名称（可以为空）", "Name (optional)")}</span>
               <input
                 value={form.name || ""}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="例如：交换机 Telnet"
+                placeholder={t("例如：交换机 Telnet", "e.g. Switch Telnet")}
               />
             </label>
             {showGroupField ? (
               <label>
-                <span>分组</span>
+                <span>{t("分组", "Group")}</span>
                 <AppSelect
-                  ariaLabel="分组"
+                  ariaLabel={t("分组", "Group")}
                   value={form.group || ""}
                   options={[
-                    { label: "不分组", value: "" },
+                    { label: t("不分组", "No group"), value: "" },
                     ...groupOptions.map((group) => ({
                       label: group.label,
                       value: group.value,
@@ -971,16 +968,16 @@ export function ConnectionDialog({
           </div>
           <div className="form-grid">
             <label>
-              <span>主机</span>
+              <span>{t("主机", "Host")}</span>
               <input
                 required
                 value={form.host}
                 onChange={(event) => setForm({ ...form, host: event.target.value })}
-                placeholder="请输入主机地址"
+                placeholder={t("请输入主机地址", "Enter host address")}
               />
             </label>
             <label>
-              <span>端口</span>
+              <span>{t("端口", "Port")}</span>
               <input
                 inputMode="numeric"
                 required
@@ -993,9 +990,9 @@ export function ConnectionDialog({
           </div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>回车模式</span>
+              <span>{t("回车模式", "Enter key")}</span>
               <AppSelect
-                ariaLabel="回车模式"
+                ariaLabel={t("回车模式", "Enter key")}
                 value={telnet.enter_mode}
                 options={telnetEnterModeOptions}
                 onChange={(enterMode) =>
@@ -1007,9 +1004,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>退格模式</span>
+              <span>{t("退格模式", "Backspace key")}</span>
               <AppSelect
-                ariaLabel="退格模式"
+                ariaLabel={t("退格模式", "Backspace key")}
                 value={telnet.backspace_mode}
                 options={backspaceModeOptions}
                 onChange={(backspaceMode) =>
@@ -1022,12 +1019,12 @@ export function ConnectionDialog({
             </label>
           </div>
           <label>
-            <span>说明</span>
+            <span>{t("说明", "Notes")}</span>
             <textarea
               rows={3}
               value={form.notes || ""}
               onChange={(event) => setForm({ ...form, notes: event.target.value })}
-              placeholder="可记录设备型号、网络区域、登录提示等。"
+              placeholder={t("可记录设备型号、网络区域、登录提示等。", "Device model, network zone or login instructions")}
             />
           </label>
         </div>
@@ -1045,7 +1042,7 @@ export function ConnectionDialog({
           : [
               {
                 disabled: true,
-                label: serialPortsLoading ? "正在读取串口" : "暂无可用串口",
+                label: serialPortsLoading ? t("正在读取串口", "Reading ports") : t("暂无可用串口", "No serial ports available"),
                 value: "",
               },
             ];
@@ -1053,21 +1050,21 @@ export function ConnectionDialog({
         <div className="connection-dialog-fields">
           <div className={`form-grid ${showGroupField ? "form-grid-wide" : "form-grid-single"}`}>
             <label>
-              <span>名称（可以为空）</span>
+              <span>{t("名称（可以为空）", "Name (optional)")}</span>
               <input
                 value={form.name || ""}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="例如：开发板 Console"
+                placeholder={t("例如：开发板 Console", "e.g. Board console")}
               />
             </label>
             {showGroupField ? (
               <label>
-                <span>分组</span>
+                <span>{t("分组", "Group")}</span>
                 <AppSelect
-                  ariaLabel="分组"
+                  ariaLabel={t("分组", "Group")}
                   value={form.group || ""}
                   options={[
-                    { label: "不分组", value: "" },
+                    { label: t("不分组", "No group"), value: "" },
                     ...groupOptions.map((group) => ({
                       label: group.label,
                       value: group.value,
@@ -1080,9 +1077,9 @@ export function ConnectionDialog({
           </div>
           <div className="credential-select-row">
             <label>
-              <span>串口</span>
+              <span>{t("串口", "Serial")}</span>
               <AppSelect
-                ariaLabel="串口"
+                ariaLabel={t("串口", "Serial")}
                 disabled={serialPortsLoading || serialPorts.length === 0}
                 value={serial.port_name}
                 options={serialPortOptions}
@@ -1103,12 +1100,12 @@ export function ConnectionDialog({
               onClick={() => void refreshSerialPorts()}
             >
               <RefreshCw className={`ui-icon ${serialPortsLoading ? "spin" : ""}`} aria-hidden="true" />
-              刷新
+              {t("刷新", "Refresh")}
             </button>
           </div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>波特率</span>
+              <span>{t("波特率", "Baud rate")}</span>
               <input
                 inputMode="numeric"
                 required
@@ -1125,9 +1122,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>退格模式</span>
+              <span>{t("退格模式", "Backspace key")}</span>
               <AppSelect
-                ariaLabel="退格模式"
+                ariaLabel={t("退格模式", "Backspace key")}
                 value={serial.backspace_mode}
                 options={backspaceModeOptions}
                 onChange={(backspaceMode) =>
@@ -1141,9 +1138,9 @@ export function ConnectionDialog({
           </div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>数据位</span>
+              <span>{t("数据位", "Data bits")}</span>
               <AppSelect
-                ariaLabel="数据位"
+                ariaLabel={t("数据位", "Data bits")}
                 value={serial.data_bits}
                 options={serialDataBitsOptions}
                 onChange={(dataBits) =>
@@ -1152,9 +1149,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>校验位</span>
+              <span>{t("校验位", "Parity")}</span>
               <AppSelect
-                ariaLabel="校验位"
+                ariaLabel={t("校验位", "Parity")}
                 value={serial.parity}
                 options={serialParityOptions}
                 onChange={(parity) =>
@@ -1165,9 +1162,9 @@ export function ConnectionDialog({
           </div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>停止位</span>
+              <span>{t("停止位", "Stop bits")}</span>
               <AppSelect
-                ariaLabel="停止位"
+                ariaLabel={t("停止位", "Stop bits")}
                 value={serial.stop_bits}
                 options={serialStopBitsOptions}
                 onChange={(stopBits) =>
@@ -1176,9 +1173,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>流控</span>
+              <span>{t("流控", "Flow control")}</span>
               <AppSelect
-                ariaLabel="流控"
+                ariaLabel={t("流控", "Flow control")}
                 value={serial.flow_control}
                 options={serialFlowControlOptions}
                 onChange={(flowControl) =>
@@ -1191,12 +1188,12 @@ export function ConnectionDialog({
             <p className="connection-dialog-note">{serialPortsError}</p>
           ) : null}
           <label>
-            <span>说明</span>
+            <span>{t("说明", "Notes")}</span>
             <textarea
               rows={3}
               value={form.notes || ""}
               onChange={(event) => setForm({ ...form, notes: event.target.value })}
-              placeholder="可记录设备型号、线缆、调试用途等。"
+              placeholder={t("可记录设备型号、线缆、调试用途等。", "Device model, cable or debugging notes")}
             />
           </label>
         </div>
@@ -1208,21 +1205,21 @@ export function ConnectionDialog({
         <div className="connection-dialog-fields">
           <div className={`form-grid ${showGroupField ? "form-grid-wide" : "form-grid-single"}`}>
             <label>
-              <span>名称（可以为空）</span>
+              <span>{t("名称（可以为空）", "Name (optional)")}</span>
               <input
               value={form.name || ""}
               onChange={(event) => setForm({ ...form, name: event.target.value })}
-              placeholder={isRdp ? "例如：办公 Windows" : "例如：Linux 图形桌面"}
+              placeholder={isRdp ? t("例如：办公 Windows", "e.g. Office Windows") : t("例如：Linux 图形桌面", "e.g. Linux desktop")}
             />
             </label>
             {showGroupField ? (
               <label>
-                <span>分组</span>
+                <span>{t("分组", "Group")}</span>
                 <AppSelect
-                  ariaLabel="分组"
+                  ariaLabel={t("分组", "Group")}
                   value={form.group || ""}
                   options={[
-                    { label: "不分组", value: "" },
+                    { label: t("不分组", "No group"), value: "" },
                     ...groupOptions.map((group) => ({
                       label: group.label,
                       value: group.value,
@@ -1236,16 +1233,16 @@ export function ConnectionDialog({
 
           <div className="form-grid">
             <label>
-              <span>主机</span>
+              <span>{t("主机", "Host")}</span>
               <input
                 required
                 value={form.host}
                 onChange={(event) => setForm({ ...form, host: event.target.value })}
-                placeholder="请输入主机地址"
+                placeholder={t("请输入主机地址", "Enter host address")}
               />
             </label>
             <label>
-              <span>端口</span>
+              <span>{t("端口", "Port")}</span>
               <input
                 inputMode="numeric"
                 required
@@ -1259,9 +1256,9 @@ export function ConnectionDialog({
 
           <div className="form-grid form-grid-wide">
             <label>
-              <span>账号来源</span>
+              <span>{t("账号来源", "Credentials")}</span>
               <AppSelect
-                ariaLabel="账号来源"
+                ariaLabel={t("账号来源", "Credentials")}
                 value={credentialMode}
                 options={credentialModeOptions}
                 onChange={(credentialMode) =>
@@ -1283,12 +1280,12 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>{isRdp ? "域" : "用户名"}</span>
+              <span>{isRdp ? t("域", "Domain") : t("用户名", "Username")}</span>
               {isRdp ? (
                 <input
                   value={rdp.domain || ""}
                   onChange={(event) => updateRdp({ domain: event.target.value })}
-                  placeholder="可选"
+                  placeholder={t("可选", "Optional")}
                 />
               ) : (
                 <input
@@ -1305,14 +1302,14 @@ export function ConnectionDialog({
           {credentialMode === "saved" ? (
             <div className="credential-select-row">
               <label>
-                <span>选择账号</span>
+                <span>{t("选择账号", "Select account")}</span>
                 <AppSelect
-                  ariaLabel="选择账号"
+                  ariaLabel={t("选择账号", "Select account")}
                   value={form.credential_id || ""}
                   options={[
-                    { label: "选择密码账号", value: "" },
+                    { label: t("选择密码账号", "Select password account"), value: "" },
                     ...passwordCredentials.map((credential) => ({
-                      label: `${credential.name}${credential.username ? `（${credential.username}）` : ""} · 密码`,
+                      label: t("{0}{1} · 密码", "{0}{1} · Password", credential.name, credential.username ? `（${credential.username}）` : ""),
                       value: credential.id,
                     })),
                   ]}
@@ -1332,7 +1329,7 @@ export function ConnectionDialog({
                 type="button"
                 onClick={onManageCredentials}
               >
-                管理
+                {t("管理", "Manage")}
               </button>
             </div>
           ) : null}
@@ -1341,19 +1338,19 @@ export function ConnectionDialog({
             <div className="form-grid form-grid-wide">
               {isRdp ? (
                 <label>
-                  <span>用户名</span>
+                  <span>{t("用户名", "Username")}</span>
                   <input
                     required
                     {...usernameInputAttributes}
                     value={form.username}
                     onChange={(event) => setForm({ ...form, username: event.target.value })}
-                    placeholder="请输入用户名"
+                    placeholder={t("请输入用户名", "Enter username")}
                   />
                 </label>
               ) : null}
               {credentialMode === "inline" ? (
                 <label>
-                  <span>密码</span>
+                  <span>{t("密码", "Password")}</span>
                   <div className="input-with-toggle">
                     <input
                       type={showPassword ? "text" : "password"}
@@ -1368,8 +1365,8 @@ export function ConnectionDialog({
                       }
                       placeholder={
                         connection?.id && !form.inline_password
-                          ? "已保存，留空保留"
-                          : `输入 ${desktopProtocolName} 密码`
+                          ? t("已保存，留空保留", "Leave blank to keep saved value")
+                          : t("输入 {0} 密码", "Enter {0} password", desktopProtocolName)
                       }
                     />
                     {allowPasswordReveal ? (
@@ -1377,7 +1374,7 @@ export function ConnectionDialog({
                         className="field-toggle"
                         type="button"
                         disabled={revealBusy}
-                        aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                        aria-label={showPassword ? t("隐藏密码", "Hide password") : t("显示密码", "Show password")}
                         onClick={() => void toggleInlinePasswordVisibility()}
                       >
                         {showPassword ? (
@@ -1396,24 +1393,24 @@ export function ConnectionDialog({
           {credentialMode === "prompt" ? (
             <p className="connection-dialog-note">
               {isRdp
-                ? "连接时由系统 RDP 客户端提示凭据；内嵌模式也会保留这个安全兜底。"
-                : "连接时由 noVNC 安全提示凭据；保存连接本身不会写入密码。"}
+                ? t("连接时由系统 RDP 客户端提示凭据；内嵌模式也会保留这个安全兜底。", "The system RDP client prompts for credentials when connecting, including in embedded mode.")
+                : t("连接时由 noVNC 安全提示凭据；保存连接本身不会写入密码。", "noVNC prompts for credentials when connecting. No password is saved.")}
             </p>
           ) : (
             <p className="connection-dialog-note">
               {isRdp
-                ? "保存的 RDP 密码只进入 MXterm vault，并且仅在 Windows 内嵌 ActiveX 模式中内存注入；外部 runner 仍会提示凭据。"
-                : "保存的 VNC 密码只进入 MXterm vault，并且仅在 noVNC 内嵌或 RDP 窗口模式中以内存字段传入；外部 viewer 仍会提示凭据。"}
+                ? t("保存的 RDP 密码只进入 MXterm vault，并且仅在 Windows 内嵌 ActiveX 模式中内存注入；外部 runner 仍会提示凭据。", "Only the MXterm vault stores RDP passwords. Windows embedded ActiveX receives them in memory. External clients prompt separately.")
+                : t("保存的 VNC 密码只进入 MXterm vault，并且仅在 noVNC 内嵌或 RDP 窗口模式中以内存字段传入；外部 viewer 仍会提示凭据。", "Only the MXterm vault stores VNC passwords. Embedded and RDP window modes pass them to noVNC in memory. External viewers prompt separately.")}
             </p>
           )}
 
           <label>
-            <span>说明</span>
+            <span>{t("说明", "Notes")}</span>
             <textarea
               rows={3}
               value={form.notes || ""}
               onChange={(event) => setForm({ ...form, notes: event.target.value })}
-              placeholder="可记录用途、环境、连接注意事项。"
+              placeholder={t("可记录用途、环境、连接注意事项。", "Purpose, environment or connection notes")}
             />
           </label>
         </div>
@@ -1425,21 +1422,21 @@ export function ConnectionDialog({
         {/* 目标：名称/分组、主机/端口 平铺，无分组标题 */}
         <div className={`form-grid ${showGroupField ? "form-grid-wide" : "form-grid-single"}`}>
           <label>
-            <span>名称（可以为空）</span>
+            <span>{t("名称（可以为空）", "Name (optional)")}</span>
             <input
               value={form.name || ""}
               onChange={(event) => setForm({ ...form, name: event.target.value })}
-              placeholder="例如：生产跳板"
+              placeholder={t("例如：生产跳板", "e.g. Production bastion")}
             />
           </label>
           {showGroupField ? (
             <label>
-              <span>分组</span>
+              <span>{t("分组", "Group")}</span>
               <AppSelect
-                ariaLabel="分组"
+                ariaLabel={t("分组", "Group")}
                 value={form.group || ""}
                 options={[
-                  { label: "不分组", value: "" },
+                  { label: t("不分组", "No group"), value: "" },
                   ...groupOptions.map((group) => ({
                     label: group.label,
                     value: group.value,
@@ -1453,16 +1450,16 @@ export function ConnectionDialog({
 
         <div className="form-grid">
           <label>
-            <span>主机</span>
+            <span>{t("主机", "Host")}</span>
             <input
               required
               value={form.host}
               onChange={(event) => setForm({ ...form, host: event.target.value })}
-              placeholder="请输入主机地址"
+              placeholder={t("请输入主机地址", "Enter host address")}
             />
           </label>
           <label>
-            <span>端口</span>
+            <span>{t("端口", "Port")}</span>
             <input
               inputMode="numeric"
               required
@@ -1480,9 +1477,9 @@ export function ConnectionDialog({
             {/* 账号来源 + 认证方式 并排 */}
             <div className="form-grid form-grid-wide">
               <label>
-                <span>账号来源</span>
+                <span>{t("账号来源", "Credentials")}</span>
                 <AppSelect
-                  ariaLabel="账号来源"
+                  ariaLabel={t("账号来源", "Credentials")}
                   value={credentialMode}
                   options={credentialModeOptions}
                   onChange={(credentialMode) =>
@@ -1494,9 +1491,9 @@ export function ConnectionDialog({
                 />
               </label>
               <label>
-                <span>认证方式</span>
+                <span>{t("认证方式", "Authentication")}</span>
                 <AppSelect
-                  ariaLabel="认证方式"
+                  ariaLabel={t("认证方式", "Authentication")}
                   value={inlineAuthKind}
                   options={authKindOptions}
                   onChange={changeInlineAuthKind}
@@ -1508,17 +1505,17 @@ export function ConnectionDialog({
             {inlineAuthKind === "password" ? (
               <div className="form-grid form-grid-wide">
                 <label>
-                  <span>用户名</span>
+                  <span>{t("用户名", "Username")}</span>
                   <input
                     required
                     {...usernameInputAttributes}
                     value={form.username}
                     onChange={(event) => setForm({ ...form, username: event.target.value })}
-                    placeholder="请输入用户名"
+                    placeholder={t("请输入用户名", "Enter username")}
                   />
                 </label>
                 <label>
-                  <span>密码</span>
+                  <span>{t("密码", "Password")}</span>
                   <div className="input-with-toggle">
                     <input
                       type={showPassword ? "text" : "password"}
@@ -1532,8 +1529,8 @@ export function ConnectionDialog({
                       }
                       placeholder={
                         connection?.id && !form.inline_password
-                          ? "已保存，留空保留"
-                          : "输入密码"
+                          ? t("已保存，留空保留", "Leave blank to keep saved value")
+                          : t("输入密码", "Enter password")
                       }
                     />
                     {allowPasswordReveal ? (
@@ -1541,7 +1538,7 @@ export function ConnectionDialog({
                         className="field-toggle"
                         type="button"
                         disabled={revealBusy}
-                        aria-label={showPassword ? "隐藏密码" : "显示密码"}
+                        aria-label={showPassword ? t("隐藏密码", "Hide password") : t("显示密码", "Show password")}
                         onClick={() => void toggleInlinePasswordVisibility()}
                       >
                         {showPassword ? (
@@ -1556,13 +1553,13 @@ export function ConnectionDialog({
               </div>
             ) : (
               <label>
-                <span>用户名</span>
+                <span>{t("用户名", "Username")}</span>
                 <input
                   required
                   {...usernameInputAttributes}
                   value={form.username}
                   onChange={(event) => setForm({ ...form, username: event.target.value })}
-                  placeholder="请输入用户名"
+                  placeholder={t("请输入用户名", "Enter username")}
                 />
               </label>
             )}
@@ -1571,7 +1568,7 @@ export function ConnectionDialog({
             {inlineAuthKind === "private_key" ? (
               <>
                 <label>
-                  <span>私钥路径</span>
+                  <span>{t("私钥路径", "Private key path")}</span>
                   <input
                     value={form.inline_private_key_path || ""}
                     onChange={(event) =>
@@ -1581,7 +1578,7 @@ export function ConnectionDialog({
                   />
                 </label>
                 <label>
-                  <span>私钥口令</span>
+                  <span>{t("私钥口令", "Key passphrase")}</span>
                   <div className="input-with-toggle">
                     <input
                       type={showPassphrase ? "text" : "password"}
@@ -1595,8 +1592,8 @@ export function ConnectionDialog({
                       }
                       placeholder={
                         connection?.id && !form.inline_private_key_passphrase
-                          ? "已保存，留空保留"
-                          : "输入私钥口令"
+                          ? t("已保存，留空保留", "Leave blank to keep saved value")
+                          : t("输入私钥口令", "Enter passphrase")
                       }
                     />
                     {allowPasswordReveal ? (
@@ -1604,7 +1601,7 @@ export function ConnectionDialog({
                         className="field-toggle"
                         type="button"
                         disabled={revealBusy}
-                        aria-label={showPassphrase ? "隐藏私钥口令" : "显示私钥口令"}
+                        aria-label={showPassphrase ? t("隐藏私钥口令", "Hide passphrase") : t("显示私钥口令", "Show passphrase")}
                         onClick={() => void toggleInlinePassphraseVisibility()}
                       >
                         {showPassphrase ? (
@@ -1624,9 +1621,9 @@ export function ConnectionDialog({
         {credentialMode === "saved" ? (
           <>
             <label>
-              <span>账号来源</span>
+              <span>{t("账号来源", "Credentials")}</span>
               <AppSelect
-                ariaLabel="账号来源"
+                ariaLabel={t("账号来源", "Credentials")}
                 value={credentialMode}
                 options={credentialModeOptions}
                 onChange={(credentialMode) =>
@@ -1639,15 +1636,15 @@ export function ConnectionDialog({
             </label>
             <div className="credential-select-row">
               <label>
-                <span>选择账号</span>
+                <span>{t("选择账号", "Select account")}</span>
                 <AppSelect
-                  ariaLabel="选择账号"
+                  ariaLabel={t("选择账号", "Select account")}
                   value={form.credential_id || ""}
                   options={[
-                    { label: "选择账号", value: "" },
+                    { label: t("选择账号", "Select account"), value: "" },
                     ...credentials.map((credential) => ({
                       label: `${credential.name}${credential.username ? `（${credential.username}）` : ""} · ${
-                        credential.kind === "password" ? "密码" : "私钥"
+                        credential.kind === "password" ? t("密码", "Password") : t("私钥", "Private key")
                       }`,
                       value: credential.id,
                     })),
@@ -1660,7 +1657,7 @@ export function ConnectionDialog({
                 type="button"
                 onClick={onManageCredentials}
               >
-                管理
+                {t("管理", "Manage")}
               </button>
             </div>
           </>
@@ -1669,9 +1666,9 @@ export function ConnectionDialog({
         {credentialMode === "prompt" ? (
           <>
             <label>
-              <span>账号来源</span>
+              <span>{t("账号来源", "Credentials")}</span>
               <AppSelect
-                ariaLabel="账号来源"
+                ariaLabel={t("账号来源", "Credentials")}
                 value={credentialMode}
                 options={credentialModeOptions}
                 onChange={(credentialMode) =>
@@ -1683,19 +1680,19 @@ export function ConnectionDialog({
               />
             </label>
             <p className="connection-dialog-note">
-              连接时弹出密码或私钥输入，不在本机保存认证材料。
+              {t("连接时弹出密码或私钥输入，不在本机保存认证材料。", "Enter a password or private key when connecting. Credentials are not saved locally.")}
             </p>
           </>
         ) : null}
 
         {/* 备注 */}
         <label>
-          <span>说明</span>
+          <span>{t("说明", "Notes")}</span>
           <textarea
             rows={3}
             value={form.notes || ""}
             onChange={(event) => setForm({ ...form, notes: event.target.value })}
-            placeholder="可记录用途、环境、连接注意事项。"
+            placeholder={t("可记录用途、环境、连接注意事项。", "Purpose, environment or connection notes")}
           />
         </label>
       </div>
@@ -1711,12 +1708,12 @@ export function ConnectionDialog({
 
     return (
       <section className="dialog-section dialog-section-last">
-        <div className="dialog-section-title">网络路径</div>
+        <div className="dialog-section-title">{t("网络路径", "Network")}</div>
 
         <label>
-          <span>连接方式</span>
+          <span>{t("连接方式", "Connection type")}</span>
           <AppSelect
-            ariaLabel="连接方式"
+            ariaLabel={t("连接方式", "Connection type")}
             value={networkPathMode}
             options={networkPathOptions}
             onChange={(mode) => {
@@ -1744,9 +1741,9 @@ export function ConnectionDialog({
         {networkPathMode === "proxy" ? (
           <>
             <label>
-              <span>代理类型</span>
+              <span>{t("代理类型", "Proxy type")}</span>
               <AppSelect
-                ariaLabel="代理类型"
+                ariaLabel={t("代理类型", "Proxy type")}
                 value={proxy.kind === "none" ? "http_connect" : proxy.kind}
                 options={proxyKindOptions}
                 onChange={(proxyKind) =>
@@ -1764,7 +1761,7 @@ export function ConnectionDialog({
 
             <div className="form-grid">
               <label>
-                <span>代理主机</span>
+                <span>{t("代理主机", "Proxy host")}</span>
                 <input
                   value={proxy.host || ""}
                   onChange={(event) =>
@@ -1778,7 +1775,7 @@ export function ConnectionDialog({
                 />
               </label>
               <label>
-                <span>代理端口</span>
+                <span>{t("代理端口", "Proxy port")}</span>
                 <input
                   inputMode="numeric"
                   value={(proxy.port || "").toString()}
@@ -1796,7 +1793,7 @@ export function ConnectionDialog({
 
             <div className="form-grid form-grid-wide">
               <label>
-                <span>代理用户名</span>
+                <span>{t("代理用户名", "Proxy username")}</span>
                 <input
                   {...usernameInputAttributes}
                   value={proxy.username || ""}
@@ -1810,7 +1807,7 @@ export function ConnectionDialog({
                 />
               </label>
               <label>
-                <span>代理密码</span>
+                <span>{t("代理密码", "Proxy password")}</span>
                 <div className="input-with-toggle">
                   <input
                     type={showProxyPassword ? "text" : "password"}
@@ -1826,7 +1823,7 @@ export function ConnectionDialog({
                   <button
                     className="field-toggle"
                     type="button"
-                    aria-label={showProxyPassword ? "隐藏代理密码" : "显示代理密码"}
+                    aria-label={showProxyPassword ? t("隐藏代理密码", "Hide proxy password") : t("显示代理密码", "Show proxy password")}
                     onClick={() => setShowProxyPassword((value) => !value)}
                   >
                     {showProxyPassword ? (
@@ -1844,12 +1841,12 @@ export function ConnectionDialog({
         {networkPathMode === "ssh_jump" ? (
           <>
             <label>
-              <span>跳板机连接</span>
+              <span>{t("跳板机连接", "Jump host")}</span>
               <AppSelect
-                ariaLabel="跳板机连接"
+                ariaLabel={t("跳板机连接", "Jump host")}
                 value={jump.jump_connection_id || ""}
                 options={[
-                  { label: "选择跳板机", value: "" },
+                  { label: t("选择跳板机", "Select jump host"), value: "" },
                   ...jumpCandidates.map((item) => ({
                     label: `${item.name} · ${item.username}@${item.host}:${item.port.toString()}`,
                     value: item.id,
@@ -1869,13 +1866,13 @@ export function ConnectionDialog({
               />
             </label>
             <p className="connection-dialog-note">
-              当前连接会先登录跳板机，再通过 SSH 通道访问目标主机。
+              {t("当前连接会先登录跳板机，再通过 SSH 通道访问目标主机。", "Sign in to the jump host first, then reach the target over SSH.")}
             </p>
           </>
         ) : null}
 
         {networkPathMode === "direct" ? (
-          <p className="connection-dialog-note">当前连接将直接访问 SSH 主机。</p>
+          <p className="connection-dialog-note">{t("当前连接将直接访问 SSH 主机。", "Connect directly to the SSH host.")}</p>
         ) : null}
       </section>
     );
@@ -1896,12 +1893,12 @@ export function ConnectionDialog({
     return (
       <div className="connection-dialog-fields">
         <section className="dialog-section">
-          <div className="dialog-section-title">显示</div>
+          <div className="dialog-section-title">{t("显示", "Display")}</div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>打开方式</span>
+              <span>{t("打开方式", "Open with")}</span>
               <AppSelect
-                ariaLabel="RDP 打开方式"
+                ariaLabel={t("RDP 打开方式", "RDP client")}
                 value={runnerRenderMode}
                 options={rdpRunnerModeOptions}
                 onChange={(renderMode) =>
@@ -1919,9 +1916,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>全屏模式</span>
+              <span>{t("全屏模式", "Full screen")}</span>
               <AppSelect
-                ariaLabel="RDP 全屏模式"
+                ariaLabel={t("RDP 全屏模式", "RDP full screen")}
                 value={fullScreenMode}
                 options={rdpDisplayOptions}
                 onChange={(mode) =>
@@ -1938,9 +1935,9 @@ export function ConnectionDialog({
           </div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>分辨率</span>
+              <span>{t("分辨率", "Resolution")}</span>
               <AppSelect
-                ariaLabel="RDP 分辨率"
+                ariaLabel={t("RDP 分辨率", "RDP resolution")}
                 value={resolutionMode}
                 options={rdpResolutionModeOptions}
                 onChange={(mode) =>
@@ -1956,7 +1953,7 @@ export function ConnectionDialog({
             {fixedResolution ? (
               <>
                 <label>
-                  <span>宽度</span>
+                  <span>{t("宽度", "Width")}</span>
                   <input
                     inputMode="numeric"
                     value={(rdp.display.width || "").toString()}
@@ -1971,7 +1968,7 @@ export function ConnectionDialog({
                   />
                 </label>
                 <label>
-                  <span>高度</span>
+                  <span>{t("高度", "Height")}</span>
                   <input
                     inputMode="numeric"
                     value={(rdp.display.height || "").toString()}
@@ -1988,10 +1985,10 @@ export function ConnectionDialog({
               </>
             ) : null}
             <label>
-              <span>缩放</span>
+              <span>{t("缩放", "Scale")}</span>
               <span className="connection-dialog-scale-check">
                 <input type="checkbox" checked readOnly />
-                <span>跟随系统</span>
+                <span>{t("跟随系统", "System default")}</span>
               </span>
             </label>
           </div>
@@ -2003,12 +2000,12 @@ export function ConnectionDialog({
         </section>
 
         <section className="dialog-section">
-          <div className="dialog-section-title">资源重定向</div>
+          <div className="dialog-section-title">{t("资源重定向", "Redirection")}</div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>音频</span>
+              <span>{t("音频", "Audio")}</span>
               <AppSelect
-                ariaLabel="RDP 音频"
+                ariaLabel={t("RDP 音频", "RDP audio")}
                 value={rdp.resources.audio}
                 options={rdpAudioOptions}
                 onChange={(audio) =>
@@ -2024,10 +2021,10 @@ export function ConnectionDialog({
           </div>
           <div className="connection-dialog-checks">
             {[
-              ["clipboard", "剪贴板"],
-              ["drives", "磁盘"],
-              ["printers", "打印机"],
-              ["smart_cards", "智能卡"],
+              ["clipboard", t("剪贴板", "Clipboard")],
+              ["drives", t("磁盘", "Drives")],
+              ["printers", t("打印机", "Printers")],
+              ["smart_cards", t("智能卡", "Smart cards")],
             ].map(([key, label]) => (
               <label key={key}>
                 <input
@@ -2049,12 +2046,12 @@ export function ConnectionDialog({
         </section>
 
         <section className="dialog-section">
-          <div className="dialog-section-title">网关与 RemoteApp</div>
+          <div className="dialog-section-title">{t("网关与 RemoteApp", "Gateway and RemoteApp")}</div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>网关</span>
+              <span>{t("网关", "Gateway")}</span>
               <AppSelect
-                ariaLabel="RDP 网关"
+                ariaLabel={t("RDP 网关", "RDP gateway")}
                 value={gatewayMode}
                 options={rdpGatewayOptions}
                 onChange={(mode) =>
@@ -2071,7 +2068,7 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>网关主机</span>
+              <span>{t("网关主机", "Gateway host")}</span>
               <input
                 disabled={gatewayMode === "disabled"}
                 value={rdp.gateway?.host || ""}
@@ -2109,7 +2106,7 @@ export function ConnectionDialog({
           {rdp.remote_app.enabled ? (
             <div className="form-grid form-grid-wide">
               <label>
-                <span>程序</span>
+                <span>{t("程序", "Program")}</span>
                 <input
                   value={rdp.remote_app.program || ""}
                   onChange={(event) =>
@@ -2120,11 +2117,11 @@ export function ConnectionDialog({
                       },
                     })
                   }
-                  placeholder="RemoteApp 名称或程序路径"
+                  placeholder={t("RemoteApp 名称或程序路径", "RemoteApp name or path")}
                 />
               </label>
               <label>
-                <span>参数</span>
+                <span>{t("参数", "Arguments")}</span>
                 <input
                   value={rdp.remote_app.args || ""}
                   onChange={(event) =>
@@ -2152,12 +2149,12 @@ export function ConnectionDialog({
     return (
       <div className="connection-dialog-fields">
         <section className="dialog-section">
-          <div className="dialog-section-title">显示</div>
+          <div className="dialog-section-title">{t("显示", "Display")}</div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>打开方式</span>
+              <span>{t("打开方式", "Open with")}</span>
               <AppSelect
-                ariaLabel="VNC 打开方式"
+                ariaLabel={t("VNC 打开方式", "VNC client")}
                 value={renderMode}
                 options={vncRunnerModeOptions}
                 onChange={(nextRenderMode) =>
@@ -2179,9 +2176,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>缩放模式</span>
+              <span>{t("缩放模式", "Scaling")}</span>
               <AppSelect
-                ariaLabel="VNC 缩放模式"
+                ariaLabel={t("VNC 缩放模式", "VNC scaling")}
                 value={vnc.display.scale_mode}
                 options={vncScaleModeOptions}
                 onChange={(scaleMode) =>
@@ -2209,7 +2206,7 @@ export function ConnectionDialog({
                   })
                 }
               />
-              <span>请求远端分辨率跟随窗口</span>
+              <span>{t("请求远端分辨率跟随窗口", "Resize remote desktop to window")}</span>
             </label>
             <label>
               <input
@@ -2224,13 +2221,13 @@ export function ConnectionDialog({
                   })
                 }
               />
-              <span>裁剪视口</span>
+              <span>{t("裁剪视口", "Clip viewport")}</span>
             </label>
           </div>
         </section>
 
         <section className="dialog-section">
-          <div className="dialog-section-title">输入</div>
+          <div className="dialog-section-title">{t("输入", "Input")}</div>
           <div className="connection-dialog-checks">
             <label>
               <input
@@ -2245,7 +2242,7 @@ export function ConnectionDialog({
                   })
                 }
               />
-              <span>共享会话</span>
+              <span>{t("共享会话", "Shared session")}</span>
             </label>
             <label>
               <input
@@ -2260,7 +2257,7 @@ export function ConnectionDialog({
                   })
                 }
               />
-              <span>剪贴板</span>
+              <span>{t("剪贴板", "Clipboard")}</span>
             </label>
             <label>
               <input
@@ -2275,18 +2272,18 @@ export function ConnectionDialog({
                   })
                 }
               />
-              <span>只看不控</span>
+              <span>{t("只看不控", "View only")}</span>
             </label>
           </div>
         </section>
 
         <section className="dialog-section">
-          <div className="dialog-section-title">性能</div>
+          <div className="dialog-section-title">{t("性能", "Performance")}</div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>预设</span>
+              <span>{t("预设", "Preset")}</span>
               <AppSelect
-                ariaLabel="VNC 性能预设"
+                ariaLabel={t("VNC 性能预设", "VNC performance")}
                 value={vnc.performance.preset}
                 options={vncPerformanceOptions}
                 onChange={(preset) => {
@@ -2303,7 +2300,7 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>质量等级</span>
+              <span>{t("质量等级", "Quality")}</span>
               <input
                 inputMode="numeric"
                 min={0}
@@ -2323,7 +2320,7 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>压缩等级</span>
+              <span>{t("压缩等级", "Compression")}</span>
               <input
                 inputMode="numeric"
                 min={0}
@@ -2350,7 +2347,7 @@ export function ConnectionDialog({
           {renderMode === "custom" ? (
             <div className="form-grid form-grid-wide">
               <label>
-                <span>客户端路径</span>
+                <span>{t("客户端路径", "Client path")}</span>
                 <input
                   value={vnc.runner.custom_executable || ""}
                   onChange={(event) =>
@@ -2365,7 +2362,7 @@ export function ConnectionDialog({
                 />
               </label>
               <label>
-                <span>参数模板</span>
+                <span>{t("参数模板", "Argument template")}</span>
                 <input
                   value={vnc.runner.custom_args_template || ""}
                   onChange={(event) =>
@@ -2382,16 +2379,16 @@ export function ConnectionDialog({
             </div>
           ) : null}
           <label>
-            <span>附加 runner 参数</span>
+            <span>{t("附加 runner 参数", "Extra client arguments")}</span>
             <textarea
               rows={3}
               value={vnc.raw_runner_args || ""}
               onChange={(event) => updateVnc({ raw_runner_args: event.target.value })}
-              placeholder="仅用于外部 viewer，不要写入 password/passwd 参数"
+              placeholder={t("仅用于外部 viewer，不要写入 password/passwd 参数", "External viewers only. Omit password and passwd arguments.")}
             />
           </label>
           <p className="connection-dialog-note">
-            内嵌和 RDP 窗口模式使用 noVNC 与 MXterm 本地桥接；外部 viewer 不会接收保存的密码。
+            {t("内嵌和 RDP 窗口模式使用 noVNC 与 MXterm 本地桥接；外部 viewer 不会接收保存的密码。", "Embedded and RDP windows use noVNC and the local bridge. External viewers never receive saved passwords.")}
           </p>
         </section>
       </div>
@@ -2402,9 +2399,9 @@ export function ConnectionDialog({
     if (isVnc) {
       return (
         <section className="dialog-section dialog-section-last">
-          <div className="dialog-section-title">高级</div>
+          <div className="dialog-section-title">{t("高级", "Advanced")}</div>
           <p className="connection-dialog-note">
-            VNC v1 不使用 SSH 代理、跳板机或终端编码；显示、输入、性能和 runner 设置请在 VNC 页调整。
+            {t("VNC v1 不使用 SSH 代理、跳板机或终端编码；显示、输入、性能和 runner 设置请在 VNC 页调整。", "VNC v1 does not use SSH proxies, jump hosts or terminal encoding. Adjust display, input, performance and client options under VNC.")}
           </p>
         </section>
       );
@@ -2414,12 +2411,12 @@ export function ConnectionDialog({
       const rdp = withDefaultRdpConfig(form.rdp);
       return (
         <section className="dialog-section dialog-section-last">
-          <div className="dialog-section-title">性能与安全</div>
+          <div className="dialog-section-title">{t("性能与安全", "Performance and security")}</div>
           <div className="form-grid form-grid-wide">
             <label>
-              <span>性能预设</span>
+              <span>{t("性能预设", "Performance preset")}</span>
               <AppSelect
-                ariaLabel="RDP 性能预设"
+                ariaLabel={t("RDP 性能预设", "RDP performance")}
                 value={rdp.performance.preset}
                 options={rdpPerformanceOptions}
                 onChange={(preset) =>
@@ -2434,7 +2431,7 @@ export function ConnectionDialog({
             </label>
           </div>
           <p className="connection-dialog-note">
-            RDP 登录账号与密码在基础页配置；高级安全项只控制 NLA 与证书策略。
+            {t("RDP 登录账号与密码在基础页配置；高级安全项只控制 NLA 与证书策略。", "Set RDP credentials under General. Advanced security controls NLA and certificate handling.")}
           </p>
           <div className="form-grid form-grid-wide">
             <label>
@@ -2454,9 +2451,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>证书策略</span>
+              <span>{t("证书策略", "Certificates")}</span>
               <AppSelect
-                ariaLabel="RDP 证书策略"
+                ariaLabel={t("RDP 证书策略", "RDP certificates")}
                 value={rdp.security.certificate_policy}
                 options={rdpCertificateOptions}
                 onChange={(certificatePolicy) =>
@@ -2472,9 +2469,9 @@ export function ConnectionDialog({
           </div>
           <div className="connection-dialog-checks">
             {[
-              ["desktop_background", "桌面背景"],
-              ["font_smoothing", "字体平滑"],
-              ["visual_styles", "视觉样式"],
+              ["desktop_background", t("桌面背景", "Wallpaper")],
+              ["font_smoothing", t("字体平滑", "Font smoothing")],
+              ["visual_styles", t("视觉样式", "Visual styles")],
             ].map(([key, label]) => (
               <label key={key}>
                 <input
@@ -2494,12 +2491,12 @@ export function ConnectionDialog({
             ))}
           </div>
           <label>
-            <span>原始 .rdp 设置</span>
+            <span>{t("原始 .rdp 设置", "Raw .rdp options")}</span>
             <textarea
               rows={4}
               value={rdp.raw_rdp_settings || ""}
               onChange={(event) => updateRdp({ raw_rdp_settings: event.target.value })}
-              placeholder="每行形如 key:type:value，不要写入 password 字段"
+              placeholder={t("每行形如 key:type:value，不要写入 password 字段", "One key:type:value per line. Omit password fields.")}
             />
           </label>
         </section>
@@ -2509,10 +2506,10 @@ export function ConnectionDialog({
     const advanced = form.advanced || defaultAdvancedConfig;
     return (
       <section className="dialog-section dialog-section-last">
-        <div className="dialog-section-title">高级</div>
+        <div className="dialog-section-title">{t("高级", "Advanced")}</div>
         <div className="form-grid form-grid-wide">
           <label>
-            <span>连接超时（毫秒）</span>
+            <span>{t("连接超时（毫秒）", "Connect timeout (ms)")}</span>
             <input
               inputMode="numeric"
               value={advanced.connect_timeout_ms.toString()}
@@ -2528,7 +2525,7 @@ export function ConnectionDialog({
             />
           </label>
           <label>
-            <span>认证超时（毫秒）</span>
+            <span>{t("认证超时（毫秒）", "Auth timeout (ms)")}</span>
             <input
               inputMode="numeric"
               value={advanced.auth_timeout_ms.toString()}
@@ -2546,7 +2543,7 @@ export function ConnectionDialog({
         </div>
         <div className="form-grid form-grid-wide">
           <label>
-            <span>心跳间隔（毫秒）</span>
+            <span>{t("心跳间隔（毫秒）", "Keepalive (ms)")}</span>
             <input
               inputMode="numeric"
               value={advanced.keepalive_interval_ms.toString()}
@@ -2562,9 +2559,9 @@ export function ConnectionDialog({
             />
           </label>
           <label>
-            <span>终端显示编码</span>
+            <span>{t("终端显示编码", "Terminal encoding")}</span>
             <AppSelect
-              ariaLabel="终端显示编码"
+              ariaLabel={t("终端显示编码", "Terminal encoding")}
               value={normalizeTerminalEncoding(advanced.terminal_encoding)}
               options={terminalEncodingOptions}
               onChange={(terminalEncoding) =>
@@ -2597,19 +2594,19 @@ export function ConnectionDialog({
                 })
               }
             />
-            <span>启用 X11 Forwarding</span>
+            <span>{t("启用 X11 Forwarding", "Enable X11 forwarding")}</span>
           </label>
         </div>
         {advanced.x11_forwarding?.enabled ? (
           <div className="form-grid form-grid-wide">
             <label>
-              <span>X11 访问权限</span>
+              <span>{t("X11 访问权限", "X11 access")}</span>
               <AppSelect
-                ariaLabel="X11 访问权限"
+                ariaLabel={t("X11 访问权限", "X11 access")}
                 value={advanced.x11_forwarding.trusted ? "trusted" : "untrusted"}
                 options={[
-                  { label: "非信任（-X）", value: "untrusted" },
-                  { label: "信任（-Y）", value: "trusted" },
+                  { label: t("非信任（-X）", "Untrusted (-X)"), value: "untrusted" },
+                  { label: t("信任（-Y）", "Trusted (-Y)"), value: "trusted" },
                 ]}
                 onChange={(value) =>
                   setForm({
@@ -2627,9 +2624,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>本地 X11 Display</span>
+              <span>{t("本地 X11 Display", "Local X11 display")}</span>
               <input
-                placeholder="自动检测，例如 127.0.0.1:0 或 :0"
+                placeholder={t("自动检测，例如 127.0.0.1:0 或 :0", "Auto-detect, e.g. :0")}
                 value={advanced.x11_forwarding.display || ""}
                 onChange={(event) =>
                   setForm({
@@ -2646,9 +2643,9 @@ export function ConnectionDialog({
               />
             </label>
             <label>
-              <span>xauth 路径（可选）</span>
+              <span>{t("xauth 路径（可选）", "xauth path (optional)")}</span>
               <input
-                placeholder="自动查找 xauth"
+                placeholder={t("自动查找 xauth", "Find xauth automatically")}
                 value={advanced.x11_forwarding.xauth_path || ""}
                 onChange={(event) =>
                   setForm({
@@ -2668,10 +2665,10 @@ export function ConnectionDialog({
         ) : null}
         {advanced.x11_forwarding?.enabled ? (
           <p className="connection-dialog-note">
-            需要本机运行 X Server 并配置 xauth，图形窗口在本机桌面打开。
+            {t("需要本机运行 X Server 并配置 xauth，图形窗口在本机桌面打开。", "A local X server and xauth are required. Windows open on this computer.")}
             {advanced.x11_forwarding.trusted
-              ? "信任模式允许远端程序访问本地 X 会话，请仅用于可信主机。"
-              : "非信任模式需要 X Server 支持 SECURITY 扩展，20 分钟后启动新的图形程序需重新连接。"}
+              ? t("信任模式允许远端程序访问本地 X 会话，请仅用于可信主机。", "Trusted mode grants remote programs access to your local X session. Only use it with trusted hosts.")
+              : t("非信任模式需要 X Server 支持 SECURITY 扩展，20 分钟后启动新的图形程序需重新连接。", "Untrusted mode requires the X SECURITY extension. Reconnect after 20 minutes to launch new GUI apps.")}
           </p>
         ) : null}
       </section>
@@ -2994,7 +2991,7 @@ function duplicateFormFromConnection(
 
 function nextDuplicateConnectionName(name: string, connections: ConnectionProfile[]) {
   const names = new Set(connections.map((connection) => connection.name.trim().toLocaleLowerCase()));
-  const baseName = `${name.trim()} - 副本`;
+  const baseName = t("{0} - 副本", "{0} - Copy", name.trim());
   if (!names.has(baseName.toLocaleLowerCase())) {
     return baseName;
   }
@@ -3183,8 +3180,8 @@ function validateNetworkPath(form: ConnectionProfileInput): DialogFeedback | nul
   }
 
   return {
-    detail: "SSH 跳板机模式需要选择一条已保存连接。",
-    title: "请选择跳板机连接",
+    detail: t("SSH 跳板机模式需要选择一条已保存连接。", "Choose a saved connection as the SSH jump host."),
+    title: t("请选择跳板机连接", "Select a jump host"),
   };
 }
 
@@ -3379,20 +3376,20 @@ function tabForError(error: unknown): ConnectionDialogTab {
 function describeHostKeyFeedback(error: ParsedHostKeyError): DialogFeedback {
   if (error.decision === "changed") {
     return {
-      detail: "检测到主机 SSH 指纹已变化。若非预期的重装或换密钥，请谨慎处理。",
+      detail: t("检测到主机 SSH 指纹已变化。若非预期的重装或换密钥，请谨慎处理。", "The SSH fingerprint changed. Verify any reinstall or key rotation before proceeding."),
       hostKey: error.hostKey,
       hostKeyDecision: error.decision,
       oldHostKeyFingerprint: error.oldFingerprint,
-      title: "主机密钥已变化，连接已阻断",
+      title: t("主机密钥已变化，连接已阻断", "Host key changed. Connection blocked."),
     };
   }
 
   return {
-    detail: "首次连接该主机，需要确认主机密钥。核对指纹无误后再信任并继续测试。",
+    detail: t("首次连接该主机，需要确认主机密钥。核对指纹无误后再信任并继续测试。", "First connection to this host. Verify the fingerprint before trusting it and continuing the test."),
     hostKey: error.hostKey,
     hostKeyDecision: error.decision,
     oldHostKeyFingerprint: null,
-    title: "首次连接该主机，需要确认主机密钥",
+    title: t("首次连接该主机，需要确认主机密钥", "Verify the host key for this first connection"),
   };
 }
 
@@ -3403,47 +3400,47 @@ function describeDialogError(error: unknown): DialogFeedback {
 
   if (isTimeoutError(code, raw)) {
     return {
-      title: "连接超时",
-      detail: "在限定时间内无法连接到目标主机，请检查 IP、端口、防火墙、代理或网络连通性。",
+      title: t("连接超时", "Connection timed out"),
+      detail: t("在限定时间内无法连接到目标主机，请检查 IP、端口、防火墙、代理或网络连通性。", "Check the host address, port, firewall, proxy and network."),
       rawMessage,
     };
   }
 
   if (raw.includes("connection refused") || raw.includes("actively refused")) {
     return {
-      title: "端口无法连接",
-      detail: "目标主机拒绝了连接，请确认 SSH 服务已启动、端口正确，或安全组允许访问。",
+      title: t("端口无法连接", "Port unavailable"),
+      detail: t("目标主机拒绝了连接，请确认 SSH 服务已启动、端口正确，或安全组允许访问。", "Connection refused. Check the SSH service, port and security group."),
       rawMessage,
     };
   }
 
   if (raw.includes("no route") || raw.includes("unreachable")) {
     return {
-      title: "主机不可达",
-      detail: "本机到目标主机没有可用路由，请检查 VPN、网段、网关或代理配置。",
+      title: t("主机不可达", "Host unreachable"),
+      detail: t("本机到目标主机没有可用路由，请检查 VPN、网段、网关或代理配置。", "No route to the host. Check the VPN, subnet, gateway or proxy."),
       rawMessage,
     };
   }
 
   if (code.includes("auth") || raw.includes("auth")) {
     return {
-      title: "认证失败",
-      detail: "请检查账号的用户名、密码或私钥是否匹配服务器配置。",
+      title: t("认证失败", "Authentication failed"),
+      detail: t("请检查账号的用户名、密码或私钥是否匹配服务器配置。", "Verify the username, password or private key against the server configuration."),
       rawMessage,
     };
   }
 
   if (code.startsWith("proxy_") || code.includes("proxy")) {
     return {
-      title: "代理连接失败",
-      detail: "请检查代理类型、代理地址端口以及代理用户名密码。",
+      title: t("代理连接失败", "Proxy connection failed"),
+      detail: t("请检查代理类型、代理地址端口以及代理用户名密码。", "Check the proxy type, address, port and credentials."),
       rawMessage,
     };
   }
 
   return {
     title: formatError(error),
-    detail: "请根据提示调整配置后重试。",
+    detail: t("请根据提示调整配置后重试。", "Review these settings and retry."),
     rawMessage,
   };
 }
@@ -3462,7 +3459,7 @@ function formatAddress(connection: ConnectionProfileInput) {
     return `Telnet ${host}:${connection.port.toString()}`;
   }
   if (protocol === "serial") {
-    return `串口 ${connection.serial?.port_name || host}`;
+    return t("串口 {0}", "Serial {0}", connection.serial?.port_name || host);
   }
   return `${username}@${host}:${connection.port.toString()}`;
 }

@@ -9,7 +9,7 @@ for (const needle of [
   "hideCloseRight?: boolean",
   "hideSplit?: boolean",
   "const splitDisabled = !canSplit;",
-  'label: "四分屏"',
+  'label: t("四分屏", "Four panes")',
   "disabled: false",
 ]) {
   if (!actionsSource.includes(needle)) {
@@ -29,7 +29,7 @@ for (const needle of [
   "hideCloseRight: true",
   "hideCloseAll: true",
   "hideSplit: true",
-  'label: "关闭分屏组"',
+  'label: t("关闭分屏组", "Close split group")',
 ]) {
   if (!groupSource.includes(needle)) {
     throw new Error(`Split group menu is missing expected override: ${needle}`);

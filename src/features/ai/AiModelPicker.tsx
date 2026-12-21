@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer";
 import {
   Boxes,
@@ -88,7 +89,7 @@ export function AiModelPicker({
   const selectedModelLabel =
     modelCache[selectedProviderId]?.models.find(
       (model) => model.id === selectedModel,
-    )?.display_name?.trim() || selectedModel || selectedProvider?.model || "未配置";
+    )?.display_name?.trim() || selectedModel || selectedProvider?.model || t("未配置", "Not configured");
 
   const ensureProviderModels = useCallback(
     (provider: AiProviderConfig) => {
@@ -292,7 +293,7 @@ export function AiModelPicker({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`模型：${selectedModelLabel}`}
+        aria-label={t("模型：{0}", "Model: {0}", selectedModelLabel)}
         title={selectedModelLabel}
         disabled={disabled || providers.length === 0}
         onClick={(event) => {
@@ -324,7 +325,7 @@ export function AiModelPicker({
                 className="app-select-menu select-menu-content ai-model-picker-menu"
                 style={menuStyle(position)}
                 role="menu"
-                aria-label="选择供应商与模型"
+                aria-label={t("选择供应商与模型", "Choose provider and model")}
                 data-picker-list
               >
                 {providers.map((provider) => {
@@ -405,7 +406,7 @@ export function AiModelPicker({
                   }}
                 >
                   <Settings className="ui-icon" aria-hidden="true" />
-                  <span className="ai-model-picker-provider-label">管理模型</span>
+                  <span className="ai-model-picker-provider-label">{t("管理模型", "Manage models")}</span>
                 </button>
               </div>
             </DismissableLayerBranch>,
@@ -421,13 +422,13 @@ export function AiModelPicker({
                 className="app-select-menu select-menu-content ai-model-picker-sub"
                 style={submenuStyle(submenuPosition)}
                 role="menu"
-                aria-label={`${activeProvider.name} 模型`}
+                aria-label={t("{0} 模型", "{0} models", activeProvider.name)}
                 data-picker-list
               >
                 {modelCache[activeProvider.id]?.loading ? (
                   <div className="select-menu-item ai-model-picker-hint" aria-disabled="true">
                     <LoaderCircle className="ui-icon ai-tool-spinner" aria-hidden="true" />
-                    <span>加载模型…</span>
+                    <span>{t("加载模型…", "Loading models…")}</span>
                   </div>
                 ) : null}
                 {activeModels.map((model) => {
@@ -474,7 +475,7 @@ export function AiModelPicker({
                 {!modelCache[activeProvider.id]?.loading && activeModels.length === 0 ? (
                   <div className="select-menu-item ai-model-picker-hint" aria-disabled="true">
                     <span aria-hidden="true" />
-                    <span>暂无可用模型</span>
+                    <span>{t("暂无可用模型", "No models available")}</span>
                   </div>
                 ) : null}
               </div>

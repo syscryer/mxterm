@@ -12,6 +12,7 @@ function moduleUrl(source) {
 }
 
 const readSource = (name) => readFileSync(new URL(`../src/features/ai/${name}`, import.meta.url), "utf8");
+const languageUrl = import.meta.resolve("../src/shared/i18n/language.ts");
 const storeUrl = moduleUrl(readSource("aiAssistantScopeStore.ts").replace('from "react"', `from ${JSON.stringify(import.meta.resolve("react"))}`));
 const store = await import(storeUrl);
 const flowUrl = moduleUrl(readSource("aiMessageFlow.ts"));
@@ -42,6 +43,7 @@ function include(name) {
 }
 include("applyAiStreamEventToScope");
 const { applyAiStreamEventToScope } = await import(moduleUrl(`
+  import { t } from ${JSON.stringify(languageUrl)};
   import { appendThinkingDelta, finishThinkingBlock } from ${JSON.stringify(flowUrl)};
   import { applyFileChangeSummaries } from ${JSON.stringify(filesUrl)};
   ${[...required].map((node) => node.getText(panel)).join("\n")}
@@ -70,6 +72,7 @@ async function harness() {
   `);
   const commands = await import(commandsUrl);
   const queue = await import(moduleUrl(readSource("aiMessageQueue.ts")
+    .replace('from "../../shared/i18n/language"', "from " + JSON.stringify(languageUrl))
     .replace('from "../../shared/tauri/commands"', `from ${JSON.stringify(commandsUrl)}`)
     .replace('from "./aiAssistantScopeStore"', `from ${JSON.stringify(storeUrl)}`)));
   const scope = randomUUID();

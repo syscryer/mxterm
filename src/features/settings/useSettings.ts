@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { applyLanguage } from "../../shared/i18n/language";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import {
   defaultSettings,
@@ -18,6 +19,10 @@ import type { LocalTerminalSettings } from "../terminal/localTerminalTypes";
 
 export function useSettings() {
   const [settings, setSettings] = useState<MxtermSettings>(() => readStartupSettings());
+
+  useLayoutEffect(() => {
+    applyLanguage(settings.basic.language);
+  }, [settings.basic.language]);
 
   useEffect(() => {
     writeStoredSettings(settings);

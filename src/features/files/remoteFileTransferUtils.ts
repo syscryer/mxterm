@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language.ts";
 import type {
   RemoteFileTransferItem,
   TransferDirection,
@@ -118,31 +119,24 @@ export function transferFileTypeLabel(item: RemoteFileTransferItem) {
 }
 
 export function transferItemSizeText(item: RemoteFileTransferItem) {
-  if (item.kind === "directory") {
-    return item.progressDetail?.includes(" / ") || item.progressDetail?.startsWith("压缩包 ")
-      ? item.progressDetail
-      : "目录";
-  }
-  if (item.progressDetail?.includes(" / ")) {
-    return item.progressDetail;
-  }
   if (item.progressDetail?.startsWith("压缩包 ")) {
-    return item.progressDetail;
+    return t("压缩包 {0}", "Archive {0}", item.progressDetail.slice(4));
   }
-  return "文件";
+  if (item.progressDetail?.includes(" / ")) return item.progressDetail;
+  return transferKindLabel(item.kind);
 }
 
 export function transferDirectionLabel(direction: TransferDirection) {
-  return direction === "upload" ? "上传" : "下载";
+  return direction === "upload" ? t("上传", "Upload") : t("下载", "Download");
 }
 
 export function transferKindLabel(kind: TransferKind) {
-  return kind === "directory" ? "目录" : "文件";
+  return kind === "directory" ? t("目录", "Directory") : t("文件", "File");
 }
 
 export function transferSourcePath(item: RemoteFileTransferItem) {
   if (item.direction === "upload") {
-    return item.localPath || "本地选择的文件";
+    return item.localPath || t("本地选择的文件", "Selected files");
   }
   return item.remotePath;
 }
@@ -151,7 +145,7 @@ export function transferTargetPath(item: RemoteFileTransferItem) {
   if (item.direction === "upload") {
     return item.remotePath;
   }
-  return item.localPath || "本地下载目录";
+  return item.localPath || t("本地下载目录", "Local downloads folder");
 }
 
 export function formatTransferDetailTime(timestamp: number) {
@@ -159,7 +153,7 @@ export function formatTransferDetailTime(timestamp: number) {
   if (Number.isNaN(date.getTime())) {
     return "--";
   }
-  return date.toLocaleString("zh-CN", {
+  return date.toLocaleString(getLanguage(), {
     hour: "2-digit",
     hour12: false,
     minute: "2-digit",
@@ -170,12 +164,12 @@ export function formatTransferDetailTime(timestamp: number) {
 
 export function transferStatusLabel(status: TransferStatus) {
   const labels: Record<TransferStatus, string> = {
-    canceled: "已取消",
-    error: "失败",
-    queued: "等待",
-    running: "进行中",
-    skipped: "已跳过",
-    success: "完成",
+    canceled: t("已取消", "Canceled"),
+    error: t("失败", "Failed"),
+    queued: t("等待", "Waiting"),
+    running: t("进行中", "Active"),
+    skipped: t("已跳过", "Skipped"),
+    success: t("完成", "Done"),
   };
   return labels[status];
 }
@@ -198,25 +192,25 @@ export function transferDisplayStatusLabel(item: RemoteFileTransferItem) {
     return transferStatusLabel(item.status);
   }
   if (stage.includes("等待")) {
-    return "等待";
+    return t("等待", "Waiting");
   }
   if (stage.includes("压缩") || stage.includes("打包") || stage.includes("tar.gz")) {
-    return "压缩中";
+    return t("压缩中", "Compressing");
   }
   if (stage.includes("扫描")) {
-    return "扫描中";
+    return t("扫描中", "Scanning");
   }
   if (stage.includes("检查") || stage.includes("准备")) {
-    return "准备中";
+    return t("准备中", "Preparing");
   }
   if (stage.includes("下载")) {
-    return "下载中";
+    return t("下载中", "Downloading");
   }
   if (stage.includes("上传")) {
-    return "上传中";
+    return t("上传中", "Uploading");
   }
   if (stage.includes("解压")) {
-    return "解压中";
+    return t("解压中", "Extracting");
   }
   return transferStatusLabel(item.status);
 }
@@ -230,4 +224,44 @@ export function formatFileSize(size: number) {
 
 function normalizeErrorText(message: string) {
   return message.replace(/^Error:\s*/i, "").trim();
+}
+
+// Stages come from the transfer store. Keep the source values stable across locale changes.
+export function transferStageLabel(stage: string) {
+  switch (stage) {
+    case "已取消": return t(stage, "Canceled");
+    case "等待远端确认": return t(stage, "Waiting for remote confirmation");
+    case "压缩中": return t(stage, "Compressing");
+    case "上传中": return t(stage, "Uploading");
+    case "下载中": return t(stage, "Downloading");
+    case "传输失败": return t(stage, "Transfer failed");
+    case "重试失败": return t(stage, "Retry failed");
+    case "检查本地目标": return t(stage, "Check local destination");
+    case "检查本地目标失败": return t(stage, "Local destination check failed");
+    case "检查同名目标": return t(stage, "Check for conflicts");
+    case "检查同名目标失败": return t(stage, "Conflict check failed");
+    case "选择失败": return t(stage, "Selection failed");
+    case "等待上传": return t(stage, "Waiting to upload");
+    case "准备重试": return t(stage, "Preparing to retry");
+    case "上传失败": return t(stage, "Upload failed");
+    case "打包并上传目录": return t(stage, "Pack and upload folder");
+    case "扫描目录": return t(stage, "Scan folder");
+    case "目录上传失败": return t(stage, "Folder upload failed");
+    case "写入本地上传缓存": return t(stage, "Write upload cache");
+    case "等待打包": return t(stage, "Waiting to pack");
+    case "上传归档并远程解压": return t(stage, "Upload and extract remotely");
+    case "本地打包 tar.gz": return t(stage, "Create local tar.gz");
+    case "压缩 tar.gz": return t(stage, "Compress tar.gz");
+    case "已跳过": return t(stage, "Skipped");
+    case "上传完成": return t(stage, "Upload complete");
+    case "目录上传完成": return t(stage, "Folder upload complete");
+    case "等待扫描": return t(stage, "Waiting to scan");
+    case "等待下载": return t(stage, "Waiting to download");
+    case "准备下载": return t(stage, "Preparing download");
+    case "模拟目录下载": return t(stage, "Simulate folder download");
+    case "下载到本地": return t(stage, "Download to computer");
+    case "下载失败": return t(stage, "Download failed");
+    case "下载完成": return t(stage, "Download complete");
+    default: return stage;
+  }
 }

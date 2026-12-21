@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -21,6 +22,7 @@ import {
   Keyboard,
   ListPlus,
   KeyRound,
+  Languages,
   Layers,
   Boxes,
   Loader2,
@@ -192,24 +194,24 @@ const settingsSections: Array<{
   id: SettingsSectionId;
   label: string;
 }> = [
-  { id: "basic", label: "基础设置", description: "启动、连接与面板行为", icon: Settings },
-  { id: "credentials", label: "账号管理", description: "复用登录账号（用户名+密码/私钥）", icon: Shield },
-  { id: "mcp", label: "MCP", description: "AI Agent 连接与受控 SSH 工具", icon: Waypoints },
-  { id: "ai", label: "AI", description: "对话模型配置与 API Key", icon: Bot },
-  { id: "security", label: "安全", description: "安全密码与本机保护", icon: ShieldCheck },
-  { id: "sync", label: "同步", description: "WebDAV 手动同步", icon: Cloud },
-  { id: "shortcuts", label: "快捷键", description: "应用内键盘操作与冲突管理", icon: Keyboard },
-  { id: "appearance", label: "外观", description: "主题、密度与强调色", icon: Palette },
-  { id: "localTerminal", label: "终端设置", description: "终端行为与 profile 管理", icon: HardDrive },
-  { id: "terminalTheme", label: "终端配色", description: "终端 ANSI 主题方案", icon: Terminal },
+  { id: "basic", get label() { return t("基础设置", "General"); }, get description() { return t("语言、启动与连接", "Language, startup and connections"); }, icon: Settings },
+  { id: "credentials", get label() { return t("账号管理", "Accounts"); }, get description() { return t("复用登录账号（用户名+密码/私钥）", "Saved login credentials"); }, icon: Shield },
+  { id: "mcp", label: "MCP", get description() { return t("AI Agent 连接与受控 SSH 工具", "Agent access and SSH tools"); }, icon: Waypoints },
+  { id: "ai", label: "AI", get description() { return t("对话模型配置与 API Key", "Models and API keys"); }, icon: Bot },
+  { id: "security", get label() { return t("安全", "Security"); }, get description() { return t("安全密码与本机保护", "Master password and vault"); }, icon: ShieldCheck },
+  { id: "sync", get label() { return t("同步", "Sync"); }, get description() { return t("WebDAV 手动同步", "Manual WebDAV sync"); }, icon: Cloud },
+  { id: "shortcuts", get label() { return t("快捷键", "Shortcuts"); }, get description() { return t("应用内键盘操作与冲突管理", "Keys and conflicts"); }, icon: Keyboard },
+  { id: "appearance", get label() { return t("外观", "Appearance"); }, get description() { return t("主题、密度与强调色", "Theme, density and accent"); }, icon: Palette },
+  { id: "localTerminal", get label() { return t("终端设置", "Terminal settings"); }, get description() { return t("终端行为与 profile 管理", "Behavior and profiles"); }, icon: HardDrive },
+  { id: "terminalTheme", get label() { return t("终端配色", "Terminal colors"); }, get description() { return t("终端 ANSI 主题方案", "ANSI color schemes"); }, icon: Terminal },
 ];
 
 const credentialKindOptions: Array<{
   label: string;
   value: ConnectionAuthKind;
 }> = [
-  { label: "密码账号", value: "password" },
-  { label: "私钥账号", value: "private_key" },
+  { get label() { return t("密码账号", "Password account"); }, value: "password" },
+  { get label() { return t("私钥账号", "Private key account"); }, value: "private_key" },
 ];
 
 export function SettingsView({
@@ -259,14 +261,14 @@ export function SettingsView({
   }, [requestedActiveSection, activeSectionRequestKey]);
 
   return (
-    <section className="settings-view" hidden={hidden} aria-label="设置" aria-hidden={hidden}>
-      <aside className="settings-sidebar app-sidebar" aria-label="设置分类">
+    <section className="settings-view" hidden={hidden} aria-label={t("设置", "Settings")} aria-hidden={hidden}>
+      <aside className="settings-sidebar app-sidebar" aria-label={t("设置分类", "Settings categories")}>
         <button className="settings-return" type="button" onClick={onReturnWorkspace}>
           <ArrowLeft className="ui-icon" aria-hidden="true" />
-          <span>返回工作区</span>
+          <span>{t("返回工作区", "Back to workspace")}</span>
         </button>
 
-        <nav className="settings-nav" aria-label="设置导航">
+        <nav className="settings-nav" aria-label={t("设置导航", "Settings navigation")}>
           {settingsSections.map((section) => {
             const Icon = section.icon;
             return (
@@ -287,7 +289,7 @@ export function SettingsView({
           })}
         </nav>
 
-        <div className="settings-sidebar-foot">设置会自动保存到本机。</div>
+        <div className="settings-sidebar-foot">{t("设置会自动保存到本机。", "Changes are saved on this device.")}</div>
       </aside>
 
       <div className="settings-content">
@@ -415,17 +417,17 @@ function AiSettingsSection({ settings, onUpdate }: {
   const savedApiKeyCount = configs.filter((config) => config.api_key_saved).length;
   const apiKeyStatus = draft.api_key_touched
     ? draft.api_key.trim()
-      ? "将更新 API Key"
-      : "将清空 API Key"
+      ? t("将更新 API Key", "API key will be updated")
+      : t("将清空 API Key", "API key will be removed")
     : selectedConfig?.api_key_saved
       ? draft.api_key
-        ? "已显示 API Key，未修改则保持原 Key"
-        : "已保存 API Key"
-      : "未保存 API Key";
-  const formTitle = selectedConfig ? "编辑配置" : "新增配置";
+        ? t("已显示 API Key，未修改则保持原 Key", "Key visible. Leave unchanged to keep it.")
+        : t("已保存 API Key", "API key saved")
+      : t("未保存 API Key", "No API key saved");
+  const formTitle = selectedConfig ? t("编辑配置", "Edit provider") : t("新增配置", "Add provider");
   const formDescription = selectedConfig
-    ? `${formatAiAccessModeLabel(draft.api_format)} · ${draft.model || "未设置模型"}`
-    : "配置名称用于在 AI 面板中切换；接入模式决定请求协议。";
+    ? `${formatAiAccessModeLabel(draft.api_format)} · ${draft.model || t("未设置模型", "No model selected")}`
+    : t("配置名称用于在 AI 面板中切换；接入模式决定请求协议。", "The name identifies the provider in chat. The API format determines the protocol.");
   const modelSourceKey = [
     draft.api_format,
     draft.endpoint.trim(),
@@ -474,7 +476,7 @@ function AiSettingsSection({ settings, onUpdate }: {
         setDraft(nextSelected ? draftFromConfig(next.find((config) => config.id === nextSelected) || null) : emptyAiProviderDraft());
       } catch (nextError) {
         if (!disposed) {
-          setError(formatSettingsError(nextError, "AI 配置读取失败。"));
+          setError(formatSettingsError(nextError, t("AI 配置读取失败。", "Could not load AI settings.")));
         }
       } finally {
         if (!disposed) {
@@ -547,15 +549,15 @@ function AiSettingsSection({ settings, onUpdate }: {
       ? Number(modelEditorDraft.max_output_tokens.trim())
       : null;
     if (!id || !Number.isInteger(contextWindow) || contextWindow <= 0) {
-      setError("模型 ID 和上下文窗口必须填写正整数。");
+      setError(t("模型 ID 和上下文窗口必须填写正整数。", "Enter a model ID and a positive context size."));
       return;
     }
     if (maxOutput !== null && (!Number.isInteger(maxOutput) || maxOutput <= 0)) {
-      setError("最大输出 Token 必须是正整数。");
+      setError(t("最大输出 Token 必须是正整数。", "Maximum output tokens must be a positive integer."));
       return;
     }
     if (draft.models.some((model, index) => index !== modelEditorIndex && model.id === id)) {
-      setError("模型 ID 已存在，请直接编辑已有模型。");
+      setError(t("模型 ID 已存在，请直接编辑已有模型。", "Model ID already exists. Edit that model instead."));
       return;
     }
     const nextModel: AiModelConfig = {
@@ -612,7 +614,7 @@ function AiSettingsSection({ settings, onUpdate }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!desktopRuntime) {
-      setError("桌面端才能保存 AI 配置。");
+      setError(t("桌面端才能保存 AI 配置。", "Save AI settings in the desktop app."));
       return;
     }
     setSaving(true);
@@ -622,9 +624,9 @@ function AiSettingsSection({ settings, onUpdate }: {
       const input = buildAiProviderConfigInput(draft);
       const saved = await aiProviderConfigSave(input);
       await reloadConfigs(saved.id);
-      setMessage("AI 配置已保存。");
+      setMessage(t("AI 配置已保存。", "AI settings saved."));
     } catch (nextError) {
-      setError(formatSettingsError(nextError, "AI 配置保存失败。"));
+      setError(formatSettingsError(nextError, t("AI 配置保存失败。", "Could not save AI settings.")));
     } finally {
       setSaving(false);
     }
@@ -632,7 +634,7 @@ function AiSettingsSection({ settings, onUpdate }: {
 
   async function testConfig() {
     if (!desktopRuntime) {
-      setError("桌面端才能测试 AI 配置。");
+      setError(t("桌面端才能测试 AI 配置。", "Test AI settings in the desktop app."));
       return;
     }
     setTesting(true);
@@ -642,7 +644,7 @@ function AiSettingsSection({ settings, onUpdate }: {
       const result = await aiProviderConfigTest(buildAiProviderConfigInput(draft));
       setMessage(result.message);
     } catch (nextError) {
-      setError(formatSettingsError(nextError, "AI 配置测试失败。"));
+      setError(formatSettingsError(nextError, t("AI 配置测试失败。", "AI test failed.")));
     } finally {
       setTesting(false);
     }
@@ -650,7 +652,7 @@ function AiSettingsSection({ settings, onUpdate }: {
 
   async function fetchModels() {
     if (!desktopRuntime) {
-      setError("桌面端才能获取模型列表。");
+      setError(t("桌面端才能获取模型列表。", "Fetch models in the desktop app."));
       return;
     }
     setModelsLoading(true);
@@ -663,12 +665,12 @@ function AiSettingsSection({ settings, onUpdate }: {
         return;
       }
       setModelOptions(models);
-      setMessage(`已获取 ${models.length.toString()} 个模型，可直接选择，也可以继续手填。`);
+      setMessage(t("已获取 {0} 个模型，可直接选择，也可以继续手填。", "Found {0} models. Pick one or enter an ID manually.", models.length.toString()));
     } catch (nextError) {
       if (modelSourceKeyRef.current !== requestSourceKey) {
         return;
       }
-      setError(formatSettingsError(nextError, "模型列表获取失败。"));
+      setError(formatSettingsError(nextError, t("模型列表获取失败。", "Could not fetch models.")));
       setModelOptions([]);
     } finally {
       if (modelSourceKeyRef.current === requestSourceKey) {
@@ -685,9 +687,9 @@ function AiSettingsSection({ settings, onUpdate }: {
       await aiProviderConfigDelete(deleteTarget.id);
       setDeleteTarget(null);
       await reloadConfigs();
-      setMessage("AI 配置已删除。");
+      setMessage(t("AI 配置已删除。", "Provider deleted."));
     } catch (nextError) {
-      setError(formatSettingsError(nextError, "AI 配置删除失败。"));
+      setError(formatSettingsError(nextError, t("AI 配置删除失败。", "Could not delete provider.")));
     }
   }
 
@@ -701,7 +703,7 @@ function AiSettingsSection({ settings, onUpdate }: {
       return;
     }
     if (!desktopRuntime) {
-      setError("桌面端才能查看已保存的 API Key。");
+      setError(t("桌面端才能查看已保存的 API Key。", "View saved keys in the desktop app."));
       return;
     }
     const configId = draft.id || selectedConfig.id;
@@ -724,7 +726,7 @@ function AiSettingsSection({ settings, onUpdate }: {
       );
       setShowApiKey(true);
     } catch (nextError) {
-      setError(formatSettingsError(nextError, "API Key 读取失败。"));
+      setError(formatSettingsError(nextError, t("API Key 读取失败。", "Could not read API key.")));
     } finally {
       setApiKeyRevealBusy(false);
     }
@@ -733,15 +735,15 @@ function AiSettingsSection({ settings, onUpdate }: {
   return (
     <section className="settings-page-section">
       <header className="settings-section-head">
-        <h1>模型设置</h1>
-        <p>管理自定义模型供应商，配置后可在聊天时选择使用。</p>
+        <h1>{t("模型设置", "Model settings")}</h1>
+        <p>{t("管理自定义模型供应商，配置后可在聊天时选择使用。", "Configure model providers to use in chat.")}</p>
       </header>
 
-      <SettingsRow icon={Bot} title="运行中发送">
+      <SettingsRow icon={Bot} title={t("运行中发送", "Send during generation")}>
         <SegmentedControl<AiSettings["runningSendBehavior"]>
           options={[
-            { value: "queue", label: "加入队列", icon: ListPlus },
-            { value: "immediate", label: "立即插入", icon: Zap },
+            { value: "queue", label: t("加入队列", "Queue"), icon: ListPlus },
+            { value: "immediate", label: t("立即插入", "Send now"), icon: Zap },
           ]}
           value={settings.runningSendBehavior}
           onChange={(runningSendBehavior) => onUpdate({ runningSendBehavior })}
@@ -749,16 +751,16 @@ function AiSettingsSection({ settings, onUpdate }: {
       </SettingsRow>
 
       <div className="ai-settings-layout">
-        <section className="settings-panel ai-settings-list-panel" aria-label="AI 配置列表">
+        <section className="settings-panel ai-settings-list-panel" aria-label={t("AI 配置列表", "AI providers")}>
           <header className="ai-settings-list-head">
             <span>
-                <strong>供应商</strong>
+                <strong>{t("供应商", "Provider")}</strong>
               <small>{aiConfigSummary(configs.length, savedApiKeyCount)}</small>
             </span>
             <button
               className="repository-icon-button"
               type="button"
-              aria-label="新增 AI 配置"
+              aria-label={t("新增 AI 配置", "Add AI provider")}
               disabled={loading || saving || testing || modelsLoading}
               onClick={newConfig}
             >
@@ -767,14 +769,14 @@ function AiSettingsSection({ settings, onUpdate }: {
           </header>
 
           <div className="ai-settings-list-body">
-            {loading ? <p className="settings-note">加载 AI 配置中...</p> : null}
+            {loading ? <p className="settings-note">{t("加载 AI 配置中...", "Loading providers…")}</p> : null}
             {configs.length === 0 && !loading ? (
               <div className="ai-settings-empty-state">
                 <Bot className="ui-icon" aria-hidden="true" />
-                <strong>还没有保存 AI 配置</strong>
-                <small>先添加配置名称、接入模式、API 地址和模型，AI 面板就可以直接切换使用。</small>
+                <strong>{t("还没有保存 AI 配置", "No providers saved")}</strong>
+                <small>{t("先添加配置名称、接入模式、API 地址和模型，AI 面板就可以直接切换使用。", "Add a name, API format, endpoint and model to switch providers in chat.")}</small>
                 <div>
-                  <button type="button" onClick={newConfig}>新增配置</button>
+                  <button type="button" onClick={newConfig}>{t("新增配置", "Add provider")}</button>
                 </div>
               </div>
             ) : null}
@@ -798,7 +800,7 @@ function AiSettingsSection({ settings, onUpdate }: {
                     config.api_key_saved ? "saved" : "missing"
                   }`}
                 >
-                  {config.api_key_saved ? "已存 Key" : "未存 Key"}
+                  {config.api_key_saved ? t("已存 Key", "Key saved") : t("未存 Key", "No key")}
                 </span>
               </button>
             ))}
@@ -823,12 +825,12 @@ function AiSettingsSection({ settings, onUpdate }: {
             <SettingsRow
               className="ai-provider-row-field"
               icon={Bot}
-              title="配置名称"
-              description="用于在列表和 AI 面板中识别这条配置。"
+              title={t("配置名称", "Provider name")}
+              description={t("用于在列表和 AI 面板中识别这条配置。", "Identifies the provider here and in chat.")}
             >
               <input
                 value={draft.name}
-                placeholder="例如 MiniMax · MiniMax-M3"
+                placeholder={t("例如 MiniMax · MiniMax-M3", "e.g. MiniMax · MiniMax-M3")}
                 onChange={(event) => {
                   const value = event.target?.value;
                   if (value !== undefined) {
@@ -841,7 +843,7 @@ function AiSettingsSection({ settings, onUpdate }: {
               className="ai-provider-row-field"
               icon={Server}
               title="Base URL"
-              description="可填写官方 API、代理或企业网关地址。"
+              description={t("可填写官方 API、代理或企业网关地址。", "Enter an official API, proxy or gateway URL.")}
             >
               <input
                 value={draft.endpoint}
@@ -862,11 +864,11 @@ function AiSettingsSection({ settings, onUpdate }: {
             <SettingsRow
               className="ai-provider-row-field"
               icon={Layers}
-              title="API 格式"
-              description="选择供应商实际使用的请求协议。"
+              title={t("API 格式", "API format")}
+              description={t("选择供应商实际使用的请求协议。", "Choose the protocol your provider accepts.")}
             >
               <AppSelect
-                ariaLabel="AI 配置接入模式"
+                ariaLabel={t("AI 配置接入模式", "AI API format")}
                 className="ai-settings-inline-select"
                 options={aiAccessModeOptions}
                 value={draft.api_format}
@@ -889,7 +891,7 @@ function AiSettingsSection({ settings, onUpdate }: {
                 <input
                   value={draft.api_key}
                   type={showApiKey ? "text" : "password"}
-                  placeholder={selectedConfig?.api_key_saved ? "留空保留已保存 key" : "粘贴 API Key"}
+                  placeholder={selectedConfig?.api_key_saved ? t("留空保留已保存 key", "Leave blank to keep saved key") : t("粘贴 API Key", "Paste API key")}
                   spellCheck={false}
                   autoComplete="off"
                   onChange={(event) => {
@@ -905,7 +907,7 @@ function AiSettingsSection({ settings, onUpdate }: {
                 />
                 <button
                   type="button"
-                  aria-label={showApiKey ? "隐藏 API Key" : "显示 API Key"}
+                  aria-label={showApiKey ? t("隐藏 API Key", "Hide API key") : t("显示 API Key", "Show API key")}
                   disabled={apiKeyRevealBusy || loading || saving}
                   onClick={() => void toggleApiKeyVisibility()}
                 >
@@ -922,60 +924,60 @@ function AiSettingsSection({ settings, onUpdate }: {
             <SettingsRow
               className="ai-provider-row-field ai-model-row-field"
               icon={Boxes}
-              title="模型列表"
-              description="一个供应商可以配置多个模型；模型参数单独编辑。"
+              title={t("模型列表", "Models")}
+              description={t("一个供应商可以配置多个模型；模型参数单独编辑。", "Each provider can have multiple models with individual settings.")}
             >
               <div className="ai-model-field ai-zcode-model-field">
                 <div className="ai-model-list-head">
-                  <span>{draft.models.length.toString()} 个已配置模型</span>
+                  <span>{draft.models.length.toString()} {t("个已配置模型", " configured models")}</span>
                   <div className="ai-model-list-actions">
                     <button className="settings-action-button" type="button" disabled={loading || saving || testing || modelsLoading || !desktopRuntime} onClick={() => openModelEditor(null)}>
                       <Plus className="ui-icon" aria-hidden="true" />
-                      <span>添加模型</span>
+                      <span>{t("添加模型", "Add model")}</span>
                     </button>
                     <button className="settings-action-button" type="button" disabled={loading || saving || testing || modelsLoading || !desktopRuntime} onClick={() => void fetchModels()}>
                       {modelsLoading ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : <RefreshCw className="ui-icon" aria-hidden="true" />}
-                      <span>{modelsLoading ? "获取中" : "获取模型"}</span>
+                      <span>{modelsLoading ? t("获取中", "Fetching") : t("获取模型", "Fetch models")}</span>
                     </button>
                   </div>
                 </div>
                 <div className="ai-configured-model-list">
                   {draft.models.length === 0 ? (
-                    <div className="ai-model-empty">当前没有配置模型，添加模型后可在聊天中使用。</div>
+                    <div className="ai-model-empty">{t("当前没有配置模型，添加模型后可在聊天中使用。", "Add a model to use it in chat.")}</div>
                   ) : (
                     draft.models.map((model, index) => (
                       <div className={`ai-configured-model-row ${model.enabled ? "" : "is-disabled"}`} key={`${model.id}-${index.toString()}`}>
                         <span className="ai-configured-model-main">
                           <strong>{model.id}</strong>
                           <span>
-                            <small>{formatTokenCount(model.context_window)} 上下文</small>
-                            {model.max_output_tokens ? <small>{formatTokenCount(model.max_output_tokens)} 输出</small> : null}
-                            {draft.model === model.id ? <small className="ai-model-default-badge">默认</small> : null}
+                            <small>{formatTokenCount(model.context_window)} {t("上下文", "Context")}</small>
+                            {model.max_output_tokens ? <small>{formatTokenCount(model.max_output_tokens)} {t("输出", "Output")}</small> : null}
+                            {draft.model === model.id ? <small className="ai-model-default-badge">{t("默认", "Default")}</small> : null}
                           </span>
                         </span>
                         <span className="ai-configured-model-actions">
-                          <button type="button" className="repository-icon-button" aria-label={`设为默认模型 ${model.id}`} title="设为默认模型" onClick={() => setDraft((current) => ({ ...current, model: model.id }))}>
+                          <button type="button" className="repository-icon-button" aria-label={t("设为默认模型 {0}", "Make {0} the default", model.id)} title={t("设为默认模型", "Set as default")} onClick={() => setDraft((current) => ({ ...current, model: model.id }))}>
                             <Check className={`ui-icon ${draft.model === model.id ? "is-active" : ""}`} aria-hidden="true" />
                           </button>
-                          <button type="button" className="repository-icon-button" aria-label={`编辑模型 ${model.id}`} title="编辑模型" onClick={() => openModelEditor(index)}>
+                          <button type="button" className="repository-icon-button" aria-label={t("编辑模型 {0}", "Edit {0}", model.id)} title={t("编辑模型", "Edit model")} onClick={() => openModelEditor(index)}>
                             <Pencil className="ui-icon" aria-hidden="true" />
                           </button>
-                          <button type="button" className="repository-icon-button danger" aria-label={`删除模型 ${model.id}`} title="删除模型" onClick={() => removeModel(index)}>
+                          <button type="button" className="repository-icon-button danger" aria-label={t("删除模型 {0}", "Delete {0}", model.id)} title={t("删除模型", "Delete model")} onClick={() => removeModel(index)}>
                             <Trash2 className="ui-icon" aria-hidden="true" />
                           </button>
-                          <SettingsToggle checked={model.enabled} label={`启用模型 ${model.id}`} onChange={(enabled) => toggleModel(index, enabled)} />
+                          <SettingsToggle checked={model.enabled} label={t("启用模型 {0}", "Enable {0}", model.id)} onChange={(enabled) => toggleModel(index, enabled)} />
                         </span>
                       </div>
                     ))
                   )}
                 </div>
                 {modelOptions.length > 0 ? (
-                  <div className="ai-fetched-model-list" aria-label="接口返回的模型">
-                    <div className="ai-model-list-subhead">接口返回的全部模型</div>
+                  <div className="ai-fetched-model-list" aria-label={t("接口返回的模型", "Models from API")}>
+                    <div className="ai-model-list-subhead">{t("接口返回的全部模型", "All models from API")}</div>
                     {modelOptions.map((option) => (
                       <button key={option.id} type="button" className="ai-fetched-model-option" disabled={configuredModelIds.has(option.id)} onClick={() => openModelEditor(null, option.id)}>
                         <span><strong>{option.display_name?.trim() || option.id}</strong>{option.subtitle ? <small>{option.subtitle}</small> : null}</span>
-                        <span>{configuredModelIds.has(option.id) ? "已添加" : "添加"}</span>
+                        <span>{configuredModelIds.has(option.id) ? t("已添加", "Added") : t("添加", "Add")}</span>
                       </button>
                     ))}
                   </div>
@@ -985,7 +987,7 @@ function AiSettingsSection({ settings, onUpdate }: {
           </div>
 
           {!desktopRuntime ? (
-            <p className="settings-note">浏览器预览不能保存 AI 配置，请在桌面端操作。</p>
+            <p className="settings-note">{t("浏览器预览不能保存 AI 配置，请在桌面端操作。", "Save AI settings in the desktop app.")}</p>
           ) : null}
           {error ? <p className="ai-provider-feedback is-error" role="alert">{error}</p> : null}
           {message ? <p className="ai-provider-feedback is-success" role="status">{message}</p> : null}
@@ -1000,7 +1002,7 @@ function AiSettingsSection({ settings, onUpdate }: {
                   onClick={() => setDeleteTarget(selectedConfig)}
                 >
                   <Trash2 className="ui-icon" aria-hidden="true" />
-                  删除
+                  {t("删除", "Delete")}
                 </button>
               ) : null}
             </div>
@@ -1010,7 +1012,7 @@ function AiSettingsSection({ settings, onUpdate }: {
                 type="button"
                 onClick={resetDraft}
               >
-                {selectedConfig ? "重置" : "清空"}
+                {selectedConfig ? t("重置", "Reset") : t("清空", "Clear")}
               </button>
               <button
                 disabled={saving || loading || testing || modelsLoading || !desktopRuntime}
@@ -1022,7 +1024,7 @@ function AiSettingsSection({ settings, onUpdate }: {
                 ) : (
                   <RefreshCw className="ui-icon" aria-hidden="true" />
                 )}
-                <span>{testing ? "测试中" : "测试配置"}</span>
+                <span>{testing ? t("测试中", "Testing") : t("测试配置", "Test")}</span>
               </button>
               <button
                 className="primary-button"
@@ -1030,7 +1032,7 @@ function AiSettingsSection({ settings, onUpdate }: {
                 disabled={saving || loading || testing || modelsLoading || !desktopRuntime}
               >
                 <Save className="ui-icon" aria-hidden="true" />
-                <span>{saving ? "保存中" : "保存配置"}</span>
+                <span>{saving ? t("保存中", "Saving") : t("保存配置", "Save settings")}</span>
               </button>
             </div>
           </footer>
@@ -1044,30 +1046,30 @@ function AiSettingsSection({ settings, onUpdate }: {
             <Dialog.Content className="ai-model-editor">
               <header>
                 <div>
-                  <Dialog.Title>{modelEditorIndex === null ? "添加模型" : "编辑模型配置"}</Dialog.Title>
-                  <Dialog.Description>设置模型的上下文容量和输出上限。</Dialog.Description>
+                  <Dialog.Title>{modelEditorIndex === null ? t("添加模型", "Add model") : t("编辑模型配置", "Edit model")}</Dialog.Title>
+                  <Dialog.Description>{t("设置模型的上下文容量和输出上限。", "Set the context size and output limit.")}</Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
-                  <button type="button" className="repository-icon-button" aria-label="关闭">
+                  <button type="button" className="repository-icon-button" aria-label={t("关闭", "Close")}>
                     <X className="ui-icon" aria-hidden="true" />
                   </button>
                 </Dialog.Close>
               </header>
               <label>
-                <span>模型 ID</span>
+                <span>{t("模型 ID", "Model ID")}</span>
                 <input value={modelEditorDraft.id} spellCheck={false} autoFocus onChange={(event) => setModelEditorDraft((current) => ({ ...current, id: event.target.value }))} />
               </label>
               <label>
-                <span>上下文窗口</span>
+                <span>{t("上下文窗口", "Context window")}</span>
                 <input inputMode="numeric" value={modelEditorDraft.context_window} onChange={(event) => setModelEditorDraft((current) => ({ ...current, context_window: event.target.value }))} />
               </label>
               <label>
-                <span>最大输出 Token</span>
-                <input inputMode="numeric" placeholder="可选" value={modelEditorDraft.max_output_tokens} onChange={(event) => setModelEditorDraft((current) => ({ ...current, max_output_tokens: event.target.value }))} />
+                <span>{t("最大输出 Token", "Max output tokens")}</span>
+                <input inputMode="numeric" placeholder={t("可选", "Optional")} value={modelEditorDraft.max_output_tokens} onChange={(event) => setModelEditorDraft((current) => ({ ...current, max_output_tokens: event.target.value }))} />
               </label>
               <footer>
-                <button type="button" onClick={() => setModelEditorOpen(false)}>取消</button>
-                <button type="button" className="primary-button" onClick={commitModelEditor}>保存</button>
+                <button type="button" onClick={() => setModelEditorOpen(false)}>{t("取消", "Cancel")}</button>
+                <button type="button" className="primary-button" onClick={commitModelEditor}>{t("保存", "Save")}</button>
               </footer>
             </Dialog.Content>
           </Dialog.Portal>
@@ -1076,9 +1078,9 @@ function AiSettingsSection({ settings, onUpdate }: {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="删除 AI 配置"
-        description={`确认删除“${deleteTarget?.name || "该配置"}”吗？API Key 也会从 vault 删除。`}
-        confirmLabel="删除"
+        title={t("删除 AI 配置", "Delete AI provider")}
+        description={t("确认删除“{0}”吗？API Key 也会从 vault 删除。", "Delete “{0}” and its API key from the vault?", deleteTarget?.name || t("该配置", "this provider"))}
+        confirmLabel={t("删除", "Delete")}
         onConfirm={confirmDeleteConfig}
         onOpenChange={(open) => {
           if (!open) {
@@ -1165,12 +1167,12 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
   const suggestedRemoteHost = localNetworkInfo?.primary_ip || null;
   const remoteDisplayHost =
     settings.remote_host === "0.0.0.0"
-      ? suggestedRemoteHost || "<本机局域网 IP>"
+      ? suggestedRemoteHost || t("<本机局域网 IP>", "<local IP>")
       : settings.remote_host;
   const remoteMcpUrl = `http://${remoteDisplayHost}:${settings.remote_port.toString()}/mcp`;
   const remoteSseUrl = `http://${remoteDisplayHost}:${settings.remote_port.toString()}/sse`;
   const remoteToken = settings.remote_token || settings.generated_remote_token || null;
-  const remoteTokenForSnippet = remoteToken || "<你的 token>";
+  const remoteTokenForSnippet = remoteToken || t("<你的 token>", "<your token>");
   const configSnippet = useMemo(
     () =>
       JSON.stringify(
@@ -1229,29 +1231,29 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
     {
       id: "stdio" as const,
       label: "stdio client",
-      title: "stdio client 配置",
-      description: "发布包中 sidecar 会随 MXterm 一起提供；开发期可替换为本地绝对路径。",
+      title: t("stdio client 配置", "stdio client settings"),
+      description: t("发布包中 sidecar 会随 MXterm 一起提供；开发期可替换为本地绝对路径。", "The desktop app includes the sidecar. During development, use a local absolute path."),
       snippet: configSnippet,
       copied,
       setCopied,
     },
     {
       id: "remote-http" as const,
-      label: "远程 HTTP client",
-      title: "远程 HTTP client 配置",
+      label: t("远程 HTTP client", "Remote HTTP client"),
+      title: t("远程 HTTP client 配置", "Remote HTTP settings"),
       description:
         settings.remote_host === "0.0.0.0" && suggestedRemoteHost
-          ? "主入口使用 Streamable HTTP；已自动填入当前本机 IP。"
-          : "主入口使用 Streamable HTTP；监听 0.0.0.0 时会优先填入本机 IP。",
+          ? t("主入口使用 Streamable HTTP；已自动填入当前本机 IP。", "Streamable HTTP uses the local IP shown here.")
+          : t("主入口使用 Streamable HTTP；监听 0.0.0.0 时会优先填入本机 IP。", "Streamable HTTP uses the local IP when listening on all interfaces."),
       snippet: remoteConfigSnippet,
       copied: remoteConfigCopied,
       setCopied: setRemoteConfigCopied,
     },
     {
       id: "legacy-sse" as const,
-      label: "旧版 SSE 兼容",
-      title: "旧版 SSE 兼容配置",
-      description: "少数旧客户端仍使用 `/sse` 和 `/messages` 双端点。",
+      label: t("旧版 SSE 兼容", "Legacy SSE"),
+      title: t("旧版 SSE 兼容配置", "Legacy SSE settings"),
+      description: t("少数旧客户端仍使用 `/sse` 和 `/messages` 双端点。", "Older clients may need both /sse and /messages."),
       snippet: legacySseConfigSnippet,
       copied: legacySseConfigCopied,
       setCopied: setLegacySseConfigCopied,
@@ -1290,7 +1292,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
         }
       } catch (error) {
         if (!cancelled) {
-          setError(error instanceof Error ? error.message : "MCP 设置读取失败。");
+          setError(error instanceof Error ? error.message : t("MCP 设置读取失败。", "Could not load MCP settings."));
         }
       } finally {
         if (!cancelled) {
@@ -1306,7 +1308,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
 
   async function saveUpdate(update: Partial<McpSettings>) {
     if (!desktopRuntime) {
-      setError("需要在 MXterm 桌面端保存 MCP 设置。");
+      setError(t("需要在 MXterm 桌面端保存 MCP 设置。", "Save MCP settings in the desktop app."));
       return;
     }
     const previous = settings;
@@ -1319,7 +1321,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
       setSettings(saved);
     } catch (error) {
       setSettings(previous);
-      setError(error instanceof Error ? error.message : "MCP 设置保存失败。");
+      setError(error instanceof Error ? error.message : t("MCP 设置保存失败。", "Could not save MCP settings."));
     } finally {
       setSaving(false);
     }
@@ -1374,7 +1376,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
       onCopied(true);
       window.setTimeout(() => onCopied(false), 1600);
     } catch {
-      setError("无法写入剪贴板，可手动复制下方配置。");
+      setError(t("无法写入剪贴板，可手动复制下方配置。", "Clipboard unavailable. Copy the settings below manually."));
     }
   }
 
@@ -1382,11 +1384,11 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
     const remote_host = remoteHostDraft.trim();
     const remote_port = Number(remotePortDraft);
     if (!remote_host) {
-      setError("请输入远程 MCP 监听地址。");
+      setError(t("请输入远程 MCP 监听地址。", "Enter a listen address."));
       return;
     }
     if (!Number.isInteger(remote_port) || remote_port < 1 || remote_port > 65535) {
-      setError("远程 MCP 端口必须在 1 到 65535 之间。");
+      setError(t("远程 MCP 端口必须在 1 到 65535 之间。", "Enter a port from 1 to 65535."));
       return;
     }
     if (remote_host === settings.remote_host && remote_port === settings.remote_port) {
@@ -1401,7 +1403,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
       if (settings.remote_token_saved) {
         setRemoteTokenDraft(remoteToken || "");
       } else {
-        setError("请输入远程 MCP token。");
+        setError(t("请输入远程 MCP token。", "Enter a remote MCP token."));
       }
       return;
     }
@@ -1426,7 +1428,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
         remote_token_preview: status.token_preview,
       }));
     } catch (error) {
-      setError(error instanceof Error ? error.message : "远程 MCP 服务状态读取失败。");
+      setError(error instanceof Error ? error.message : t("远程 MCP 服务状态读取失败。", "Could not read MCP service status."));
     } finally {
       setRemoteActionBusy(null);
     }
@@ -1447,7 +1449,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
         remote_token_preview: status.token_preview,
       }));
     } catch (error) {
-      setError(error instanceof Error ? error.message : "远程 MCP 服务重启失败。");
+      setError(error instanceof Error ? error.message : t("远程 MCP 服务重启失败。", "Could not restart MCP service."));
     } finally {
       setRemoteActionBusy(null);
     }
@@ -1461,7 +1463,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
     try {
       setRemoteLog(await mcpRemoteLogRead());
     } catch (error) {
-      setError(error instanceof Error ? error.message : "远程 MCP 日志读取失败。");
+      setError(error instanceof Error ? error.message : t("远程 MCP 日志读取失败。", "Could not read MCP logs."));
     } finally {
       setRemoteActionBusy(null);
     }
@@ -1475,7 +1477,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
     try {
       setRemoteLog(await mcpRemoteLogClear());
     } catch (error) {
-      setError(error instanceof Error ? error.message : "远程 MCP 日志清空失败。");
+      setError(error instanceof Error ? error.message : t("远程 MCP 日志清空失败。", "Could not clear MCP logs."));
     } finally {
       setRemoteActionBusy(null);
     }
@@ -1492,7 +1494,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
       setSettings(next);
       setTokenCopied(false);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "远程 MCP token 重置失败。");
+      setError(error instanceof Error ? error.message : t("远程 MCP token 重置失败。", "Could not reset token."));
     } finally {
       setRemoteActionBusy(null);
     }
@@ -1502,53 +1504,53 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
     <section className="settings-page-section">
       <header className="settings-section-head">
         <h1>MCP</h1>
-        <p>把 MXterm 保存的连接提供给本机 AI Agent；SSH 操作必须单独开启。</p>
+        <p>{t("把 MXterm 保存的连接提供给本机 AI Agent；SSH 操作必须单独开启。", "Share saved connections with local AI agents. Enable SSH actions separately.")}</p>
       </header>
 
       <div className="settings-panel mcp-settings-panel">
         <SettingsRow
           icon={Waypoints}
-          title="启用 MXterm MCP"
-          description="默认关闭。关闭时 sidecar 只返回禁用状态，不暴露连接信息。"
+          title={t("启用 MXterm MCP", "Enable MXterm MCP")}
+          description={t("默认关闭。关闭时 sidecar 只返回禁用状态，不暴露连接信息。", "Off by default. When disabled, the sidecar only reports its disabled status.")}
         >
           <SettingsToggle
             checked={settings.enabled}
             disabled={loading || saving || !desktopRuntime}
-            label="启用 MXterm MCP"
+            label={t("启用 MXterm MCP", "Enable MXterm MCP")}
             onChange={(enabled) => void saveUpdate({ enabled })}
           />
         </SettingsRow>
 
         <SettingsRow
           icon={Server}
-          title="暴露连接信息"
-          description="只返回脱敏后的连接元数据，不返回密码、私钥口令或 vault 明文。"
+          title={t("暴露连接信息", "Share connection details")}
+          description={t("只返回脱敏后的连接元数据，不返回密码、私钥口令或 vault 明文。", "Only sanitized metadata is shared. Passwords, passphrases and vault contents stay private.")}
         >
           <SettingsToggle
             checked={settings.expose_connections}
             disabled={loading || saving || !desktopRuntime || !settings.enabled}
-            label="暴露连接信息"
+            label={t("暴露连接信息", "Share connection details")}
             onChange={(expose_connections) => void saveUpdate({ expose_connections })}
           />
         </SettingsRow>
 
         <SettingsRow
           icon={Terminal}
-          title="启用 SSH 操作"
-          description="允许 Agent 通过已保存 connection_id 测试连接、执行命令和传输文件。"
+          title={t("启用 SSH 操作", "Enable SSH actions")}
+          description={t("允许 Agent 通过已保存 connection_id 测试连接、执行命令和传输文件。", "Allow agents to test saved connections, run commands and transfer files using connection_id.")}
         >
           <SettingsToggle
             checked={settings.ssh_operations_enabled}
             disabled={loading || saving || !desktopRuntime || !settings.enabled}
-            label="启用 SSH 操作"
+            label={t("启用 SSH 操作", "Enable SSH actions")}
             onChange={(ssh_operations_enabled) => void saveUpdate({ ssh_operations_enabled })}
           />
         </SettingsRow>
 
         <SettingsRow
           icon={ShieldCheck}
-          title="允许危险命令确认"
-          description="关闭时直接拒绝危险命令；开启后仍需要 MCP 工具参数显式确认。"
+          title={t("允许危险命令确认", "Allow confirmation of dangerous commands")}
+          description={t("关闭时直接拒绝危险命令；开启后仍需要 MCP 工具参数显式确认。", "Off rejects dangerous commands. On still requires explicit confirmation in MCP tool arguments.")}
         >
           <SettingsToggle
             checked={settings.allow_dangerous_commands}
@@ -1559,7 +1561,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
               !settings.enabled ||
               !settings.ssh_operations_enabled
             }
-            label="允许危险命令确认"
+            label={t("允许危险命令确认", "Allow confirmation of dangerous commands")}
             onChange={(allow_dangerous_commands) =>
               void saveUpdate({ allow_dangerous_commands })
             }
@@ -1568,13 +1570,13 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
 
         <SettingsRow
           icon={Globe2}
-          title="远程 MCP 服务"
-          description="开启后监听局域网地址，供其它机器上的 Agent 通过 HTTP/SSE 调用。"
+          title={t("远程 MCP 服务", "Remote MCP service")}
+          description={t("开启后监听局域网地址，供其它机器上的 Agent 通过 HTTP/SSE 调用。", "Listen on the LAN so agents on other devices can connect over HTTP or SSE.")}
         >
           <SettingsToggle
             checked={settings.remote_enabled}
             disabled={loading || saving || !desktopRuntime || !settings.enabled}
-            label="远程 MCP 服务"
+            label={t("远程 MCP 服务", "Remote MCP service")}
             onChange={(remote_enabled) => void saveUpdate({ remote_enabled })}
           />
         </SettingsRow>
@@ -1582,7 +1584,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
         <div className="mcp-remote-service-block">
           <div className="mcp-remote-fields">
             <label className="mcp-remote-field">
-              <span>监听地址</span>
+              <span>{t("监听地址", "Listen address")}</span>
               <input
                 className="settings-input"
                 value={remoteHostDraft}
@@ -1597,7 +1599,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
               />
             </label>
             <label className="mcp-remote-field">
-              <span>端口</span>
+              <span>{t("端口", "Port")}</span>
               <input
                 className="settings-input"
                 type="number"
@@ -1619,8 +1621,8 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
           {settings.remote_host === "0.0.0.0" ? (
             <p className="settings-note">
               {suggestedRemoteHost
-                ? `客户端配置已使用本机 IP ${suggestedRemoteHost}；监听地址仍保持 0.0.0.0 以允许局域网访问。`
-                : "暂未检测到可用于局域网访问的本机 IP，客户端配置中仍会显示占位符。"}
+                ? t("客户端配置已使用本机 IP {0}；监听地址仍保持 0.0.0.0 以允许局域网访问。", "Client settings use {0}. The service still listens on all interfaces for LAN access.", suggestedRemoteHost)
+                : t("暂未检测到可用于局域网访问的本机 IP，客户端配置中仍会显示占位符。", "No LAN address detected. Client settings show a placeholder.")}
             </p>
           ) : null}
 
@@ -1633,11 +1635,11 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
             >
               {remoteStatus?.running
                 ? remoteStatus.pid
-                  ? `服务运行中 · ${remoteStatus.pid.toString()}`
-                  : "服务运行中"
+                  ? t("服务运行中 · {0}", "Running · {0}", remoteStatus.pid.toString())
+                  : t("服务运行中", "Running")
                 : settings.remote_enabled
-                ? "服务未运行"
-                : "服务已关闭"}
+                ? t("服务未运行", "Not running")
+                : t("服务已关闭", "Disabled")}
             </span>
             <button
               className="settings-action-button"
@@ -1650,7 +1652,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
               ) : (
                 <RefreshCw className="ui-icon" aria-hidden="true" />
               )}
-              <span>刷新状态</span>
+              <span>{t("刷新状态", "Refresh status")}</span>
             </button>
             <button
               className="settings-action-button"
@@ -1668,56 +1670,56 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
               ) : (
                 <Power className="ui-icon" aria-hidden="true" />
               )}
-              <span>重启服务</span>
+              <span>{t("重启服务", "Restart service")}</span>
             </button>
           </div>
 
           <div className="mcp-remote-runtime-meta">
-            <span>健康状态：{remoteStatus?.healthy ? "正常" : settings.remote_enabled ? "检查中或异常" : "未启用"}</span>
-            <span>自动重启：{(remoteStatus?.restart_count || 0).toString()} 次</span>
-            {remoteStatus?.started_at ? <span>启动：{remoteStatus.started_at}</span> : null}
-            {remoteStatus?.error ? <span className="is-error">最近错误：{remoteStatus.error}</span> : null}
+            <span>{t("健康状态：", "Health: ")}{remoteStatus?.healthy ? t("正常", "Healthy") : settings.remote_enabled ? t("检查中或异常", "Checking or unhealthy") : t("未启用", "Disabled")}</span>
+            <span>{t("自动重启：", "Automatic restarts: ")}{(remoteStatus?.restart_count || 0).toString()} {t("次", " times")}</span>
+            {remoteStatus?.started_at ? <span>{t("启动：", "Started: ")}{remoteStatus.started_at}</span> : null}
+            {remoteStatus?.error ? <span className="is-error">{t("最近错误：", "Last error: ")}{remoteStatus.error}</span> : null}
           </div>
 
-          <section className="mcp-remote-log" aria-label="远程 MCP 服务日志">
+          <section className="mcp-remote-log" aria-label={t("远程 MCP 服务日志", "Remote MCP logs")}>
             <header>
               <div>
-                <strong>服务日志</strong>
-                <small>{remoteLog?.truncated ? "显示最近 128 KB" : remoteLog?.path || remoteStatus?.log_path || "尚未读取"}</small>
+                <strong>{t("服务日志", "Service logs")}</strong>
+                <small>{remoteLog?.truncated ? t("显示最近 128 KB", "Latest 128 KB") : remoteLog?.path || remoteStatus?.log_path || t("尚未读取", "Not loaded")}</small>
               </div>
               <div>
-                <Tooltip label="刷新日志">
-                  <button type="button" aria-label="刷新远程 MCP 日志" onClick={() => void refreshRemoteLog()}>
+                <Tooltip label={t("刷新日志", "Refresh logs")}>
+                  <button type="button" aria-label={t("刷新远程 MCP 日志", "Refresh MCP logs")} onClick={() => void refreshRemoteLog()}>
                     {remoteActionBusy === "log" ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : <RefreshCw className="ui-icon" aria-hidden="true" />}
                   </button>
                 </Tooltip>
-                <Tooltip label="复制日志">
-                  <button type="button" aria-label="复制远程 MCP 日志" disabled={!remoteLog?.content} onClick={() => void navigator.clipboard.writeText(remoteLog?.content || "")}>
+                <Tooltip label={t("复制日志", "Copy logs")}>
+                  <button type="button" aria-label={t("复制远程 MCP 日志", "Copy MCP logs")} disabled={!remoteLog?.content} onClick={() => void navigator.clipboard.writeText(remoteLog?.content || "")}>
                     <Copy className="ui-icon" aria-hidden="true" />
                   </button>
                 </Tooltip>
-                <Tooltip label="打开日志目录">
-                  <button type="button" aria-label="打开远程 MCP 日志目录" disabled={!remoteLog?.path && !remoteStatus?.log_path} onClick={() => void revealItemInDir(remoteLog?.path || remoteStatus?.log_path || "")}>
+                <Tooltip label={t("打开日志目录", "Open logs folder")}>
+                  <button type="button" aria-label={t("打开远程 MCP 日志目录", "Open MCP logs folder")} disabled={!remoteLog?.path && !remoteStatus?.log_path} onClick={() => void revealItemInDir(remoteLog?.path || remoteStatus?.log_path || "")}>
                     <FolderOpen className="ui-icon" aria-hidden="true" />
                   </button>
                 </Tooltip>
-                <Tooltip label="清空日志">
-                  <button type="button" aria-label="清空远程 MCP 日志" disabled={remoteActionBusy === "clear-log"} onClick={() => void clearRemoteLog()}>
+                <Tooltip label={t("清空日志", "Clear logs")}>
+                  <button type="button" aria-label={t("清空远程 MCP 日志", "Clear MCP logs")} disabled={remoteActionBusy === "clear-log"} onClick={() => void clearRemoteLog()}>
                     <Trash2 className="ui-icon" aria-hidden="true" />
                   </button>
                 </Tooltip>
               </div>
             </header>
-            <pre>{remoteLog?.content || "点击刷新查看远程 MCP 服务日志。"}</pre>
+            <pre>{remoteLog?.content || t("点击刷新查看远程 MCP 服务日志。", "Refresh to view remote MCP logs.")}</pre>
           </section>
 
           <div className="mcp-remote-token-line">
             <label className="mcp-remote-token-field">
-              <span>访问 token</span>
+              <span>{t("访问 token", "Access token")}</span>
               <input
                 className="settings-input"
                 value={remoteTokenDraft}
-                placeholder={settings.remote_token_saved ? "重置后可显示明文" : "自动生成或输入自定义 token"}
+                placeholder={settings.remote_token_saved ? t("重置后可显示明文", "Reset to reveal") : t("自动生成或输入自定义 token", "Generate or enter a token")}
                 disabled={loading || saving || !desktopRuntime}
                 onBlur={() => void saveRemoteToken()}
                 onChange={(event) => setRemoteTokenDraft(event.currentTarget.value)}
@@ -1729,10 +1731,10 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
               />
               <small>
                 {remoteToken
-                  ? `已保存${settings.remote_token_preview ? `（${settings.remote_token_preview}）` : ""}，配置 JSON 已自动填充`
+                  ? t("已保存{0}，配置 JSON 已自动填充", "Saved{0}. Client JSON updated", settings.remote_token_preview ? `（${settings.remote_token_preview}）` : "")
                   : settings.remote_token_saved
-                  ? "旧 token 未保存明文，重置后会自动填充配置 JSON"
-                  : "开启远程服务时自动生成并填充配置 JSON"}
+                  ? t("旧 token 未保存明文，重置后会自动填充配置 JSON", "Previous token unavailable. Reset to fill in the JSON")
+                  : t("开启远程服务时自动生成并填充配置 JSON", "Generated when the remote service starts")}
               </small>
             </label>
             <div>
@@ -1747,7 +1749,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
                 ) : (
                   <KeyRound className="ui-icon" aria-hidden="true" />
                 )}
-                <span>重置 token</span>
+                <span>{t("重置 token", "Reset token")}</span>
               </button>
               <button
                 className="settings-action-button"
@@ -1756,7 +1758,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
                 onClick={() => void copyText(remoteToken || "", setTokenCopied)}
               >
                 <Copy className="ui-icon" aria-hidden="true" />
-                <span>{tokenCopied ? "已复制" : "复制 token"}</span>
+                <span>{tokenCopied ? t("已复制", "Copied") : t("复制 token", "Copy token")}</span>
               </button>
             </div>
           </div>
@@ -1772,7 +1774,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
           <div
             className="settings-segmented mcp-config-tabs"
             role="tablist"
-            aria-label="MCP client 配置"
+            aria-label={t("MCP client 配置", "MCP client settings")}
           >
             {configTabs.map((tab) => (
               <button
@@ -1800,7 +1802,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
             onClick={() => void copyText(activeConfig.snippet, activeConfig.setCopied)}
           >
             <Check className="ui-icon" aria-hidden="true" />
-            <span>{activeConfig.copied ? "已复制" : "复制配置"}</span>
+            <span>{activeConfig.copied ? t("已复制", "Copied") : t("复制配置", "Copy settings")}</span>
           </button>
           <pre
             id={`mcp-config-panel-${activeConfig.id}`}
@@ -1812,7 +1814,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
         </div>
 
         {!desktopRuntime ? (
-          <p className="settings-note">浏览器预览不能保存 MCP 设置，请在桌面端操作。</p>
+          <p className="settings-note">{t("浏览器预览不能保存 MCP 设置，请在桌面端操作。", "Save MCP settings in the desktop app.")}</p>
         ) : null}
         {error ? (
           <p className="settings-path-error" role="alert">
@@ -1824,13 +1826,13 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
       <div className="settings-panel mcp-connection-exposure-panel">
         <div className="mcp-connection-exposure-head">
           <span>
-            <strong>MCP 可用连接</strong>
+            <strong>{t("MCP 可用连接", "MCP connections")}</strong>
             <small>
               {connectionExposureSearchActive
-                ? `匹配 ${filteredConnections.length.toString()} / ${sshConnections.length.toString()}，已开放 ${exposedConnectionIds.length.toString()} 个 SSH 连接`
+                ? t("匹配 {0} / {1}，已开放 {2} 个 SSH 连接", "{0} of {1} match, {2} SSH connections shared", filteredConnections.length.toString(), sshConnections.length.toString(), exposedConnectionIds.length.toString())
                 : settings.connection_exposure_mode === "all"
-                ? `默认开放全部 ${sshConnections.length.toString()} 个 SSH 连接`
-                : `已开放 ${exposedConnectionIds.length.toString()} / ${sshConnections.length.toString()} 个 SSH 连接`}
+                ? t("默认开放全部 {0} 个 SSH 连接", "All {0} SSH connections shared by default", sshConnections.length.toString())
+                : t("已开放 {0} / {1} 个 SSH 连接", "{0} of {1} SSH connections shared", exposedConnectionIds.length.toString(), sshConnections.length.toString())}
             </small>
           </span>
           <div>
@@ -1840,7 +1842,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
               disabled={connectionExposureBatchDisabled}
               onClick={() => setAllConnectionExposure(true)}
             >
-              {connectionExposureSearchActive ? "打开匹配" : "全部打开"}
+              {connectionExposureSearchActive ? t("打开匹配", "Allow matches") : t("全部打开", "Allow all")}
             </button>
             <button
               className="settings-action-button"
@@ -1848,7 +1850,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
               disabled={connectionExposureBatchDisabled}
               onClick={() => setAllConnectionExposure(false)}
             >
-              {connectionExposureSearchActive ? "关闭匹配" : "全部关闭"}
+              {connectionExposureSearchActive ? t("关闭匹配", "Block matches") : t("全部关闭", "Close all")}
             </button>
           </div>
         </div>
@@ -1858,17 +1860,17 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
             <input
               type="search"
               value={connectionExposureQuery}
-              placeholder="搜索连接名、主机、用户或分组"
-              aria-label="搜索 MCP 可用连接"
+              placeholder={t("搜索连接名、主机、用户或分组", "Search name, host, user or group")}
+              aria-label={t("搜索 MCP 可用连接", "Search MCP connections")}
               onChange={(event) => setConnectionExposureQuery(event.currentTarget.value)}
             />
           </label>
         </div>
         <div className="mcp-connection-exposure-list">
           {sshConnections.length === 0 ? (
-            <p className="settings-note">还没有可供 MCP 使用的 SSH 连接。</p>
+            <p className="settings-note">{t("还没有可供 MCP 使用的 SSH 连接。", "No SSH connections available to MCP.")}</p>
           ) : filteredConnections.length === 0 ? (
-            <p className="settings-note">没有匹配的连接。</p>
+            <p className="settings-note">{t("没有匹配的连接。", "No matching connections.")}</p>
           ) : (
             filteredConnections.map((connection) => {
               const exposed = exposedConnectionIdSet.has(connection.id);
@@ -1883,7 +1885,7 @@ function McpSettingsSection({ connections }: { connections: ConnectionProfile[] 
                   <SettingsToggle
                     checked={exposed}
                     disabled={connectionExposureDisabled}
-                    label={`${connection.name} MCP 暴露`}
+                    label={t("{0} MCP 暴露", "Share {0} with MCP", connection.name)}
                     onChange={(nextExposed) =>
                       setConnectionExposure(connection.id, nextExposed)
                     }
@@ -1937,11 +1939,11 @@ function SecuritySettingsSection({
     event.preventDefault();
     const password = masterPassword.trim();
     if (!password) {
-      setLocalError("请输入安全密码。");
+      setLocalError(t("请输入安全密码。", "Enter your master password."));
       return;
     }
     if (password !== confirmPassword.trim()) {
-      setLocalError("两次输入的安全密码不一致。");
+      setLocalError(t("两次输入的安全密码不一致。", "Master passwords do not match."));
       return;
     }
 
@@ -1960,7 +1962,7 @@ function SecuritySettingsSection({
     event.preventDefault();
     const password = unlockPassword.trim();
     if (!password) {
-      setLocalError("请输入安全密码。");
+      setLocalError(t("请输入安全密码。", "Enter your master password."));
       return;
     }
     setLocalError(null);
@@ -1975,11 +1977,11 @@ function SecuritySettingsSection({
     event.preventDefault();
     const password = nextPassword.trim();
     if (!password) {
-      setLocalError("请输入新的安全密码。");
+      setLocalError(t("请输入新的安全密码。", "Enter a new master password."));
       return;
     }
     if (password !== nextConfirmPassword.trim()) {
-      setLocalError("两次输入的安全密码不一致。");
+      setLocalError(t("两次输入的安全密码不一致。", "Master passwords do not match."));
       return;
     }
     setLocalError(null);
@@ -2002,33 +2004,33 @@ function SecuritySettingsSection({
   }
 
   const autoLockOptions = [
-    { label: "不自动锁定", value: "0" },
-    { label: "5 分钟", value: "5" },
-    { label: "15 分钟", value: "15" },
-    { label: "30 分钟", value: "30" },
-    { label: "60 分钟", value: "60" },
+    { label: t("不自动锁定", "Never"), value: "0" },
+    { label: t("5 分钟", "5 minutes"), value: "5" },
+    { label: t("15 分钟", "15 minutes"), value: "15" },
+    { label: t("30 分钟", "30 minutes"), value: "30" },
+    { label: t("60 分钟", "60 minutes"), value: "60" },
   ];
 
   return (
     <section className="settings-page-section">
       <header className="settings-section-head">
-        <h1>安全</h1>
-        <p>默认无打扰；需要更强保护时，可开启总安全密码。</p>
+        <h1>{t("安全", "Security")}</h1>
+        <p>{t("默认无打扰；需要更强保护时，可开启总安全密码。", "Add a master password for stronger protection.")}</p>
       </header>
 
       <div className="settings-panel">
         <SettingsRow
           icon={LockKeyhole}
-          title="高级安全保护"
+          title={t("高级安全保护", "Advanced protection")}
           description={
             settings.masterPasswordEnabled
-              ? "已开启。vault 使用安全密码加密，启动后必须解锁。"
-              : "默认关闭，适合个人使用；密码仍会加密保存到本机 vault。"
+              ? t("已开启。vault 使用安全密码加密，启动后必须解锁。", "The vault is encrypted with your master password. Unlock it at startup.")
+              : t("默认关闭，适合个人使用；密码仍会加密保存到本机 vault。", "Off by default. Your passwords are still encrypted locally.")
           }
         >
           <SettingsToggle
             checked={settings.masterPasswordEnabled}
-            label="高级安全保护"
+            label={t("高级安全保护", "Advanced protection")}
             onChange={(checked) => {
               if (checked) {
                 setEnabling(true);
@@ -2044,7 +2046,7 @@ function SecuritySettingsSection({
         {!settings.masterPasswordEnabled && enabling ? (
           <form className="settings-security-master-form" onSubmit={submitEnable}>
             <label className="credential-field">
-              <span>安全密码</span>
+              <span>{t("安全密码", "Master password")}</span>
               <input
                 className="settings-input"
                 type="password"
@@ -2054,7 +2056,7 @@ function SecuritySettingsSection({
               />
             </label>
             <label className="credential-field">
-              <span>确认安全密码</span>
+              <span>{t("确认安全密码", "Confirm master password")}</span>
               <input
                 className="settings-input"
                 type="password"
@@ -2065,7 +2067,7 @@ function SecuritySettingsSection({
             </label>
             <div className="settings-security-master-actions">
               <button className="settings-action-button" type="submit" disabled={busy}>
-                启用
+                {t("启用", "Enabled")}
               </button>
               <button
                 className="settings-action-button"
@@ -2078,7 +2080,7 @@ function SecuritySettingsSection({
                   setConfirmPassword("");
                 }}
               >
-                取消
+                {t("取消", "Cancel")}
               </button>
             </div>
           </form>
@@ -2087,7 +2089,7 @@ function SecuritySettingsSection({
         {settings.masterPasswordEnabled && !settingsUnlocked ? (
           <form className="settings-security-master-form" onSubmit={submitUnlock}>
             <label className="credential-field">
-              <span>安全密码</span>
+              <span>{t("安全密码", "Master password")}</span>
               <input
                 className="settings-input"
                 type="password"
@@ -2098,7 +2100,7 @@ function SecuritySettingsSection({
             </label>
             <div className="settings-security-master-actions">
               <button className="settings-action-button" type="submit" disabled={busy}>
-                解锁安全设置
+                {t("解锁安全设置", "Unlock security settings")}
               </button>
             </div>
           </form>
@@ -2108,11 +2110,11 @@ function SecuritySettingsSection({
           <>
             <SettingsRow
               icon={Clock3}
-              title="闲置自动锁定"
-              description="锁定后会清除内存中的 vault 解锁状态，需要重新输入安全密码。"
+              title={t("闲置自动锁定", "Lock when idle")}
+              description={t("锁定后会清除内存中的 vault 解锁状态，需要重新输入安全密码。", "Locking clears the unlocked vault from memory. Enter your master password to reopen it.")}
             >
               <AppSelect
-                ariaLabel="闲置自动锁定"
+                ariaLabel={t("闲置自动锁定", "Lock when idle")}
                 className="settings-select"
                 value={String(settings.autoLockMinutes)}
                 options={autoLockOptions}
@@ -2124,12 +2126,12 @@ function SecuritySettingsSection({
 
             <SettingsRow
               icon={Eye}
-              title="允许查看已保存密码"
-              description="关闭后，连接编辑和账号管理不显示眼睛按钮，只能替换密码。"
+              title={t("允许查看已保存密码", "Allow revealing saved passwords")}
+              description={t("关闭后，连接编辑和账号管理不显示眼睛按钮，只能替换密码。", "Turn off to hide reveal buttons. You can still replace passwords.")}
             >
               <SettingsToggle
                 checked={settings.allowPasswordReveal}
-                label="允许查看已保存密码"
+                label={t("允许查看已保存密码", "Allow revealing saved passwords")}
                 onChange={(allowPasswordReveal) => onUpdate({ allowPasswordReveal })}
               />
             </SettingsRow>
@@ -2137,7 +2139,7 @@ function SecuritySettingsSection({
             {changingPassword ? (
               <form className="settings-security-master-form" onSubmit={submitChangePassword}>
                 <label className="credential-field">
-                  <span>新的安全密码</span>
+                  <span>{t("新的安全密码", "New master password")}</span>
                   <input
                     className="settings-input"
                     type="password"
@@ -2147,7 +2149,7 @@ function SecuritySettingsSection({
                   />
                 </label>
                 <label className="credential-field">
-                  <span>确认安全密码</span>
+                  <span>{t("确认安全密码", "Confirm master password")}</span>
                   <input
                     className="settings-input"
                     type="password"
@@ -2158,7 +2160,7 @@ function SecuritySettingsSection({
                 </label>
                 <div className="settings-security-master-actions">
                   <button className="settings-action-button" type="submit" disabled={busy}>
-                    保存新密码
+                    {t("保存新密码", "Save new password")}
                   </button>
                   <button
                     className="settings-action-button"
@@ -2170,7 +2172,7 @@ function SecuritySettingsSection({
                       setNextConfirmPassword("");
                     }}
                   >
-                    取消
+                    {t("取消", "Cancel")}
                   </button>
                 </div>
               </form>
@@ -2182,7 +2184,7 @@ function SecuritySettingsSection({
                   disabled={busy}
                   onClick={() => setChangingPassword(true)}
                 >
-                  修改安全密码
+                  {t("修改安全密码", "Change master password")}
                 </button>
                 <button
                   className="danger-button credential-danger-button"
@@ -2190,7 +2192,7 @@ function SecuritySettingsSection({
                   disabled={busy}
                   onClick={() => void disableMasterPassword()}
                 >
-                  关闭高级保护
+                  {t("关闭高级保护", "Disable protection")}
                 </button>
               </div>
             )}
@@ -2198,7 +2200,7 @@ function SecuritySettingsSection({
         ) : null}
 
         <p className="settings-note">
-          高级保护关闭时不会明文保存密码；开启后如果忘记安全密码，已保存的密码和口令无法恢复。
+          {t("高级保护关闭时不会明文保存密码；开启后如果忘记安全密码，已保存的密码和口令无法恢复。", "Passwords are encrypted even when protection is off. If you forget your master password, saved credentials cannot be recovered.")}
         </p>
 
         {localError || error ? (
@@ -2251,7 +2253,7 @@ function CredentialSettingsSection({
       }),
     [credentials, kindFilter, query],
   );
-  const editingKindLabel = form.kind === "private_key" ? "私钥" : "密码";
+  const editingKindLabel = form.kind === "private_key" ? t("私钥", "Private key") : t("密码", "Password");
 
   function startCreate(kind: ConnectionAuthKind = "password") {
     setEditing(null);
@@ -2324,7 +2326,7 @@ function CredentialSettingsSection({
         setForm((current) => ({ ...current, private_key_path: selectedPath }));
       }
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "无法打开私钥文件选择器");
+      setFormError(error instanceof Error ? error.message : t("无法打开私钥文件选择器", "Could not open the private key picker"));
     }
   }
 
@@ -2332,8 +2334,8 @@ function CredentialSettingsSection({
     <section className="settings-page-section credential-page-section">
       <header className="settings-section-head settings-section-head-row">
         <span>
-          <h1>账号管理</h1>
-          <p>保存可复用的登录账号（用户名 + 密码或私钥），连接时直接引用。</p>
+          <h1>{t("账号管理", "Accounts")}</h1>
+          <p>{t("保存可复用的登录账号（用户名 + 密码或私钥），连接时直接引用。", "Reuse a username and password or private key across connections.")}</p>
         </span>
         <button
           className="repository-primary-button credential-new-button"
@@ -2341,21 +2343,21 @@ function CredentialSettingsSection({
           onClick={() => startCreate()}
         >
           <Plus className="ui-icon" aria-hidden="true" />
-          <span>新增账号</span>
+          <span>{t("新增账号", "Add account")}</span>
         </button>
       </header>
 
       <div className="credential-settings-layout">
-        <section className="settings-panel credential-list-panel" aria-label="账号列表">
+        <section className="settings-panel credential-list-panel" aria-label={t("账号列表", "Accounts")}>
           <header className="credential-list-head">
             <span>
-              <strong>账号库</strong>
+              <strong>{t("账号库", "Saved accounts")}</strong>
               <small>{credentialSummary(credentials.length, passwordCount, privateKeyCount)}</small>
             </span>
             <button
               className="repository-icon-button"
               type="button"
-              aria-label="新增私钥账号"
+              aria-label={t("新增私钥账号", "Add private key account")}
               onClick={() => startCreate("private_key")}
             >
               <FileKey className="ui-icon" aria-hidden="true" />
@@ -2367,42 +2369,42 @@ function CredentialSettingsSection({
               <Search className="ui-icon" aria-hidden="true" />
               <input
                 value={query}
-                placeholder="搜索账号"
-                aria-label="搜索账号"
+                placeholder={t("搜索账号", "Search accounts")}
+                aria-label={t("搜索账号", "Search accounts")}
                 onChange={(event) => setQuery(event.currentTarget.value)}
               />
             </label>
             <SegmentedControl
               value={kindFilter}
               options={[
-                { value: "all", label: "全部" },
-                { value: "password", label: "密码账号" },
-                { value: "private_key", label: "私钥账号" },
+                { value: "all", label: t("全部", "All") },
+                { value: "password", label: t("密码账号", "Password account") },
+                { value: "private_key", label: t("私钥账号", "Private key account") },
               ]}
               onChange={setKindFilter}
             />
           </div>
 
           <div className="credential-list-body">
-            {loading ? <p className="settings-note">加载账号中...</p> : null}
+            {loading ? <p className="settings-note">{t("加载账号中...", "Loading accounts…")}</p> : null}
             {error ? <p className="form-error credential-list-error">{error}</p> : null}
             {credentials.length === 0 && !loading ? (
               <div className="credential-empty-state">
                 <ShieldCheck className="ui-icon" aria-hidden="true" />
-                <strong>还没有保存账号</strong>
-                <small>先添加一个账号（用户名 + 密码或私钥），连接配置里可以直接引用。</small>
+                <strong>{t("还没有保存账号", "No accounts yet")}</strong>
+                <small>{t("先添加一个账号（用户名 + 密码或私钥），连接配置里可以直接引用。", "Add an account to reuse its credentials across connections.")}</small>
                 <div>
                   <button type="button" onClick={() => startCreate("password")}>
-                    新建密码账号
+                    {t("新建密码账号", "New password account")}
                   </button>
                   <button type="button" onClick={() => startCreate("private_key")}>
-                    新建私钥账号
+                    {t("新建私钥账号", "New private key account")}
                   </button>
                 </div>
               </div>
             ) : null}
             {credentials.length > 0 && filteredCredentials.length === 0 ? (
-              <p className="settings-note">没有匹配的账号。</p>
+              <p className="settings-note">{t("没有匹配的账号。", "No matching accounts.")}</p>
             ) : null}
             {filteredCredentials.map((credential) => {
               const Icon = credential.kind === "private_key" ? FileKey : KeyRound;
@@ -2421,13 +2423,13 @@ function CredentialSettingsSection({
                   <span className="credential-list-copy">
                     <strong>{credential.name}</strong>
                     <small>
-                      {credential.username || "未设置用户名"}
-                      {` · ${credential.kind === "private_key" ? "私钥账号" : "密码账号"}`}
+                      {credential.username || t("未设置用户名", "No username")}
+                      {` · ${credential.kind === "private_key" ? t("私钥账号", "Private key account") : t("密码账号", "Password account")}`}
                       {credential.notes ? ` · ${credential.notes}` : ""}
                     </small>
                   </span>
                   <span className="credential-list-kind">
-                    {credential.kind === "private_key" ? "私钥账号" : "密码账号"}
+                    {credential.kind === "private_key" ? t("私钥账号", "Private key account") : t("密码账号", "Password account")}
                   </span>
                 </button>
               );
@@ -2445,26 +2447,26 @@ function CredentialSettingsSection({
               )}
             </span>
             <span>
-              <strong>{editing ? "编辑账号" : `新增${editingKindLabel}账号`}</strong>
-              <small>账号包含用户名和认证材料，不包含主机、端口。</small>
+              <strong>{editing ? t("编辑账号", "Edit account") : t("新增{0}账号", "Add account · {0}", editingKindLabel)}</strong>
+              <small>{t("账号包含用户名和认证材料，不包含主机、端口。", "Accounts store a username and credentials without a host or port.")}</small>
             </span>
           </header>
 
           <div className="credential-form-body">
             <label className="credential-field credential-field-name">
-              <span>名称</span>
+              <span>{t("名称", "Name")}</span>
               <input
                 className="settings-input"
                 value={form.name || ""}
-                placeholder="例如：生产只读账号"
-                aria-label="账号名称"
+                placeholder={t("例如：生产只读账号", "e.g. Read-only access")}
+                aria-label={t("账号名称", "Account name")}
                 onChange={(event) => setForm({ ...form, name: event.currentTarget.value })}
               />
             </label>
             <label className="credential-field credential-field-kind">
-              <span>类型</span>
+              <span>{t("类型", "Type")}</span>
               <AppSelect
-                ariaLabel="账号认证类型"
+                ariaLabel={t("账号认证类型", "Authentication type")}
                 className="settings-select"
                 value={form.kind}
                 options={credentialKindOptions}
@@ -2477,27 +2479,27 @@ function CredentialSettingsSection({
             </label>
 
             <label className="credential-field credential-field-full">
-              <span>用户名</span>
+              <span>{t("用户名", "Username")}</span>
               <input
                 className="settings-input"
                 {...usernameInputAttributes}
                 value={form.username || ""}
-                placeholder="例如：root、deploy"
-                aria-label="账号用户名"
+                placeholder={t("例如：root、deploy", "e.g. root, deploy")}
+                aria-label={t("账号用户名", "Username")}
                 onChange={(event) => setForm({ ...form, username: event.currentTarget.value })}
               />
             </label>
 
             {form.kind === "password" ? (
               <label className="credential-field credential-field-full">
-                <span>账号密码</span>
+                <span>{t("账号密码", "Account password")}</span>
                 <div className="credential-secret-field">
                   <LockKeyhole className="ui-icon" aria-hidden="true" />
                   <input
                     type={showSecret ? "text" : "password"}
                     value={form.password || ""}
-                    placeholder={editing ? "已保存，留空保留" : "输入账号密码"}
-                    aria-label="账号密码"
+                    placeholder={editing ? t("已保存，留空保留", "Leave blank to keep saved value") : t("输入账号密码", "Enter account password")}
+                    aria-label={t("账号密码", "Account password")}
                     onChange={(event) =>
                       setForm({
                         ...form,
@@ -2510,7 +2512,7 @@ function CredentialSettingsSection({
                     <button
                       type="button"
                       disabled={busy}
-                      aria-label={showSecret ? "隐藏密码" : "显示密码"}
+                      aria-label={showSecret ? t("隐藏密码", "Hide password") : t("显示密码", "Show password")}
                       onClick={() => void toggleCredentialSecretVisibility()}
                     >
                       {showSecret ? (
@@ -2525,13 +2527,13 @@ function CredentialSettingsSection({
             ) : (
               <>
                 <label className="credential-field credential-field-full">
-                  <span>账号私钥路径</span>
+                  <span>{t("账号私钥路径", "Private key path")}</span>
                   <div className="settings-path-picker credential-private-key-picker">
                     <input
                       className="settings-input settings-path-input"
                       value={form.private_key_path || ""}
                       placeholder="~/.ssh/id_ed25519"
-                      aria-label="账号私钥路径"
+                      aria-label={t("账号私钥路径", "Private key path")}
                       onChange={(event) =>
                         setForm({ ...form, private_key_path: event.currentTarget.value })
                       }
@@ -2539,23 +2541,23 @@ function CredentialSettingsSection({
                     <button
                       className="settings-action-button settings-path-button"
                       type="button"
-                      aria-label="选择账号私钥文件"
+                      aria-label={t("选择账号私钥文件", "Select private key")}
                       onClick={choosePrivateKeyPath}
                     >
                       <FolderOpen className="ui-icon" aria-hidden="true" />
-                      <span>选择</span>
+                      <span>{t("选择", "Browse")}</span>
                     </button>
                   </div>
                 </label>
                 <label className="credential-field credential-field-full">
-                  <span>账号私钥口令</span>
+                  <span>{t("账号私钥口令", "Passphrase")}</span>
                   <div className="credential-secret-field">
                     <LockKeyhole className="ui-icon" aria-hidden="true" />
                     <input
                       type={showPassphrase ? "text" : "password"}
                       value={form.private_key_passphrase || ""}
-                      placeholder={editing ? "已保存，留空保留" : "可选"}
-                      aria-label="账号私钥口令"
+                      placeholder={editing ? t("已保存，留空保留", "Leave blank to keep saved value") : t("可选", "Optional")}
+                      aria-label={t("账号私钥口令", "Passphrase")}
                       onChange={(event) =>
                         setForm({
                           ...form,
@@ -2568,7 +2570,7 @@ function CredentialSettingsSection({
                       <button
                         type="button"
                         disabled={busy}
-                        aria-label={showPassphrase ? "隐藏私钥口令" : "显示私钥口令"}
+                        aria-label={showPassphrase ? t("隐藏私钥口令", "Hide passphrase") : t("显示私钥口令", "Show passphrase")}
                         onClick={() => void toggleCredentialPassphraseVisibility()}
                       >
                         {showPassphrase ? (
@@ -2584,12 +2586,12 @@ function CredentialSettingsSection({
             )}
 
             <label className="credential-field credential-field-full">
-              <span>备注</span>
+              <span>{t("备注", "Notes")}</span>
               <textarea
                 className="settings-input credential-notes-input"
                 value={form.notes || ""}
-                placeholder="可选，用于本机识别和检索。"
-                aria-label="账号备注"
+                placeholder={t("可选，用于本机识别和检索。", "Optional notes for local searches.")}
+                aria-label={t("账号备注", "Account notes")}
                 onChange={(event) => setForm({ ...form, notes: event.currentTarget.value })}
               />
             </label>
@@ -2607,17 +2609,17 @@ function CredentialSettingsSection({
                   onClick={() => setDeleteTarget(editing)}
                 >
                   <Trash2 className="ui-icon" aria-hidden="true" />
-                  删除
+                  {t("删除", "Delete")}
                 </button>
               ) : null}
             </div>
             <div>
               <button disabled={busy} type="button" onClick={() => startCreate(form.kind)}>
-                清空
+                {t("清空", "Clear")}
               </button>
               <button className="primary-button" disabled={busy} type="submit">
                 <ShieldCheck className="ui-icon" aria-hidden="true" />
-                保存账号
+                {t("保存账号", "Save account")}
               </button>
             </div>
           </footer>
@@ -2625,14 +2627,14 @@ function CredentialSettingsSection({
       </div>
 
       <ConfirmDialog
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         description={
           deleteTarget
-            ? `确认删除账号“${deleteTarget.name}”吗？如果已有连接正在使用它，请先修改这些连接后再删除。`
+            ? t("确认删除账号“{0}”吗？如果已有连接正在使用它，请先修改这些连接后再删除。", "Delete “{0}”? Update connections using this account first.", deleteTarget.name)
             : ""
         }
         open={Boolean(deleteTarget)}
-        title="删除账号"
+        title={t("删除账号", "Delete account")}
         onConfirm={confirmDelete}
         onOpenChange={(open) => {
           if (!open) {
@@ -2722,9 +2724,9 @@ function emptyCredentialForm(
 
 function credentialSummary(total: number, passwordCount: number, privateKeyCount: number) {
   if (total === 0) {
-    return "0 项账号";
+    return t("0 项账号", "No accounts");
   }
-  return `${total.toString()} 项 · ${passwordCount.toString()} 密码 · ${privateKeyCount.toString()} 私钥`;
+  return t("{0} 项 · {1} 密码 · {2} 私钥", "{0} total · {1} password · {2} key", total.toString(), passwordCount.toString(), privateKeyCount.toString());
 }
 
 function formatError(error: unknown) {
@@ -2811,9 +2813,9 @@ function formatAiAccessModeLabel(apiFormat: AiApiFormat) {
 
 function aiConfigSummary(total: number, savedApiKeyCount: number) {
   if (total === 0) {
-    return "0 项配置";
+    return t("0 项配置", "No providers");
   }
-  return `${total.toString()} 项 · ${savedApiKeyCount.toString()} 项已存 Key`;
+  return t("{0} 项 · {1} 项已存 Key", "{0} total · {1} with keys", total.toString(), savedApiKeyCount.toString());
 }
 
 function aiConfigMetaSummary(config: Pick<AiProviderConfig, "provider" | "api_format" | "model" | "endpoint">) {
@@ -2873,31 +2875,51 @@ function BasicSettingsSection({
         onUpdateFileTransfer({ downloadRoot: selectedPath });
       }
     } catch (error) {
-      setDownloadRootError(error instanceof Error ? error.message : "无法打开目录选择器");
+      setDownloadRootError(error instanceof Error ? error.message : t("无法打开目录选择器", "Could not open folder picker"));
     }
   }
 
   return (
     <section className="settings-page-section">
       <header className="settings-section-head">
-        <h1>基础设置</h1>
-        <p>控制 MXterm 启动、连接失败和文件面板跟随行为。</p>
+        <h1>{t("基础设置", "General")}</h1>
+        <p>{t("管理界面语言、启动、连接和文件传输。", "Manage language, startup, connections and file transfers.")}</p>
       </header>
+
+      <div className="settings-panel">
+        <SettingsRow
+          icon={Languages}
+          title={t("界面语言", "Interface language")}
+          description={t("切换后立即生效，无需重启。", "Changes take effect immediately.")}
+        >
+          <AppSelect<BasicSettings["language"]>
+            ariaLabel={t("界面语言", "Interface language")}
+            menuMinWidth={150}
+            value={settings.language}
+            options={[
+              { label: t("跟随系统", "Follow system"), value: "system" },
+              { label: "简体中文", value: "zh-CN" },
+              { label: "English", value: "en" },
+            ]}
+            onChange={(language) => onUpdate({ language })}
+          />
+        </SettingsRow>
+      </div>
 
       <div className="settings-panel settings-update-panel" id="settings-app-update">
         <SettingsRow
           icon={Download}
-          title="应用更新"
+          title={t("应用更新", "App updates")}
           description={
             <span>
-              当前 {appUpdate.currentVersion} · {appUpdate.distributionLabel}
+              {t("当前", "Current")} {appUpdate.currentVersion} · {appUpdate.distributionLabel}
             </span>
           }
         >
           <div className="settings-update-control">
             <div className="settings-update-status" role="status">
               <strong>{appUpdate.statusLabel}</strong>
-              <small>{appUpdate.message || "通过 GitHub Release 检查新版本。"}</small>
+              <small>{appUpdate.message || t("通过 GitHub Release 检查新版本。", "Check GitHub Releases for updates.")}</small>
             </div>
             <div className="settings-update-actions">
               <button
@@ -2910,7 +2932,7 @@ function BasicSettingsSection({
                   className={`ui-icon ${appUpdate.checking ? "spin" : ""}`}
                   aria-hidden="true"
                 />
-                <span>{appUpdate.checking ? "检查中" : "立即检查"}</span>
+                <span>{appUpdate.checking ? t("检查中", "Checking") : t("立即检查", "Check now")}</span>
               </button>
               <button
                 className="settings-action-button"
@@ -2923,7 +2945,7 @@ function BasicSettingsSection({
                 ) : (
                   <Download className="ui-icon" aria-hidden="true" />
                 )}
-                <span>{appUpdate.installing ? "安装中" : "安装并重启"}</span>
+                <span>{appUpdate.installing ? t("安装中", "Installing") : t("安装并重启", "Install and restart")}</span>
               </button>
               <button
                 className="settings-action-button"
@@ -2938,12 +2960,12 @@ function BasicSettingsSection({
         </SettingsRow>
         <SettingsRow
           icon={RefreshCw}
-          title="自动检查更新"
-          description="启动后静默检查新版本；不会自动下载或安装。"
+          title={t("自动检查更新", "Check for updates automatically")}
+          description={t("启动后静默检查新版本；不会自动下载或安装。", "Check at startup without downloading or installing updates.")}
         >
           <SettingsToggle
             checked={settings.autoCheckAppUpdate}
-            label="自动检查更新"
+            label={t("自动检查更新", "Check for updates automatically")}
             onChange={(autoCheckAppUpdate) => onUpdate({ autoCheckAppUpdate })}
           />
         </SettingsRow>
@@ -2952,45 +2974,45 @@ function BasicSettingsSection({
       <div className="settings-panel">
         <SettingsRow
           icon={RotateCcw}
-          title="启动时恢复布局"
-          description="重新打开应用后恢复上次的工作区布局。"
+          title={t("启动时恢复布局", "Restore layout on startup")}
+          description={t("重新打开应用后恢复上次的工作区布局。", "Reopen the last workspace layout.")}
         >
           <SettingsToggle
             checked={settings.restoreWorkspaceOnLaunch}
-            label="启动时恢复布局"
+            label={t("启动时恢复布局", "Restore layout on startup")}
             onChange={(restoreWorkspaceOnLaunch) => onUpdate({ restoreWorkspaceOnLaunch })}
           />
         </SettingsRow>
         <SettingsRow
           icon={Power}
-          title="关闭窗口时最小化到系统托盘"
-          description="关闭主窗口后继续在后台运行，可从托盘恢复或退出 MXterm。"
+          title={t("关闭窗口时最小化到系统托盘", "Minimize to tray on close")}
+          description={t("关闭主窗口后继续在后台运行，可从托盘恢复或退出 MXterm。", "Keep MXterm running in the background. Restore or quit from the tray.")}
         >
           <SettingsToggle
             checked={settings.closeWindowToTray}
-            label="关闭窗口时最小化到系统托盘"
+            label={t("关闭窗口时最小化到系统托盘", "Minimize to tray on close")}
             onChange={(closeWindowToTray) => onUpdate({ closeWindowToTray })}
           />
         </SettingsRow>
         <SettingsRow
           icon={Server}
-          title="保留失败页"
-          description="连接失败时保留当前会话页，方便查看原因、重试或编辑连接。"
+          title={t("保留失败页", "Keep failed tabs open")}
+          description={t("连接失败时保留当前会话页，方便查看原因、重试或编辑连接。", "Review errors, retry or edit the connection after a failure.")}
         >
           <SettingsToggle
             checked={settings.keepFailedTerminalTabs}
-            label="保留失败页"
+            label={t("保留失败页", "Keep failed tabs open")}
             onChange={(keepFailedTerminalTabs) => onUpdate({ keepFailedTerminalTabs })}
           />
         </SettingsRow>
         <SettingsRow
           icon={Folder}
-          title="文件面板跟随连接"
-          description="切换活动连接时，右侧文件面板跟随当前会话。"
+          title={t("文件面板跟随连接", "Follow active connection")}
+          description={t("切换活动连接时，右侧文件面板跟随当前会话。", "Show files for the active session in the right panel.")}
         >
           <SettingsToggle
             checked={settings.filePanelFollowsActiveConnection}
-            label="文件面板跟随连接"
+            label={t("文件面板跟随连接", "Follow active connection")}
             onChange={(filePanelFollowsActiveConnection) =>
               onUpdate({ filePanelFollowsActiveConnection })
             }
@@ -2998,24 +3020,24 @@ function BasicSettingsSection({
         </SettingsRow>
         <SettingsRow
           icon={Rows3}
-          title="远程文件打开方式"
-          description="控制新会话中远程文件编辑器和终端的默认布局。"
+          title={t("远程文件打开方式", "Remote file layout")}
+          description={t("控制新会话中远程文件编辑器和终端的默认布局。", "Choose how new sessions display the editor and terminal.")}
         >
           <AppSelect
-            ariaLabel="远程文件打开方式"
+            ariaLabel={t("远程文件打开方式", "Remote file layout")}
             menuMinWidth={150}
             value={settings.remoteFileOpenMode}
             options={[
-              { label: "上下分屏", value: "split" },
-              { label: "统一 tab", value: "unified" },
+              { label: t("上下分屏", "Vertical split"), value: "split" },
+              { label: t("统一 tab", "Shared tabs"), value: "unified" },
             ]}
             onChange={(remoteFileOpenMode) => onUpdate({ remoteFileOpenMode })}
           />
         </SettingsRow>
         <SettingsRow
           icon={Clock3}
-          title="左侧最近连接"
-          description="限制左侧连接树“最近”分组展示数量。"
+          title={t("左侧最近连接", "Recent connections")}
+          description={t("限制左侧连接树“最近”分组展示数量。", "Set the number of recent connections shown in the sidebar.")}
         >
           <Stepper
             value={settings.recentConnectionLimit}
@@ -3028,11 +3050,11 @@ function BasicSettingsSection({
       <div className="settings-panel">
         <SettingsRow
           icon={Download}
-          title="下载根目录"
+          title={t("下载根目录", "Download folder")}
           description={
             hasCustomDownloadRoot
-              ? "使用自定义本地根目录，可随时恢复系统默认。"
-              : "未设置时使用系统 Downloads，可选择自定义目录。"
+              ? t("使用自定义本地根目录，可随时恢复系统默认。", "Using a custom folder. Reset to use Downloads.")
+              : t("未设置时使用系统 Downloads，可选择自定义目录。", "Use the system Downloads folder or choose another folder.")
           }
         >
           <div className="settings-path-control">
@@ -3040,9 +3062,9 @@ function BasicSettingsSection({
               <input
                 className="settings-input settings-path-input"
                 value={fileTransferSettings.downloadRoot}
-                placeholder="使用系统 Downloads"
+                placeholder={t("使用系统 Downloads", "System Downloads folder")}
                 spellCheck={false}
-                aria-label="下载根目录"
+                aria-label={t("下载根目录", "Download folder")}
                 onChange={(event) => {
                   setDownloadRootError(null);
                   onUpdateFileTransfer({ downloadRoot: event.currentTarget.value });
@@ -3052,24 +3074,24 @@ function BasicSettingsSection({
                 className="settings-action-button settings-path-button"
                 type="button"
                 disabled={!hasTauriRuntime()}
-                title={hasTauriRuntime() ? "选择下载目录" : "桌面模式可选择目录"}
+                title={hasTauriRuntime() ? t("选择下载目录", "Choose download folder") : t("桌面模式可选择目录", "Choose a folder in the desktop app")}
                 onClick={() => void chooseDownloadRoot()}
               >
                 <FolderOpen className="ui-icon" aria-hidden="true" />
-                <span>选择</span>
+                <span>{t("选择", "Browse")}</span>
               </button>
               <button
                 className="settings-action-button settings-path-button"
                 type="button"
                 disabled={!hasCustomDownloadRoot}
-                title="恢复系统 Downloads"
+                title={t("恢复系统 Downloads", "Restore Downloads folder")}
                 onClick={() => {
                   setDownloadRootError(null);
                   onUpdateFileTransfer({ downloadRoot: "" });
                 }}
               >
                 <X className="ui-icon" aria-hidden="true" />
-                <span>默认</span>
+                <span>{t("默认", "Default")}</span>
               </button>
             </div>
             {downloadRootError ? <small className="settings-path-error">{downloadRootError}</small> : null}
@@ -3077,8 +3099,8 @@ function BasicSettingsSection({
         </SettingsRow>
         <SettingsRow
           icon={Waypoints}
-          title="文件传输并发数"
-          description="同时执行的上传和下载任务数；超过后进入传输队列等待。"
+          title={t("文件传输并发数", "Concurrent transfers")}
+          description={t("同时执行的上传和下载任务数；超过后进入传输队列等待。", "Limit simultaneous uploads and downloads. Additional tasks wait in the queue.")}
         >
           <Stepper<FileTransferConcurrency>
             value={fileTransferSettings.concurrentTransfers}
@@ -3090,61 +3112,61 @@ function BasicSettingsSection({
         </SettingsRow>
         <SettingsRow
           icon={Folder}
-          title="按连接分组"
-          description="下载到 <连接名称>/<时间戳> 子目录。"
+          title={t("按连接分组", "Group by connection")}
+          description={t("下载到 <连接名称>/<时间戳> 子目录。", "Download to <connection>/<timestamp> subfolders.")}
         >
           <SettingsToggle
             checked={fileTransferSettings.groupBySession}
-            label="按连接分组"
+            label={t("按连接分组", "Group by connection")}
             onChange={(groupBySession) => onUpdateFileTransfer({ groupBySession })}
           />
         </SettingsRow>
         <SettingsRow
           icon={Clock3}
-          title="时间戳目录"
-          description="每轮下载放入独立时间戳目录。"
+          title={t("时间戳目录", "Timestamp folders")}
+          description={t("每轮下载放入独立时间戳目录。", "Use a separate folder for each download batch.")}
         >
           <SettingsToggle
             checked={fileTransferSettings.timestampDirectory}
-            label="时间戳目录"
+            label={t("时间戳目录", "Timestamp folders")}
             onChange={(timestampDirectory) => onUpdateFileTransfer({ timestampDirectory })}
           />
         </SettingsRow>
-        <SettingsRow icon={Clock3} title="时间戳格式" description="用于默认下载目录命名。">
+        <SettingsRow icon={Clock3} title={t("时间戳格式", "Timestamp format")} description={t("用于默认下载目录命名。", "Choose how to name download folders.")}>
           <SegmentedControl<FileTransferTimestampFormat>
             value={fileTransferSettings.timestampFormat}
             options={[
-              { value: "yyyyMMddHHmm", label: "紧凑" },
-              { value: "yyyyMMdd-HHmm", label: "短横" },
-              { value: "yyyy-MM-dd-HHmm", label: "日期" },
+              { value: "yyyyMMddHHmm", label: t("紧凑", "Compact") },
+              { value: "yyyyMMdd-HHmm", label: t("短横", "Hyphenated") },
+              { value: "yyyy-MM-dd-HHmm", label: t("日期", "Date") },
             ]}
             onChange={(timestampFormat) => onUpdateFileTransfer({ timestampFormat })}
           />
         </SettingsRow>
-        <SettingsRow icon={Save} title="保留压缩包" description="目录上传/下载后保留中间 tar.gz。">
+        <SettingsRow icon={Save} title={t("保留压缩包", "Keep archives")} description={t("目录上传/下载后保留中间 tar.gz。", "Keep the temporary tar.gz after transferring a folder.")}>
           <SettingsToggle
             checked={fileTransferSettings.keepArchives}
-            label="保留压缩包"
+            label={t("保留压缩包", "Keep archives")}
             onChange={(keepArchives) => onUpdateFileTransfer({ keepArchives })}
           />
         </SettingsRow>
-        <SettingsRow icon={Archive} title="压缩目录传输" description="上传/下载目录时打包成 tar.gz 传输，节省带宽。服务器或本机缺少 tar 时自动降级为逐文件传输。">
+        <SettingsRow icon={Archive} title={t("压缩目录传输", "Compress folders")} description={t("上传/下载目录时打包成 tar.gz 传输，节省带宽。服务器或本机缺少 tar 时自动降级为逐文件传输。", "Transfer folders as tar.gz to save bandwidth. If either machine lacks tar, files transfer individually.")}>
           <SettingsToggle
             checked={fileTransferSettings.compressDirectories}
-            label="压缩目录传输"
+            label={t("压缩目录传输", "Compress folders")}
             onChange={(compressDirectories) =>
               onUpdateFileTransfer({ compressDirectories })
             }
           />
         </SettingsRow>
-        <SettingsRow icon={Rows3} title="同名冲突" description="上传/下载遇到同名目标时的默认策略。">
+        <SettingsRow icon={Rows3} title={t("同名冲突", "Name conflicts")} description={t("上传/下载遇到同名目标时的默认策略。", "Choose how to handle existing files during transfers.")}>
           <SegmentedControl<FileTransferConflictPolicy>
             value={fileTransferSettings.conflictPolicyDefault}
             options={[
-              { value: "ask", label: "询问" },
-              { value: "rename", label: "重命名" },
-              { value: "overwrite", label: "覆盖" },
-              { value: "skip", label: "跳过" },
+              { value: "ask", label: t("询问", "Ask") },
+              { value: "rename", label: t("重命名", "Rename") },
+              { value: "overwrite", label: t("覆盖", "Overwrite") },
+              { value: "skip", label: t("跳过", "Skip") },
             ]}
             onChange={(conflictPolicyDefault) =>
               onUpdateFileTransfer({ conflictPolicyDefault })
@@ -3155,9 +3177,9 @@ function BasicSettingsSection({
 
       <ConfirmDialog
         open={appUpdate.mcpStopConfirmationOpen}
-        title="关闭 MCP 后安装更新"
-        description={`检测到 ${appUpdate.mcpStopProcessCount.toString()} 个 MCP 进程正在使用更新文件。继续会关闭这些进程，并中断其它 Agent 当前的 MCP 调用，然后安装更新并重启 MXterm。`}
-        confirmLabel="关闭并安装"
+        title={t("关闭 MCP 后安装更新", "Stop MCP and install")}
+        description={t("检测到 {0} 个 MCP 进程正在使用更新文件。继续会关闭这些进程，并中断其它 Agent 当前的 MCP 调用，然后安装更新并重启 MXterm。", "{0} MCP processes are using update files. Continuing stops them and interrupts active agent calls, then installs the update and restarts MXterm.", appUpdate.mcpStopProcessCount.toString())}
+        confirmLabel={t("关闭并安装", "Stop and install")}
         onConfirm={appUpdate.confirmInstallAfterMcpStop}
         onOpenChange={(open) => {
           if (!open) {
@@ -3190,8 +3212,8 @@ function AppearanceSettingsSection({
   const [terminalFontDraft, setTerminalFontDraft] = useState(settings.terminalFontCustom);
   const windowMaterialDescription =
     supportedWindowMaterials.length > 1
-      ? "选择窗口背景材质；不支持的平台会自动回退。"
-      : "当前平台仅支持默认窗口背景。";
+      ? t("选择窗口背景材质；不支持的平台会自动回退。", "Choose a window material. Unsupported platforms use the default.")
+      : t("当前平台仅支持默认窗口背景。", "Only the default window background is available.");
 
   useEffect(() => {
     setUiFontDraft(settings.uiFontCustom);
@@ -3231,8 +3253,8 @@ function AppearanceSettingsSection({
   return (
     <section className="settings-page-section">
       <header className="settings-section-head">
-        <h1>外观</h1>
-        <p>调整 MXterm 的主题、窗口材质、界面字体、密度和面板细节。</p>
+        <h1>{t("外观", "Appearance")}</h1>
+        <p>{t("调整 MXterm 的主题、窗口材质、界面字体、密度和面板细节。", "Customize the theme, window material, fonts and spacing.")}</p>
       </header>
 
       <div className="appearance-preview" aria-hidden="true">
@@ -3244,7 +3266,7 @@ function AppearanceSettingsSection({
         </div>
         <div className="appearance-preview-main">
           <div className="appearance-preview-toolbar">
-            <span>MXterm 预览</span>
+            <span>{t("MXterm 预览", "MXterm preview")}</span>
             <i />
           </div>
           <div className="appearance-preview-workbench">
@@ -3263,19 +3285,19 @@ function AppearanceSettingsSection({
       </div>
 
       <div className="settings-panel">
-        <SettingsRow icon={Monitor} title="主题模式" description="浅色、深色和系统主题会同步应用到整个工作区。">
+        <SettingsRow icon={Monitor} title={t("主题模式", "Theme")} description={t("浅色、深色和系统主题会同步应用到整个工作区。", "Apply a light, dark or system theme to the entire workspace.")}>
           <SegmentedControl
             value={settings.themeMode}
             options={[
-              { value: "system", label: "系统", icon: Monitor },
-              { value: "light", label: "浅色", icon: Sun },
-              { value: "dark", label: "深色", icon: Moon },
+              { value: "system", label: t("系统", "System"), icon: Monitor },
+              { value: "light", label: t("浅色", "Light"), icon: Sun },
+              { value: "dark", label: t("深色", "Dark"), icon: Moon },
             ]}
             onChange={(themeMode) => onUpdate({ themeMode })}
           />
         </SettingsRow>
 
-        <SettingsRow icon={Layers} title="窗口材质" description={windowMaterialDescription}>
+        <SettingsRow icon={Layers} title={t("窗口材质", "Window material")} description={windowMaterialDescription}>
           <SegmentedControl<WindowMaterialMode>
             value={effectiveWindowMaterial}
             options={supportedWindowMaterials.map((material) => ({
@@ -3286,14 +3308,14 @@ function AppearanceSettingsSection({
           />
         </SettingsRow>
 
-        <SettingsRow icon={Palette} title="强调色" description="用于选中态、关键按钮和焦点高亮。">
+        <SettingsRow icon={Palette} title={t("强调色", "Accent color")} description={t("用于选中态、关键按钮和焦点高亮。", "Used for selections, primary buttons and focus indicators.")}>
           <div className="settings-accent-picker">
             {accentColorPresets.map((preset) => (
               <button
                 className={settings.accentColor === preset.value ? "active" : ""}
                 key={preset.value}
                 type="button"
-                aria-label={`选择${preset.label}色`}
+                aria-label={t("选择{0}色", "Choose {0}", preset.label)}
                 title={preset.label}
                 onClick={() => onUpdate({ accentColor: preset.value })}
               >
@@ -3308,12 +3330,12 @@ function AppearanceSettingsSection({
               className={`settings-accent-custom ${
                 settings.accentColor === "custom" ? "active" : ""
               }`}
-              title="自定义强调色"
+              title={t("自定义强调色", "Custom accent")}
             >
               <input
                 type="color"
                 value={normalizeHexColor(accentDraft, defaultSettings.appearance.accentColorCustom)}
-                aria-label="选择自定义强调色"
+                aria-label={t("选择自定义强调色", "Choose accent color")}
                 onChange={(event) => commitCustomAccent(event.target.value)}
               />
               <span
@@ -3325,14 +3347,14 @@ function AppearanceSettingsSection({
                   ),
                 } as CSSProperties}
               />
-              <span>自选</span>
+              <span>{t("自选", "Custom")}</span>
             </label>
             <input
               className="settings-input settings-accent-value-input"
               value={accentDraft}
               maxLength={7}
               spellCheck={false}
-              aria-label="自定义强调色值"
+              aria-label={t("自定义强调色值", "Accent color value")}
               onFocus={() => {
                 if (settings.accentColor !== "custom") {
                   onUpdate({ accentColor: "custom" as AccentColor });
@@ -3350,18 +3372,18 @@ function AppearanceSettingsSection({
           </div>
         </SettingsRow>
 
-        <SettingsRow icon={Rows3} title="界面密度" description="影响连接树、文件树、工具栏和设置行距。">
+        <SettingsRow icon={Rows3} title={t("界面密度", "Density")} description={t("影响连接树、文件树、工具栏和设置行距。", "Adjust spacing in trees, toolbars and settings.")}>
           <SegmentedControl
             value={settings.density}
             options={[
-              { value: "comfortable", label: "舒适" },
-              { value: "compact", label: "紧凑" },
+              { value: "comfortable", label: t("舒适", "Comfortable") },
+              { value: "compact", label: t("紧凑", "Compact") },
             ]}
             onChange={(density) => onUpdate({ density })}
           />
         </SettingsRow>
 
-        <SettingsRow icon={Type} title="界面字体" description="用于菜单、侧栏、按钮和设置页。">
+        <SettingsRow icon={Type} title={t("界面字体", "Interface font")} description={t("用于菜单、侧栏、按钮和设置页。", "Used in menus, sidebars, buttons and settings.")}>
           <FontFamilyControl<UiFontPreset>
             modeValue={settings.uiFontMode}
             onModeChange={(uiFontMode) => onUpdate({ uiFontMode })}
@@ -3369,13 +3391,13 @@ function AppearanceSettingsSection({
             presetOptions={uiFontPresets}
             onPresetChange={(uiFontPreset) => onUpdate({ uiFontPreset })}
             customValue={uiFontDraft}
-            customPlaceholder={'例如 "Microsoft YaHei UI", "Segoe UI", sans-serif'}
+            customPlaceholder={t("例如 \"Microsoft YaHei UI\", \"Segoe UI\", sans-serif", "e.g. \"Segoe UI\", sans-serif")}
             onCustomChange={setUiFontDraft}
             onCustomCommit={() => commitUiFontFamily(uiFontDraft)}
           />
         </SettingsRow>
 
-        <SettingsRow icon={Terminal} title="终端字体" description="用于 xterm 会话、预览和等宽文本。">
+        <SettingsRow icon={Terminal} title={t("终端字体", "Terminal font")} description={t("用于 xterm 会话、预览和等宽文本。", "Used in terminal sessions, previews and monospace text.")}>
           <FontFamilyControl<TerminalFontPreset>
             modeValue={settings.terminalFontMode}
             onModeChange={(terminalFontMode) => onUpdate({ terminalFontMode })}
@@ -3383,13 +3405,13 @@ function AppearanceSettingsSection({
             presetOptions={terminalFontPresets}
             onPresetChange={(terminalFontPreset) => onUpdate({ terminalFontPreset })}
             customValue={terminalFontDraft}
-            customPlaceholder={'例如 "JetBrains Mono", "Cascadia Mono", Consolas, monospace'}
+            customPlaceholder={t("例如 \"JetBrains Mono\", \"Cascadia Mono\", Consolas, monospace", "e.g. \"JetBrains Mono\", Consolas, monospace")}
             onCustomChange={setTerminalFontDraft}
             onCustomCommit={() => commitTerminalFontFamily(terminalFontDraft)}
           />
         </SettingsRow>
 
-        <SettingsRow icon={Type} title="UI 字号" description="调整菜单、侧栏、按钮和设置页文字。">
+        <SettingsRow icon={Type} title={t("UI 字号", "Interface font size")} description={t("调整菜单、侧栏、按钮和设置页文字。", "Adjust menu, sidebar, button and settings text.")}>
           <Stepper
             value={settings.uiFontSize}
             values={[12, 13, 14, 15] as const}
@@ -3397,7 +3419,7 @@ function AppearanceSettingsSection({
           />
         </SettingsRow>
 
-        <SettingsRow icon={Terminal} title="终端字号" description="调整 xterm 会话字号并自动重新适配尺寸。">
+        <SettingsRow icon={Terminal} title={t("终端字号", "Terminal font size")} description={t("调整 xterm 会话字号并自动重新适配尺寸。", "Resize text and refit terminal sessions.")}>
           <Stepper
             value={settings.terminalFontSize}
             values={[12, 13, 14, 15, 16] as const}
@@ -3405,30 +3427,30 @@ function AppearanceSettingsSection({
           />
         </SettingsRow>
 
-        <SettingsRow icon={PanelLeft} title="图标大小" description="影响连接树、文件树和工具按钮图标。">
+        <SettingsRow icon={PanelLeft} title={t("图标大小", "Icon size")} description={t("影响连接树、文件树和工具按钮图标。", "Applies to trees and tool buttons.")}>
           <SegmentedControl
             value={settings.iconSize}
             options={[
-              { value: "small", label: "小" },
-              { value: "medium", label: "中" },
-              { value: "large", label: "大" },
+              { value: "small", label: t("小", "Small") },
+              { value: "medium", label: t("中", "Medium") },
+              { value: "large", label: t("大", "Large") },
             ]}
             onChange={(iconSize) => onUpdate({ iconSize })}
           />
         </SettingsRow>
 
-        <SettingsRow icon={PanelLeft} title="记住面板宽度" description="保留左侧连接仓库和右侧文件面板拖拽宽度。">
+        <SettingsRow icon={PanelLeft} title={t("记住面板宽度", "Remember panel widths")} description={t("保留左侧连接仓库和右侧文件面板拖拽宽度。", "Keep the widths of the connection sidebar and file panel.")}>
           <SettingsToggle
             checked={settings.rememberPaneWidths}
-            label="记住面板宽度"
+            label={t("记住面板宽度", "Remember panel widths")}
             onChange={(rememberPaneWidths) => onUpdate({ rememberPaneWidths })}
           />
         </SettingsRow>
 
-        <SettingsRow icon={RotateCcw} title="恢复默认外观" description="恢复外观、终端显示和终端配色默认值。">
+        <SettingsRow icon={RotateCcw} title={t("恢复默认外观", "Reset appearance")} description={t("恢复外观、终端显示和终端配色默认值。", "Restore appearance, terminal display and color defaults.")}>
           <button className="settings-action-button" type="button" onClick={onReset}>
             <RotateCcw className="ui-icon" aria-hidden="true" />
-            <span>重置</span>
+            <span>{t("重置", "Reset")}</span>
           </button>
         </SettingsRow>
       </div>
@@ -3463,8 +3485,8 @@ function FontFamilyControl<TPreset extends string>({
         <SegmentedControl
           value={modeValue}
           options={[
-            { value: "preset", label: "预设" },
-            { value: "custom", label: "自定义" },
+            { value: "preset", label: t("预设", "Preset") },
+            { value: "custom", label: t("自定义", "Custom") },
           ]}
           onChange={onModeChange}
         />
@@ -3473,8 +3495,8 @@ function FontFamilyControl<TPreset extends string>({
             className="settings-input settings-font-custom-input"
             value={customValue}
             placeholder={customPlaceholder}
-            title="支持直接输入字体名，或输入完整 font-family 栈。"
-            aria-label="自定义字体"
+            title={t("支持直接输入字体名，或输入完整 font-family 栈。", "Enter a font name or a font-family list.")}
+            aria-label={t("自定义字体", "Custom font")}
             spellCheck={false}
             onChange={(event) => onCustomChange(event.currentTarget.value)}
             onBlur={onCustomCommit}
@@ -3487,7 +3509,7 @@ function FontFamilyControl<TPreset extends string>({
           />
         ) : (
           <AppSelect
-            ariaLabel="选择字体预设"
+            ariaLabel={t("选择字体预设", "Choose a font")}
             className="settings-select"
             value={presetValue}
             options={presetOptions.map((preset) => ({
@@ -3593,7 +3615,7 @@ function LocalTerminalSettingsSection({
   function saveCustomProfile() {
     const normalized = normalizeLocalTerminalProfileInput(form);
     if (!normalized || !normalized.name || !normalized.command) {
-      setFormError("名称、类型和命令不能为空。");
+      setFormError(t("名称、类型和命令不能为空。", "Name, type and command are required."));
       return;
     }
 
@@ -3629,12 +3651,12 @@ function LocalTerminalSettingsSection({
     <section className="settings-page-section">
       <header className="settings-section-head settings-section-head-row">
         <span>
-          <h1>终端设置</h1>
-          <p>统一管理终端粘贴行为、光标、默认本地 Shell 和 profile。</p>
+          <h1>{t("终端设置", "Terminal settings")}</h1>
+          <p>{t("统一管理终端粘贴行为、光标、默认本地 Shell 和 profile。", "Manage paste behavior, cursor, default shell and profiles.")}</p>
         </span>
         <button className="repository-primary-button" type="button" onClick={resetForm}>
           <Plus className="ui-icon" aria-hidden="true" />
-          <span>新增终端 profile</span>
+          <span>{t("新增终端 profile", "Add terminal profile")}</span>
         </button>
       </header>
 
@@ -3642,11 +3664,11 @@ function LocalTerminalSettingsSection({
         <SettingsRow
           className="settings-row-compact settings-local-terminal-default-row"
           icon={HardDrive}
-          title="默认终端"
+          title={t("默认终端", "Default terminal")}
         >
           <div className="settings-local-terminal-default">
             <AppSelect
-              ariaLabel="默认终端"
+              ariaLabel={t("默认终端", "Default terminal")}
               className="settings-select"
               options={profileOptions.map((profile) => ({
                 label: (
@@ -3657,7 +3679,7 @@ function LocalTerminalSettingsSection({
                 ),
                 value: profile.id || `custom-fallback-${profile.name}`,
               }))}
-              placeholder={loading ? "探测中" : "选择默认终端"}
+              placeholder={loading ? t("探测中", "Checking") : t("选择默认终端", "Choose default terminal")}
               value={effectiveDefaultOption?.id || ""}
               onChange={(defaultProfileId) => onUpdate({ defaultProfileId })}
             />
@@ -3665,45 +3687,45 @@ function LocalTerminalSettingsSection({
         </SettingsRow>
         <SettingsRow
           icon={Terminal}
-          title="自动打开上次终端"
-          description="启动时回到上次活动连接和终端标签。"
+          title={t("自动打开上次终端", "Reopen last terminal")}
+          description={t("启动时回到上次活动连接和终端标签。", "Return to the last active connection and terminal tab.")}
         >
           <SettingsToggle
             checked={basicSettings.reopenLastTerminal}
-            label="自动打开上次终端"
+            label={t("自动打开上次终端", "Reopen last terminal")}
             onChange={(reopenLastTerminal) => onUpdateBasic({ reopenLastTerminal })}
           />
         </SettingsRow>
         <SettingsRow
           icon={RotateCcw}
-          title="恢复本地工作区"
-          description="后续预留：启动时恢复上次本地终端工作区。"
+          title={t("恢复本地工作区", "Restore local workspace")}
+          description={t("后续预留：启动时恢复上次本地终端工作区。", "Planned support for restoring the local terminal workspace.")}
         >
           <SettingsToggle
             checked={settings.reopenLastLocalWorkspace}
-            label="恢复本地工作区"
+            label={t("恢复本地工作区", "Restore local workspace")}
             onChange={(reopenLastLocalWorkspace) => onUpdate({ reopenLastLocalWorkspace })}
           />
         </SettingsRow>
         <SettingsRow
           icon={Keyboard}
-          title="Ctrl+V 粘贴到终端"
-          description="开启后终端聚焦时 Ctrl+V 直接粘贴剪贴板内容；关闭后该按键交给 shell、Vim 或其他终端程序处理。"
+          title={t("Ctrl+V 粘贴到终端", "Paste with Ctrl+V")}
+          description={t("开启后终端聚焦时 Ctrl+V 直接粘贴剪贴板内容；关闭后该按键交给 shell、Vim 或其他终端程序处理。", "Paste when the terminal is focused. Turn off to pass Ctrl+V to the shell, Vim or other programs.")}
         >
           <SettingsToggle
             checked={settings.ctrlVPaste}
-            label="Ctrl+V 粘贴到终端"
+            label={t("Ctrl+V 粘贴到终端", "Paste with Ctrl+V")}
             onChange={(ctrlVPaste) => onUpdate({ ctrlVPaste })}
           />
         </SettingsRow>
         <SettingsRow
           icon={Terminal}
-          title="记录终端输入"
-          description="开启后，将普通回车命令保存到历史；控制序列、Tab 和疑似敏感输入会丢弃。"
+          title={t("记录终端输入", "Record terminal input")}
+          description={t("开启后，将普通回车命令保存到历史；控制序列、Tab 和疑似敏感输入会丢弃。", "Save commands submitted with Enter. Skip control sequences, Tab and potentially sensitive input.")}
         >
           <SettingsToggle
             checked={commandSettings.recordTerminalInputHistory}
-            label="记录终端输入"
+            label={t("记录终端输入", "Record terminal input")}
             onChange={(recordTerminalInputHistory) =>
               onUpdateCommand({ recordTerminalInputHistory })
             }
@@ -3712,21 +3734,21 @@ function LocalTerminalSettingsSection({
       </div>
 
       <div className="settings-panel">
-        <SettingsRow icon={Terminal} title="光标样式" description="控制终端光标外观，已打开会话会即时更新。">
+        <SettingsRow icon={Terminal} title={t("光标样式", "Cursor style")} description={t("控制终端光标外观，已打开会话会即时更新。", "Apply the cursor style to open sessions immediately.")}>
           <SegmentedControl<TerminalCursorStyle>
             value={appearanceSettings.cursorStyle}
             options={[
-              { value: "block", label: "块" },
-              { value: "bar", label: "竖线" },
-              { value: "underline", label: "下划线" },
+              { value: "block", label: t("块", "Block") },
+              { value: "bar", label: t("竖线", "Bar") },
+              { value: "underline", label: t("下划线", "Underline") },
             ]}
             onChange={(cursorStyle) => onUpdateAppearance({ cursorStyle })}
           />
         </SettingsRow>
-        <SettingsRow icon={Terminal} title="光标闪烁" description="关闭后使用静态光标，适合长时间阅读或录屏。">
+        <SettingsRow icon={Terminal} title={t("光标闪烁", "Blink cursor")} description={t("关闭后使用静态光标，适合长时间阅读或录屏。", "Turn off for a steady cursor while reading or recording.")}>
           <SettingsToggle
             checked={appearanceSettings.cursorBlink}
-            label="启用光标闪烁"
+            label={t("启用光标闪烁", "Enable cursor blinking")}
             onChange={(cursorBlink) => onUpdateAppearance({ cursorBlink })}
           />
         </SettingsRow>
@@ -3735,8 +3757,8 @@ function LocalTerminalSettingsSection({
       <div className="settings-panel local-terminal-detected-panel">
         <header className="local-terminal-panel-head">
           <span>
-            <strong>自动探测</strong>
-            <small>{loading ? "探测中..." : `${detectedProfiles.length.toString()} 项`}</small>
+            <strong>{t("自动探测", "Auto-detect")}</strong>
+            <small>{loading ? t("探测中...", "Detecting…") : t("{0} 项", "{0} items", detectedProfiles.length.toString())}</small>
           </span>
           {error ? <small className="form-error">{error}</small> : null}
         </header>
@@ -3759,7 +3781,7 @@ function LocalTerminalSettingsSection({
                   type="button"
                   onClick={() => toggleHiddenProfile(profile.id, !hidden)}
                 >
-                  {hidden ? "显示" : "隐藏"}
+                  {hidden ? t("显示", "Display") : t("隐藏", "Hide")}
                 </button>
               </div>
             );
@@ -3771,13 +3793,13 @@ function LocalTerminalSettingsSection({
         <section className="settings-panel local-terminal-custom-list">
           <header className="local-terminal-panel-head">
             <span>
-              <strong>自定义 profile</strong>
-              <small>{customProfiles.length.toString()} 项</small>
+              <strong>{t("自定义 profile", "Custom profiles")}</strong>
+              <small>{customProfiles.length.toString()} {t("项", " items")}</small>
             </span>
           </header>
           <div className="local-terminal-profile-list">
             {customProfiles.length === 0 ? (
-              <p className="settings-note">还没有自定义 profile。</p>
+              <p className="settings-note">{t("还没有自定义 profile。", "No custom profiles.")}</p>
             ) : (
               customProfiles.map((profile, index) => (
                 <div className="local-terminal-profile-card" key={profile.id || `custom-${index.toString()}`}>
@@ -3796,14 +3818,14 @@ function LocalTerminalSettingsSection({
                       type="button"
                       onClick={() => setEditingProfile(profile)}
                     >
-                      编辑
+                      {t("编辑", "Edit")}
                     </button>
                     <button
                       className="settings-action-button danger-button"
                       type="button"
                       onClick={() => deleteCustomProfile(profile.id)}
                     >
-                      删除
+                      {t("删除", "Delete")}
                     </button>
                   </div>
                 </div>
@@ -3815,13 +3837,13 @@ function LocalTerminalSettingsSection({
         <section className="settings-panel local-terminal-custom-form">
           <header className="local-terminal-panel-head">
             <span>
-              <strong>{editingProfile ? "编辑自定义 profile" : "新增自定义 profile"}</strong>
-              <small>用于补充 Git Bash、WSL 包装脚本或团队约定命令。</small>
+              <strong>{editingProfile ? t("编辑自定义 profile", "Edit custom profile") : t("新增自定义 profile", "New custom profile")}</strong>
+              <small>{t("用于补充 Git Bash、WSL 包装脚本或团队约定命令。", "Add Git Bash, WSL wrappers or custom commands.")}</small>
             </span>
           </header>
           <div className="local-terminal-form-grid">
             <label>
-              <span>名称</span>
+              <span>{t("名称", "Name")}</span>
               <input
                 className="settings-input"
                 value={form.name}
@@ -3829,29 +3851,29 @@ function LocalTerminalSettingsSection({
               />
             </label>
             <label>
-              <span>类型</span>
+              <span>{t("类型", "Type")}</span>
               <input
                 className="settings-input"
                 value={form.kind}
-                placeholder="例如 powershell、wsl、custom"
+                placeholder={t("例如 powershell、wsl、custom", "e.g. powershell, wsl, custom")}
                 onChange={(event) => setForm({ ...form, kind: event.currentTarget.value })}
               />
             </label>
             <label className="local-terminal-form-span">
-              <span>命令</span>
+              <span>{t("命令", "Commands")}</span>
               <input
                 className="settings-input"
                 value={form.command}
-                placeholder="例如 C:\\Program Files\\PowerShell\\7\\pwsh.exe"
+                placeholder={t("例如 C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe", "e.g. C:\\Program Files\\PowerShell\\7\\pwsh.exe")}
                 onChange={(event) => setForm({ ...form, command: event.currentTarget.value })}
               />
             </label>
             <label className="local-terminal-form-span">
-              <span>参数</span>
+              <span>{t("参数", "Arguments")}</span>
               <input
                 className="settings-input"
                 value={form.args.join(" ")}
-                placeholder='例如 -NoLogo -NoProfile'
+                placeholder={t("例如 -NoLogo -NoProfile", "e.g. -NoLogo -NoProfile")}
                 onChange={(event) =>
                   setForm({
                     ...form,
@@ -3864,11 +3886,11 @@ function LocalTerminalSettingsSection({
               />
             </label>
             <label className="local-terminal-form-span">
-              <span>启动目录</span>
+              <span>{t("启动目录", "Start directory")}</span>
               <input
                 className="settings-input"
                 value={form.cwd || ""}
-                placeholder="可选"
+                placeholder={t("可选", "Optional")}
                 onChange={(event) => setForm({ ...form, cwd: event.currentTarget.value })}
               />
             </label>
@@ -3878,10 +3900,10 @@ function LocalTerminalSettingsSection({
             <div />
             <div>
               <button type="button" onClick={resetForm}>
-                清空
+                {t("清空", "Clear")}
               </button>
               <button className="primary-button" type="button" onClick={saveCustomProfile}>
-                保存 profile
+                {t("保存 profile", "Save profile")}
               </button>
             </div>
           </footer>
@@ -3934,7 +3956,7 @@ function previewSettingsLocalTerminalProfiles(): LocalTerminalProfile[] {
       icon: "terminal-cmd",
       id: "cmd",
       kind: "cmd",
-      name: "命令提示符",
+      name: t("命令提示符", "Command Prompt"),
       platform: "windows",
       source: "detected",
     },
@@ -4045,13 +4067,13 @@ function TerminalThemeSettingsSection({
     <section className="settings-page-section terminal-theme-section">
       <header className="settings-section-head settings-section-head-row">
         <span>
-          <h1>终端配色</h1>
-          <p>选择终端 surface 的 ANSI 配色方案，不改变整个应用主题。</p>
+          <h1>{t("终端配色", "Terminal colors")}</h1>
+          <p>{t("选择终端 surface 的 ANSI 配色方案，不改变整个应用主题。", "Choose an ANSI color scheme for terminals only.")}</p>
         </span>
-        <Tooltip label="自定义方案后续接入">
+        <Tooltip label={t("自定义方案后续接入", "Custom schemes coming later")}>
           <button className="settings-action-button" type="button" disabled>
             <Plus className="ui-icon" aria-hidden="true" />
-            <span>新增</span>
+            <span>{t("新增", "New")}</span>
           </button>
         </Tooltip>
       </header>
@@ -4063,17 +4085,17 @@ function TerminalThemeSettingsSection({
             <input
               type="search"
               value={terminalSchemeQuery}
-              aria-label="搜索终端配色方案"
-              placeholder="搜索配色方案"
+              aria-label={t("搜索终端配色方案", "Search terminal colors")}
+              placeholder={t("搜索配色方案", "Search schemes")}
               onChange={(event) => setTerminalSchemeQuery(event.currentTarget.value)}
             />
           </label>
           <SegmentedControl
             value={terminalSchemeTone}
             options={[
-              { value: "all", label: "全部" },
-              { value: "dark", label: "暗色", icon: Moon },
-              { value: "light", label: "亮色", icon: Sun },
+              { value: "all", label: t("全部", "All") },
+              { value: "dark", label: t("暗色", "Dark"), icon: Moon },
+              { value: "light", label: t("亮色", "Light"), icon: Sun },
             ]}
             onChange={setTerminalSchemeTone}
           />
@@ -4081,18 +4103,18 @@ function TerminalThemeSettingsSection({
         <span className="terminal-scheme-count">
           {schemesReady
             ? `${filteredTerminalColorSchemes.length.toString()} / ${allTerminalColorSchemes.length.toString()}`
-            : "加载中"}
+            : t("加载中", "Loading")}
         </span>
       </div>
 
-      <div ref={schemeListRef} className="terminal-scheme-list" aria-label="终端配色方案">
+      <div ref={schemeListRef} className="terminal-scheme-list" aria-label={t("终端配色方案", "Terminal schemes")}>
         {schemesLoadError ? (
           <div className="terminal-scheme-empty" role="status">
-            配色方案加载失败：{schemesLoadError}
+            {t("配色方案加载失败：", "Could not load schemes: ")}{schemesLoadError}
           </div>
         ) : !schemesReady ? (
           <div className="terminal-scheme-empty" role="status">
-            正在加载配色方案...
+            {t("正在加载配色方案...", "Loading schemes…")}
           </div>
         ) : filteredTerminalColorSchemes.length > 0 ? (
           <>
@@ -4139,19 +4161,19 @@ function TerminalThemeSettingsSection({
           </>
         ) : (
           <div className="terminal-scheme-empty" role="status">
-            未找到匹配的配色方案。
+            {t("未找到匹配的配色方案。", "No matching schemes.")}
           </div>
         )}
       </div>
 
       <footer className="terminal-scheme-actions">
         <span>
-          当前方案：<strong>{selectedScheme.name}</strong>
+          {t("当前方案：", "Current scheme:")}<strong>{selectedScheme.name}</strong>
         </span>
         <div>
           <button className="settings-action-button" type="button" disabled>
             <Save className="ui-icon" aria-hidden="true" />
-            <span>已保存</span>
+            <span>{t("已保存", "Saved")}</span>
           </button>
           <button
             className="settings-action-button"
@@ -4159,7 +4181,7 @@ function TerminalThemeSettingsSection({
             onClick={() => onUpdate({ scheme: defaultSettings.terminalTheme.scheme })}
           >
             <Undo2 className="ui-icon" aria-hidden="true" />
-            <span>放弃更改</span>
+            <span>{t("放弃更改", "Discard changes")}</span>
           </button>
         </div>
       </footer>

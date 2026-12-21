@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language.ts";
 import type { RemoteFileMetadata, RemoteFileReadResult, RemoteFileWriteInput } from "../files/remoteFileTypes";
 import { RemoteFileDocument } from "./remoteFileDocument.ts";
 import type { RemoteFileEditorTab } from "./remoteFileEditorTypes";
@@ -26,7 +27,7 @@ export function createRemoteFileEditorActions({
     try {
       const result = await read(tab);
       if (result.is_binary || !result.editable || result.encoding !== "utf-8") {
-        throw new Error("此文件无法作为 UTF-8 文本编辑。");
+        throw new Error(t("此文件无法作为 UTF-8 文本编辑。", "This file cannot be edited as UTF-8 text."));
       }
       update(tab.document, {
         document: new RemoteFileDocument(result.content),
@@ -34,7 +35,7 @@ export function createRemoteFileEditorActions({
         error: null,
         metadata: result.metadata,
         saveState: "ready",
-        statusMessage: "就绪",
+        statusMessage: t("就绪", "Ready"),
       });
     } catch (error) {
       const message = formatError(error);
@@ -52,7 +53,7 @@ export function createRemoteFileEditorActions({
         dirty,
         error: null,
         saveState: dirty ? "dirty" : "ready",
-        statusMessage: dirty ? "已修改" : "就绪",
+        statusMessage: dirty ? t("已修改", "Modified") : t("就绪", "Ready"),
       };
     }));
   }
@@ -68,7 +69,7 @@ export function createRemoteFileEditorActions({
       handleRemoteFileChange(document, false);
       return;
     }
-    update(document, { dirty: true, error: null, saveState: "saving", statusMessage: "保存中" });
+    update(document, { dirty: true, error: null, saveState: "saving", statusMessage: t("保存中", "Saving") });
 
     let nextMetadata: RemoteFileMetadata;
     try {
@@ -88,7 +89,7 @@ export function createRemoteFileEditorActions({
       const message = formatError(error);
       update(document, {
         dirty, error: message, saveState: conflict ? "conflict" : "error",
-        statusMessage: conflict ? "远端已变化" : message,
+        statusMessage: conflict ? t("远端已变化", "Changed remotely") : message,
       });
       if (conflict) onConflict(metadata);
       return;
@@ -97,7 +98,7 @@ export function createRemoteFileEditorActions({
     if (dirty !== undefined) {
       update(document, {
         dirty, error: null, metadata: nextMetadata, saveState: dirty ? "dirty" : "saved",
-        statusMessage: dirty ? "已修改" : "已保存",
+        statusMessage: dirty ? t("已修改", "Modified") : t("已保存", "Saved"),
       });
     }
     onSaved(tab);
@@ -106,7 +107,7 @@ export function createRemoteFileEditorActions({
   function reloadRemoteFile(tabId: string) {
     const tab = tabs.find((item) => item.id === tabId);
     if (!tab || tab.saveState === "saving" || tab.saveState === "loading") return;
-    update(tab.document, { error: null, saveState: "loading", statusMessage: "读取中" });
+    update(tab.document, { error: null, saveState: "loading", statusMessage: t("读取中", "Reading") });
     return loadRemoteFileTab(tab);
   }
 
@@ -116,7 +117,7 @@ export function createRemoteFileEditorActions({
         tab.saveState === "read-error") return;
     update(tab.document, {
       document: new RemoteFileDocument(tab.document.savedContent),
-      dirty: false, error: null, saveState: "ready", statusMessage: "已放弃更改",
+      dirty: false, error: null, saveState: "ready", statusMessage: t("已放弃更改", "Changes discarded"),
     });
   }
 

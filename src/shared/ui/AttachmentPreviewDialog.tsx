@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
@@ -34,11 +35,11 @@ export function AttachmentPreviewDialog({
             <div>
               <Dialog.Title className="attachment-preview-title">{attachment.title}</Dialog.Title>
               <Dialog.Description className="attachment-preview-meta">
-                {attachment.source} · {isImage ? "图片附件" : `${attachment.char_count.toString()} 字`}
+                {attachment.source} · {isImage ? t("图片附件", "Image") : t("{0} 字", "{0} characters", attachment.char_count.toString())}
               </Dialog.Description>
             </div>
             <Dialog.Close asChild>
-              <button className="ai-compose-icon-button" type="button" aria-label="关闭预览">
+              <button className="ai-compose-icon-button" type="button" aria-label={t("关闭预览", "Close preview")}>
                 <X className="ui-icon" aria-hidden="true" />
               </button>
             </Dialog.Close>

@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../i18n/language";
 import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer";
 import { ChevronDown, Check } from "lucide-react";
 import {
@@ -67,9 +68,9 @@ export function AppSelect<T extends string>({
   menuOptionHeight,
   openRequestKey = 0,
   options,
-  placeholder = "请选择",
+  placeholder = t("请选择", "Select"),
   searchable = false,
-  searchPlaceholder = "搜索",
+  searchPlaceholder = t("搜索", "Search"),
   value,
   onChange,
   onOpenChange,
@@ -92,7 +93,7 @@ export function AppSelect<T extends string>({
   const selectedOption = options.find((option) => option.value === value);
   const displayedOptions = useMemo(
     () => filterAppSelectOptions(options, searchQuery, searchable),
-    [options, searchQuery, searchable],
+    [getLanguage(), options, searchQuery, searchable],
   );
   const selectedIndex = Math.max(
     0,
@@ -388,7 +389,7 @@ export function AppSelect<T extends string>({
                   );
                 })}
                 {searchable && displayedOptions.length === 0 ? (
-                  <div className="app-select-empty">没有匹配项</div>
+                  <div className="app-select-empty">{t("没有匹配项", "No matches")}</div>
                 ) : null}
               </div>
             </DismissableLayerBranch>,

@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -30,15 +31,16 @@ import {
   type VncConnectionConfig,
 } from "./connectionTypes";
 
+// Demo names and groups are data. Keep their identity stable when the UI language changes.
 const demoConnections: ConnectionProfile[] = [
   {
     id: "demo-dev-core",
-    name: "开发环境 / app",
+    name: "Development / app",
     protocol: "ssh",
     host: "203.0.113.70",
     port: 22,
     username: "root",
-    group: "开发环境",
+    group: "Development",
     credential_mode: "inline",
     inline_auth_kind: "password",
     inline_password: "",
@@ -46,7 +48,7 @@ const demoConnections: ConnectionProfile[] = [
     jump: defaultJumpConfig,
     advanced: defaultAdvancedConfig,
     rdp: null,
-    notes: "开发 收藏 k8s",
+    notes: "dev favorites k8s",
     is_favorite: true,
     last_connected_at: "demo",
     created_at: "demo",
@@ -54,12 +56,12 @@ const demoConnections: ConnectionProfile[] = [
   },
   {
     id: "demo-test-web",
-    name: "测试环境 / web",
+    name: "Testing / web",
     protocol: "ssh",
     host: "203.0.113.131",
     port: 22,
     username: "root",
-    group: "测试环境",
+    group: "Testing",
     credential_mode: "inline",
     inline_auth_kind: "password",
     inline_password: "",
@@ -67,7 +69,7 @@ const demoConnections: ConnectionProfile[] = [
     jump: defaultJumpConfig,
     advanced: defaultAdvancedConfig,
     rdp: null,
-    notes: "测试 qa",
+    notes: "test qa",
     is_favorite: false,
     last_connected_at: "demo",
     created_at: "demo",
@@ -75,12 +77,12 @@ const demoConnections: ConnectionProfile[] = [
   },
   {
     id: "demo-bastion",
-    name: "生产跳板",
+    name: "Production bastion",
     protocol: "ssh",
     host: "203.0.113.33",
     port: 22,
     username: "root",
-    group: "生产环境",
+    group: "Production",
     credential_mode: "inline",
     inline_auth_kind: "private_key",
     inline_private_key_path: "~/.ssh/id_ed25519",
@@ -89,7 +91,7 @@ const demoConnections: ConnectionProfile[] = [
     jump: defaultJumpConfig,
     advanced: defaultAdvancedConfig,
     rdp: null,
-    notes: "跳板 tailscale bastion",
+    notes: "jump host tailscale bastion",
     is_favorite: false,
     last_connected_at: "demo",
     created_at: "demo",
@@ -97,12 +99,12 @@ const demoConnections: ConnectionProfile[] = [
   },
   {
     id: "demo-cloud-ubuntu",
-    name: "云主机 / ubuntu",
+    name: "Cloud / ubuntu",
     protocol: "ssh",
     host: "198.51.100.24",
     port: 22,
     username: "ubuntu",
-    group: "云主机",
+    group: "Cloud",
     credential_mode: "inline",
     inline_auth_kind: "private_key",
     inline_private_key_path: "~/.ssh/cloud.pem",
@@ -114,7 +116,7 @@ const demoConnections: ConnectionProfile[] = [
     },
     advanced: defaultAdvancedConfig,
     rdp: null,
-    notes: "云 aws",
+    notes: "cloud aws",
     is_favorite: false,
     last_connected_at: "demo",
     created_at: "demo",
@@ -127,14 +129,14 @@ const demoConnections: ConnectionProfile[] = [
     host: "203.0.113.16",
     port: 22,
     username: "root",
-    group: "开发环境",
+    group: "Development",
     credential_mode: "prompt",
     prompt_auth_kind: "password",
     proxy: defaultProxyConfig,
     jump: defaultJumpConfig,
     advanced: defaultAdvancedConfig,
     rdp: null,
-    notes: "开发 k8s preview",
+    notes: "dev k8s preview",
     is_favorite: false,
     last_connected_at: "demo",
     created_at: "demo",
@@ -142,12 +144,12 @@ const demoConnections: ConnectionProfile[] = [
   },
   {
     id: "demo-rdp-win",
-    name: "办公 Windows",
+    name: "Office Windows",
     protocol: "rdp",
     host: "198.51.100.45",
     port: 3389,
     username: "administrator",
-    group: "生产环境",
+    group: "Production",
     credential_mode: "prompt",
     proxy: defaultProxyConfig,
     jump: defaultJumpConfig,
@@ -162,12 +164,12 @@ const demoConnections: ConnectionProfile[] = [
   },
   {
     id: "demo-vnc-linux",
-    name: "Linux 图形桌面",
+    name: "Linux desktop",
     protocol: "vnc",
     host: "198.51.100.88",
     port: 5900,
     username: "vncuser",
-    group: "生产环境",
+    group: "Production",
     credential_mode: "prompt",
     proxy: defaultProxyConfig,
     jump: defaultJumpConfig,
@@ -182,12 +184,12 @@ const demoConnections: ConnectionProfile[] = [
   },
   {
     id: "demo-stage",
-    name: "预发环境 / stage",
+    name: "Staging / stage",
     protocol: "ssh",
     host: "198.51.100.78",
     port: 22,
     username: "deploy",
-    group: "预发环境",
+    group: "Staging",
     credential_mode: "inline",
     inline_auth_kind: "password",
     inline_password: "",
@@ -195,7 +197,7 @@ const demoConnections: ConnectionProfile[] = [
     jump: defaultJumpConfig,
     advanced: defaultAdvancedConfig,
     rdp: null,
-    notes: "stage 测试",
+    notes: "stage test",
     is_favorite: false,
     last_connected_at: "demo",
     created_at: "demo",
@@ -804,7 +806,7 @@ function defaultConnectionName(input: ConnectionProfileInput) {
     return `Telnet ${input.host.trim()}:${input.port.toString()}`;
   }
   if (input.protocol === "serial") {
-    return `串口 ${(input.serial?.port_name || input.host).trim()}`;
+    return t("串口 {0}", "Serial {0}", (input.serial?.port_name || input.host).trim());
   }
   return `${input.username.trim()}@${input.host.trim()}`;
 }

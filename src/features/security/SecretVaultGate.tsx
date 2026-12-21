@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Eye, EyeOff, Loader2, LockKeyhole } from "lucide-react";
 
@@ -22,8 +23,8 @@ export function SecretVaultGate({
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const title = status.initialized ? "解锁加密保险库" : "创建加密保险库";
-  const buttonLabel = status.initialized ? "解锁" : "创建并解锁";
+  const title = status.initialized ? t("解锁加密保险库", "Unlock vault") : t("创建加密保险库", "Create encrypted vault");
+  const buttonLabel = status.initialized ? t("解锁", "Unlock") : t("创建并解锁", "Create and unlock");
 
   useEffect(() => {
     if (!loading) {
@@ -35,7 +36,7 @@ export function SecretVaultGate({
     event.preventDefault();
     const password = masterPassword.trim();
     if (!password) {
-      setLocalError("请输入安全密码。");
+      setLocalError(t("请输入安全密码。", "Enter your master password."));
       return;
     }
 
@@ -55,18 +56,18 @@ export function SecretVaultGate({
           </span>
           <span>
             <strong>{title}</strong>
-            <small>保存的 SSH 密码和私钥口令会写入本机加密文件。</small>
+            <small>{t("保存的 SSH 密码和私钥口令会写入本机加密文件。", "Saved SSH passwords and key passphrases are encrypted on this device.")}</small>
           </span>
         </header>
 
         {loading ? (
           <div className="vault-gate-loading" aria-live="polite">
             <Loader2 className="ui-icon spinning" />
-            <span>正在读取保险库状态...</span>
+            <span>{t("正在读取保险库状态...", "Reading vault status…")}</span>
           </div>
         ) : (
           <label className="vault-gate-field">
-            <span>安全密码</span>
+            <span>{t("安全密码", "Master password")}</span>
             <span className="vault-gate-secret-field">
               <input
                 ref={inputRef}
@@ -77,7 +78,7 @@ export function SecretVaultGate({
               />
               <button
                 type="button"
-                aria-label={showPassword ? "隐藏安全密码" : "显示安全密码"}
+                aria-label={showPassword ? t("隐藏安全密码", "Hide master password") : t("显示安全密码", "Show master password")}
                 onClick={() => setShowPassword((visible) => !visible)}
               >
                 {showPassword ? <EyeOff className="ui-icon" /> : <Eye className="ui-icon" />}
@@ -86,7 +87,7 @@ export function SecretVaultGate({
           </label>
         )}
 
-        <p className="vault-gate-note">忘记安全密码后无法恢复已保存的密码和口令。</p>
+        <p className="vault-gate-note">{t("忘记安全密码后无法恢复已保存的密码和口令。", "If you forget your master password, saved passwords and passphrases cannot be recovered.")}</p>
 
         {localError || error ? (
           <p className="vault-gate-error" role="alert">

@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import ts from "typescript";
-
-const source = readFileSync("src/features/connections/connectionStepPresentation.ts", "utf8");
-const code = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
-}).outputText;
-const {
+import {
   connectionErrorStage, connectionErrorSuggestion, connectionErrorSummary,
   connectionStepErrorIndex, connectionProgressIndex, connectionX11Step,
-} = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+} from "../src/features/connections/connectionStepPresentation.ts";
 
 test("local X11 failures retain backend meaning even when detail resembles a network failure", () => {
   for (const code of ["x11_authority_lock_failed", "x11_authority_path_invalid", "x11_xauth_failed", "x11_local_connect_timeout", "x11_xauth_timeout", "x11_security_unavailable"]) {

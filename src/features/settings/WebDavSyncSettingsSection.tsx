@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Cloud,
@@ -64,11 +65,11 @@ export function WebDavSyncSettingsSection() {
   const busy = busyAction !== null;
   const passwordStatus = form.password_touched
     ? form.password.trim()
-      ? "将更新密码"
-      : "将清空密码"
+      ? t("将更新密码", "Password will be updated")
+      : t("将清空密码", "Password will be cleared")
     : settings?.password_saved
-      ? "已保存密码"
-      : "未保存密码";
+      ? t("已保存密码", "Password saved")
+      : t("未保存密码", "No password saved");
 
   useEffect(() => {
     let disposed = false;
@@ -117,7 +118,7 @@ export function WebDavSyncSettingsSection() {
   async function submitSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!runtimeAvailable) {
-      setError("桌面模式下才能保存 WebDAV 设置。");
+      setError(t("桌面模式下才能保存 WebDAV 设置。", "Save WebDAV settings in the desktop app."));
       return;
     }
 
@@ -125,25 +126,25 @@ export function WebDavSyncSettingsSection() {
     if (saved) {
       setSettings(saved);
       setForm(formFromSettings(saved));
-      setMessage("WebDAV 设置已保存。");
+      setMessage(t("WebDAV 设置已保存。", "WebDAV settings saved."));
     }
   }
 
   async function testConnection() {
     if (!runtimeAvailable) {
-      setError("桌面模式下才能测试 WebDAV 连接。");
+      setError(t("桌面模式下才能测试 WebDAV 连接。", "Test WebDAV in the desktop app."));
       return;
     }
 
     const result = await runAction("test", () => webdavTestConnection(formToInput(form)));
     if (result?.ok) {
-      setMessage(result.message || "WebDAV 连接正常。");
+      setMessage(result.message || t("WebDAV 连接正常。", "WebDAV connected."));
     }
   }
 
   async function fetchRemoteInfo() {
     if (!runtimeAvailable) {
-      setError("桌面模式下才能读取远端快照。");
+      setError(t("桌面模式下才能读取远端快照。", "Read snapshots in the desktop app."));
       return;
     }
 
@@ -156,7 +157,7 @@ export function WebDavSyncSettingsSection() {
 
   async function confirmUpload() {
     if (!runtimeAvailable) {
-      setError("桌面模式下才能上传同步快照。");
+      setError(t("桌面模式下才能上传同步快照。", "Upload snapshots in the desktop app."));
       return;
     }
 
@@ -173,7 +174,7 @@ export function WebDavSyncSettingsSection() {
 
   async function confirmDownload() {
     if (!runtimeAvailable) {
-      setError("桌面模式下才能下载同步快照。");
+      setError(t("桌面模式下才能下载同步快照。", "Download snapshots in the desktop app."));
       return;
     }
 
@@ -192,11 +193,11 @@ export function WebDavSyncSettingsSection() {
     <section className="settings-page-section webdav-sync-section">
       <header className="settings-section-head settings-section-head-row">
         <span>
-          <h1>同步</h1>
-          <p>通过 WebDAV 手动上传或下载连接、账号、隧道和安全快照。</p>
+          <h1>{t("同步", "Sync")}</h1>
+          <p>{t("通过 WebDAV 手动上传或下载连接、账号、隧道和安全快照。", "Manually sync connections, accounts, tunnels and security snapshots over WebDAV.")}</p>
         </span>
         <span className={`webdav-sync-state ${form.enabled ? "enabled" : ""}`}>
-          {busyAction === "load" ? "读取中" : form.enabled ? "已启用" : "未启用"}
+          {busyAction === "load" ? t("读取中", "Reading") : form.enabled ? t("已启用", "Enabled") : t("未启用", "Disabled")}
         </span>
       </header>
 
@@ -204,19 +205,19 @@ export function WebDavSyncSettingsSection() {
         <SettingsRow
           className="webdav-sync-enable-row"
           icon={Cloud}
-          title="WebDAV 同步"
-          description="默认关闭；启用后仍只在你点击上传或下载时同步。"
+          title={t("WebDAV 同步", "WebDAV sync")}
+          description={t("默认关闭；启用后仍只在你点击上传或下载时同步。", "Off by default. Sync only runs when you upload or download.")}
         >
           <SettingsToggle
             checked={form.enabled}
-            label="启用 WebDAV 同步"
+            label={t("启用 WebDAV 同步", "Enable WebDAV sync")}
             onChange={(enabled) => setForm((current) => ({ ...current, enabled }))}
           />
         </SettingsRow>
 
         <div className="webdav-sync-fields">
           <label className="credential-field credential-field-full">
-            <span>服务地址</span>
+            <span>{t("服务地址", "Server address")}</span>
             <input
               className="settings-input"
               value={form.base_url}
@@ -232,7 +233,7 @@ export function WebDavSyncSettingsSection() {
           </label>
 
           <label className="credential-field">
-            <span>用户名</span>
+            <span>{t("用户名", "Username")}</span>
             <input
               className="settings-input"
               {...usernameInputAttributes}
@@ -248,14 +249,14 @@ export function WebDavSyncSettingsSection() {
           </label>
 
           <label className="credential-field">
-            <span>WebDAV 密码（{passwordStatus}）</span>
+            <span>{t("WebDAV 密码（{0}）", "WebDAV password ({0})", passwordStatus)}</span>
             <div className="credential-secret-field">
               <LockKeyhole className="ui-icon" aria-hidden="true" />
               <input
                 type={showWebDavPassword ? "text" : "password"}
                 value={form.password}
                 autoComplete="current-password"
-                placeholder={settings?.password_saved ? "留空保留已保存密码" : "输入 WebDAV 密码"}
+                placeholder={settings?.password_saved ? t("留空保留已保存密码", "Leave blank to keep saved password") : t("输入 WebDAV 密码", "Enter WebDAV password")}
                 onChange={(event) => {
                   const value = event.target?.value;
                   if (value !== undefined) {
@@ -269,7 +270,7 @@ export function WebDavSyncSettingsSection() {
               />
               <button
                 type="button"
-                aria-label={showWebDavPassword ? "隐藏 WebDAV 密码" : "显示 WebDAV 密码"}
+                aria-label={showWebDavPassword ? t("隐藏 WebDAV 密码", "Hide WebDAV password") : t("显示 WebDAV 密码", "Show WebDAV password")}
                 onClick={() => setShowWebDavPassword((value) => !value)}
               >
                 {showWebDavPassword ? (
@@ -282,7 +283,7 @@ export function WebDavSyncSettingsSection() {
           </label>
 
           <label className="credential-field">
-            <span>远端目录</span>
+            <span>{t("远端目录", "Remote folder")}</span>
             <input
               className="settings-input"
               value={form.remote_root}
@@ -314,7 +315,7 @@ export function WebDavSyncSettingsSection() {
 
         <footer className="credential-form-actions webdav-sync-actions">
           <span className="webdav-sync-action-note">
-            {runtimeAvailable ? "先保存配置，再执行远端读取或同步操作。" : "桌面模式下才能保存和同步。"}
+            {runtimeAvailable ? t("先保存配置，再执行远端读取或同步操作。", "Save settings before reading or syncing.") : t("桌面模式下才能保存和同步。", "Save and sync in the desktop app.")}
           </span>
           <div>
             <button
@@ -323,22 +324,22 @@ export function WebDavSyncSettingsSection() {
               onClick={() => void testConnection()}
             >
               <Wifi className="ui-icon" aria-hidden="true" />
-              {busyAction === "test" ? "测试中" : "测试连接"}
+              {busyAction === "test" ? t("测试中", "Testing") : t("测试连接", "Test connection")}
             </button>
             <button className="primary-button" type="submit" disabled={busy || !runtimeAvailable}>
               <Save className="ui-icon" aria-hidden="true" />
-              {busyAction === "save" ? "保存中" : "保存设置"}
+              {busyAction === "save" ? t("保存中", "Saving") : t("保存设置", "Save settings")}
             </button>
           </div>
         </footer>
       </form>
 
       <div className="webdav-sync-grid">
-        <section className="settings-panel webdav-sync-card" aria-label="远端快照">
+        <section className="settings-panel webdav-sync-card" aria-label={t("远端快照", "Remote snapshot")}>
           <header className="local-terminal-panel-head">
             <span>
-              <strong>远端快照</strong>
-              <small>{remoteInfo ? remoteInfoSummary(remoteInfo) : "读取 manifest.json 后显示"}</small>
+              <strong>{t("远端快照", "Remote snapshot")}</strong>
+              <small>{remoteInfo ? remoteInfoSummary(remoteInfo) : t("读取 manifest.json 后显示", "Load manifest.json to view")}</small>
             </span>
             <button
               className="settings-action-button"
@@ -347,7 +348,7 @@ export function WebDavSyncSettingsSection() {
               onClick={() => void fetchRemoteInfo()}
             >
               <RefreshCw className="ui-icon" aria-hidden="true" />
-              {busyAction === "remote" ? "读取中" : "读取远端"}
+              {busyAction === "remote" ? t("读取中", "Reading") : t("读取远端", "Read remote")}
             </button>
           </header>
 
@@ -355,57 +356,57 @@ export function WebDavSyncSettingsSection() {
             <div className="webdav-remote-info">
               <div className="webdav-remote-summary">
                 <span className={`webdav-remote-badge ${remoteInfo.compatible ? "ok" : "warn"}`}>
-                  {remoteInfo.compatible ? "兼容" : remoteInfo.exists ? "不兼容" : "空目录"}
+                  {remoteInfo.compatible ? t("兼容", "Compatible") : remoteInfo.exists ? t("不兼容", "Incompatible") : t("空目录", "Empty folder")}
                 </span>
-                <small>{remoteInfo.exists ? "远端 manifest.json 已读取" : "远端还没有快照"}</small>
+                <small>{remoteInfo.exists ? t("远端 manifest.json 已读取", "Remote manifest.json loaded") : t("远端还没有快照", "No remote snapshot")}</small>
               </div>
               <dl>
                 <div>
-                  <dt>来源设备</dt>
-                  <dd>{remoteInfo.device_name || "无"}</dd>
+                  <dt>{t("来源设备", "Source device")}</dt>
+                  <dd>{remoteInfo.device_name || t("无", "None")}</dd>
                 </div>
                 <div>
-                  <dt>快照时间</dt>
+                  <dt>{t("快照时间", "Snapshot time")}</dt>
                   <dd>{formatTimestamp(remoteInfo.created_at)}</dd>
                 </div>
                 <div>
-                  <dt>协议版本</dt>
-                  <dd>{remoteInfo.protocol_version ?? "无"}</dd>
+                  <dt>{t("协议版本", "Protocol version")}</dt>
+                  <dd>{remoteInfo.protocol_version ?? t("无", "None")}</dd>
                 </div>
                 <div>
-                  <dt>数据大小</dt>
+                  <dt>{t("数据大小", "Data size")}</dt>
                   <dd>{formatBytes(remoteInfo.data_size)}</dd>
                 </div>
                 <div>
                   <dt>Secrets</dt>
-                  <dd>{remoteInfo.secrets_size ? formatBytes(remoteInfo.secrets_size) : "无"}</dd>
+                  <dd>{remoteInfo.secrets_size ? formatBytes(remoteInfo.secrets_size) : t("无", "None")}</dd>
                 </div>
               </dl>
             </div>
           ) : (
-            <p className="settings-note">保存设置后读取远端信息，确认远端是否已有快照。</p>
+            <p className="settings-note">{t("保存设置后读取远端信息，确认远端是否已有快照。", "Save settings and check the remote folder for a snapshot.")}</p>
           )}
         </section>
 
-        <section className="settings-panel webdav-sync-card" aria-label="同步操作">
+        <section className="settings-panel webdav-sync-card" aria-label={t("同步操作", "Sync actions")}>
           <header className="local-terminal-panel-head">
             <span>
-              <strong>手动同步</strong>
-              <small>同步主密码只用于本次加密或解密云端 secrets，不会保存。</small>
+              <strong>{t("手动同步", "Manual sync")}</strong>
+              <small>{t("同步主密码只用于本次加密或解密云端 secrets，不会保存。", "The sync password encrypts or decrypts remote secrets for this operation only. It is never saved.")}</small>
             </span>
             <ShieldCheck className="ui-icon" aria-hidden="true" />
           </header>
 
           <div className="webdav-operation-body">
             <label className="credential-field">
-              <span>同步主密码</span>
+              <span>{t("同步主密码", "Sync password")}</span>
               <div className="credential-secret-field">
                 <KeyRound className="ui-icon" aria-hidden="true" />
                 <input
                   type={showSyncPassword ? "text" : "password"}
                   value={syncPassword}
                   autoComplete="new-password"
-                  placeholder="上传含密码快照时必填"
+                  placeholder={t("上传含密码快照时必填", "Required when uploading passwords")}
                   onChange={(event) => {
                     const value = event.target?.value;
                     if (value !== undefined) {
@@ -415,7 +416,7 @@ export function WebDavSyncSettingsSection() {
                 />
                 <button
                   type="button"
-                  aria-label={showSyncPassword ? "隐藏同步主密码" : "显示同步主密码"}
+                  aria-label={showSyncPassword ? t("隐藏同步主密码", "Hide sync password") : t("显示同步主密码", "Show sync password")}
                   onClick={() => setShowSyncPassword((value) => !value)}
                 >
                   {showSyncPassword ? (
@@ -435,7 +436,7 @@ export function WebDavSyncSettingsSection() {
                 onClick={() => setConfirmAction("upload")}
               >
                 <CloudUpload className="ui-icon" aria-hidden="true" />
-                {busyAction === "upload" ? "上传中" : "上传本机"}
+                {busyAction === "upload" ? t("上传中", "Uploading") : t("上传本机", "Upload local")}
               </button>
               <button
                 className="settings-action-button danger-button"
@@ -444,7 +445,7 @@ export function WebDavSyncSettingsSection() {
                 onClick={() => setConfirmAction("download")}
               >
                 <CloudDownload className="ui-icon" aria-hidden="true" />
-                {busyAction === "download" ? "下载中" : "下载远端"}
+                {busyAction === "download" ? t("下载中", "Downloading") : t("下载远端", "Download remote")}
               </button>
             </div>
           </div>
@@ -466,14 +467,14 @@ export function WebDavSyncSettingsSection() {
       ) : null}
 
       {!runtimeAvailable ? (
-        <p className="settings-note">浏览器预览只展示布局，WebDAV 操作需要在 Tauri 桌面模式中执行。</p>
+        <p className="settings-note">{t("浏览器预览只展示布局，WebDAV 操作需要在 Tauri 桌面模式中执行。", "WebDAV actions require the desktop app.")}</p>
       ) : null}
 
       <ConfirmDialog
-        confirmLabel="上传覆盖"
-        description="会用本机当前同步快照覆盖远端 latest。manifest 会最后上传，避免远端指向未完成的快照。"
+        confirmLabel={t("上传覆盖", "Overwrite remote")}
+        description={t("会用本机当前同步快照覆盖远端 latest。manifest 会最后上传，避免远端指向未完成的快照。", "Replace the latest remote snapshot with local data. The manifest uploads last to avoid incomplete snapshots.")}
         open={confirmAction === "upload"}
-        title="上传本机快照"
+        title={t("上传本机快照", "Upload local snapshot")}
         onConfirm={confirmUpload}
         onOpenChange={(open) => {
           if (!open) {
@@ -483,10 +484,10 @@ export function WebDavSyncSettingsSection() {
       />
 
       <ConfirmDialog
-        confirmLabel="下载导入"
-        description="会用远端快照覆盖本机同步范围数据；导入前会由快照层创建本机备份。"
+        confirmLabel={t("下载导入", "Download and import")}
+        description={t("会用远端快照覆盖本机同步范围数据；导入前会由快照层创建本机备份。", "Replace synced local data with the remote snapshot. A local backup will be created first.")}
         open={confirmAction === "download"}
-        title="下载远端快照"
+        title={t("下载远端快照", "Download remote snapshot")}
         onConfirm={confirmDownload}
         onOpenChange={(open) => {
           if (!open) {
@@ -552,44 +553,44 @@ function formatWebDavError(error: unknown) {
 
 function remoteInfoMessage(info: WebDavRemoteInfo) {
   if (!info.exists) {
-    return "远端目录还没有同步快照。";
+    return t("远端目录还没有同步快照。", "No snapshots in the remote folder.");
   }
   if (!info.compatible) {
-    return "远端快照格式不兼容，不能下载导入。";
+    return t("远端快照格式不兼容，不能下载导入。", "Cannot import this snapshot format.");
   }
-  return "远端快照信息已读取。";
+  return t("远端快照信息已读取。", "Remote snapshot details loaded.");
 }
 
 function syncResultMessage(result: WebDavSyncResult) {
-  const direction = result.uploaded ? "上传完成" : "下载导入完成";
-  const secretNote = result.secrets_skipped ? "，未导入 secrets" : "";
+  const direction = result.uploaded ? t("上传完成", "Upload complete") : t("下载导入完成", "Import complete");
+  const secretNote = result.secrets_skipped ? t("，未导入 secrets", ", secrets excluded") : "";
   return `${direction}：${result.device_name} / ${result.snapshot_id}${secretNote}`;
 }
 
 function remoteInfoSummary(info: WebDavRemoteInfo) {
   if (!info.exists) {
-    return "远端为空";
+    return t("远端为空", "Remote folder empty");
   }
   if (!info.compatible) {
-    return "远端快照不兼容";
+    return t("远端快照不兼容", "Incompatible snapshot");
   }
-  return `${info.device_name || "未知设备"} · ${formatTimestamp(info.created_at)}`;
+  return `${info.device_name || t("未知设备", "Unknown device")} · ${formatTimestamp(info.created_at)}`;
 }
 
 function formatTimestamp(value: string | null) {
   if (!value) {
-    return "无";
+    return t("无", "None");
   }
   const date = /^\d+$/.test(value) ? new Date(Number(value) * 1000) : new Date(value);
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString();
+  return date.toLocaleString(getLanguage());
 }
 
 function formatBytes(value: number | null) {
   if (!value || value <= 0) {
-    return "无";
+    return t("无", "None");
   }
   if (value < 1024) {
     return `${value.toString()} B`;

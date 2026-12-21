@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language.ts";
 import type { TerminalEventRouter } from "../../shared/tauri/terminalEventRouter";
 import type { TerminalOutputQueue, TerminalOutputAcks } from "./terminalOutputFlow";
 import type { TerminalStateChangedEvent } from "./terminalTypes";
@@ -63,7 +64,7 @@ export class TerminalStream {
     try {
       await new Promise<void>((resolve, reject) => {
         this.retired = resolve;
-        timer = setTimeout(() => reject(new Error("等待原终端关闭超时")), 10_000);
+        timer = setTimeout(() => reject(new Error(t("等待原终端关闭超时", "Timed out closing the previous terminal"))), 10_000);
         close().catch((error: unknown) => {
           // Reader removal can win the race with terminal_close. The final
           // event may still be in transit in that case.

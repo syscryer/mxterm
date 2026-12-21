@@ -1,3 +1,5 @@
+import { t } from "../../shared/i18n/language";
+import { useLanguage } from "../../shared/i18n/useLanguage";
 import {
   lazy,
   memo,
@@ -374,6 +376,7 @@ import {
   terminalWrite,
   serialTerminalOpen,
   setCloseToTrayEnabledCommand,
+  setTrayLanguageCommand,
   telnetTerminalOpen,
   tunnelAutostart,
 } from "../../shared/tauri/commands";
@@ -489,7 +492,7 @@ interface TerminalTab {
   requestId?: string;
   sessionId?: string;
   status: string;
-  title: string;
+  containerName?: string;
   type: "connecting" | "terminal";
   warmupOutput: number[];
 }
@@ -714,8 +717,8 @@ const connectionPromptAuthKindOptions: Array<{
   label: string;
   value: ConnectionAuthKind;
 }> = [
-  { label: "密码", value: "password" },
-  { label: "私钥", value: "private_key" },
+  { get label() { return t("密码", "Password"); }, value: "password" },
+  { get label() { return t("私钥", "Private key"); }, value: "private_key" },
 ];
 const minEditorTerminalSplitPercent = 24;
 const maxEditorTerminalSplitPercent = 72;
@@ -867,13 +870,21 @@ export function WorkspaceShell() {
     updateShortcuts,
     updateTerminalTheme,
   } = useSettings();
+  const language = useLanguage();
+
+  useEffect(() => {
+    if (!hasTauriRuntime()) return;
+    void setTrayLanguageCommand(language).catch((error) => {
+      console.error(t("无法更新托盘菜单语言", "Could not update tray language"), error);
+    });
+  }, [language]);
 
   useEffect(() => {
     if (!hasTauriRuntime()) {
       return;
     }
     void setCloseToTrayEnabledCommand(settings.basic.closeWindowToTray).catch((error) => {
-      console.error("无法同步关闭到托盘设置", error);
+      console.error(t("无法同步关闭到托盘设置", "Could not sync tray settings"), error);
     });
   }, [settings.basic.closeWindowToTray]);
   const appUpdate = useAppUpdate({
@@ -1009,7 +1020,7 @@ export function WorkspaceShell() {
     useState<CommandHistoryEntry | null>(null);
   const [commandHistoryClearOpen, setCommandHistoryClearOpen] = useState(false);
   const [commandSenderLastSentLabel, setCommandSenderLastSentLabel] =
-    useState("上次发送：尚未发送");
+    useState(t("上次发送：尚未发送", "Last sent: Never"));
   const [selectedCommandTargetKeys, setSelectedCommandTargetKeys] = useState<string[]>([]);
   const [commandSenderTargetTabByConnectionId, setCommandSenderTargetTabByConnectionId] =
     useState<Record<string, string>>({});
@@ -1575,6 +1586,7 @@ export function WorkspaceShell() {
         localTerminalProfiles,
       }),
     [
+      language,
       activeConnection,
       activeLocalTerminalTab,
       activeWorkspaceMode,
@@ -1612,10 +1624,10 @@ export function WorkspaceShell() {
   );
   const commandSnippetGroupOptions = useMemo(
     () => [
-      { label: commandSnippetRootGroupLabel, value: commandSnippetRootGroup },
+      { label: t(commandSnippetRootGroupLabel, "Root"), value: commandSnippetRootGroup },
       ...commandSnippetGroups.map((group) => ({ label: group, value: group })),
     ],
-    [commandSnippetGroups],
+    [language, commandSnippetGroups],
   );
   const commandSenderTargets = useMemo(
     () =>
@@ -1630,6 +1642,7 @@ export function WorkspaceShell() {
         terminalTabs,
       }),
     [
+      language,
       activeTabByConnectionId,
       activeLocalTerminalTabId,
       commandSenderDeliveryByKey,
@@ -2122,7 +2135,7 @@ export function WorkspaceShell() {
   const shouldShowAiAssistantPanel = showWorkspaceToolPane && !showingRdp && !showingVnc && rightTool === "ai";
   const shouldRenderAiAssistantPanel =
     aiAssistantPanelLoaded || shouldShowAiAssistantPanel;
-  const activeAiTerminalTitle = activeAiTerminalTab?.title || null;
+  const activeAiTerminalTitle = activeAiTerminalTab ? terminalTabTitle(activeAiTerminalTab) : null;
   const openAiScopeKeys = useMemo(() => [
     "local:default",
     ...localTerminalTabs.map((tab) => "local:" + tab.id),
@@ -2170,34 +2183,34 @@ export function WorkspaceShell() {
         return {
           binding: { kind: "ssh" as const, tabId: tab.id },
           group:
-            tab.connectionId === activeConnectionId ? "当前 SSH 连接" : "其他 SSH 连接",
+            tab.connectionId === activeConnectionId ? t("当前 SSH 连接", "Current SSH connection") : t("其他 SSH 连接", "Other SSH connections"),
           icon: <SquareTerminal className="ui-icon" aria-hidden="true" />,
-          label: `${connection?.name || connection?.host || "SSH"} · ${tab.title}`,
+          label: `${connection?.name || connection?.host || "SSH"} · ${terminalTabTitle(tab)}`,
           searchText: [
             connection?.name,
             connection?.username,
             connection?.host,
             connection?.port?.toString(),
-            tab.title,
+            terminalTabTitle(tab),
           ]
             .filter(Boolean)
             .join(" "),
           searchOpen: Boolean(terminalSearchByTabId[tab.id]?.open),
-          status: tab.status,
+          status: terminalStatusLabel(tab.status),
           value: terminalPaneBindingKey({ kind: "ssh", tabId: tab.id }),
         };
       }),
       ...localTerminalTabs.map((tab) => {
         const source =
-          tab.source === "telnet" ? "Telnet" : tab.source === "serial" ? "串口" : "本地";
+          tab.source === "telnet" ? "Telnet" : tab.source === "serial" ? t("串口", "Serial") : t("本地", "Local");
         return {
           binding: { kind: "local" as const, tabId: tab.id },
-          group: tab.source === "local" || !tab.source ? "本地终端" : "Telnet / 串口",
+          group: tab.source === "local" || !tab.source ? t("本地终端", "Local terminal") : t("Telnet / 串口", "Telnet / Serial"),
           icon: <LocalTerminalIcon className="ui-icon" kind={tab.profileKind} title={tab.title} />,
           label: `${source} · ${tab.title}`,
           searchText: `${source} ${tab.title}`,
           searchOpen: Boolean(terminalSearchByTabId[tab.id]?.open),
-          status: tab.status,
+          status: terminalStatusLabel(tab.status),
           value: terminalPaneBindingKey({ kind: "local", tabId: tab.id }),
         };
       }),
@@ -2209,7 +2222,7 @@ export function WorkspaceShell() {
         )
         .map((connection) => ({
           connectionId: connection.id,
-          group: "未打开 SSH 连接",
+          group: t("未打开 SSH 连接", "No SSH connection"),
           icon: (
             <ConnectionSystemLogo compact connection={connection} decorative />
           ),
@@ -2226,20 +2239,21 @@ export function WorkspaceShell() {
         })),
       {
         disabled: !defaultLocalTerminalProfile,
-        group: "新建会话",
-        label: "新建默认本地终端",
+        group: t("新建会话", "New session"),
+        label: t("新建默认本地终端", "Open default local terminal"),
         value: "action:new-local",
         variant: "action" as const,
       },
       {
         disabled: terminalTabs.length === 0 && !isSshConnection(activeConnection),
-        group: "新建会话",
-        label: "新建当前连接 SSH 终端",
+        group: t("新建会话", "New session"),
+        label: t("新建当前连接 SSH 终端", "New terminal on this SSH connection"),
         value: "action:new-ssh",
         variant: "action" as const,
       },
     ],
     [
+      language,
       activeConnection,
       connectionById,
       connections,
@@ -2268,14 +2282,15 @@ export function WorkspaceShell() {
         {
           disabled: !terminalSessionIdForBinding(pane.binding),
           key,
-          label: `${option?.label || `终端 ${(index + 1).toString()}`}${
-            terminalSplitSyncEnabled && key === focusedKey ? " · 主输入" : ""
+          label: `${option?.label || t("终端 {0}", "Terminal {0}", (index + 1).toString())}${
+            terminalSplitSyncEnabled && key === focusedKey ? t(" · 主输入", " · Primary") : ""
           }`,
           locked: terminalSplitSyncEnabled && key === focusedKey,
         },
       ];
     });
   }, [
+    language,
     focusedTerminalSplitBinding,
     localTerminalTabs,
     terminalSplitPanes,
@@ -2341,7 +2356,7 @@ export function WorkspaceShell() {
 
   const aiAssistantPanelNode = shouldRenderAiAssistantPanel ? (
     <Suspense fallback={<aside className="tool-pane" hidden={!shouldShowAiAssistantPanel}>
-      <p className="file-panel-empty">正在加载 AI 面板...</p>
+      <p className="file-panel-empty">{t("正在加载 AI 面板...", "Loading AI panel…")}</p>
     </aside>}>
       <AiAssistantPanelHost
         openScopeKeys={openAiScopeKeys}
@@ -2591,7 +2606,7 @@ export function WorkspaceShell() {
     if (phase === "ready") {
       void markConnected(tab.connectionId).catch((error) => {
         updateRdpSession(tab.id, (current) => ({
-          ...current, error: `更新最近连接失败：${formatError(error)}`,
+          ...current, error: t("更新最近连接失败：{0}", "Could not update recent connections: {0}", formatError(error)),
         }));
       });
     }
@@ -2895,7 +2910,7 @@ export function WorkspaceShell() {
     const retry = item.retry;
     const connection = retry.action === "download" ? null : connectionForTransfer(retry.connectionId);
     if (retry.action !== "download" && !connection) {
-      failTransfer(transferId, "重试失败", new Error("连接已不存在，无法重试传输。"));
+      failTransfer(transferId, "重试失败", new Error(t("连接已不存在，无法重试传输。", "Connection deleted. Cannot retry transfer.")));
       return;
     }
 
@@ -2952,7 +2967,7 @@ export function WorkspaceShell() {
     const mappedStage = code ? transferErrorStage(code) : null;
     const suggestion = code ? transferErrorSuggestion(code) : null;
     const baseError = formatDetailedError(error);
-    const errorText = suggestion ? `${baseError}\n建议：${suggestion}` : baseError;
+    const errorText = suggestion ? t("{0}\n建议：{1}", "{0}\nSuggestion: {1}", baseError, suggestion) : baseError;
     updateRemoteFileTransfer(transferId, {
       error: errorText,
       progressIndeterminate: false,
@@ -3007,7 +3022,7 @@ export function WorkspaceShell() {
 
     return promptTransferConflictPolicy(
       check.name,
-      `本地目标已存在：${check.local_path}。请选择本次下载的处理方式。`,
+      t("本地目标已存在：{0}。请选择本次下载的处理方式。", "{0} already exists locally. Choose how to download.", check.local_path),
     );
   }
 
@@ -3044,7 +3059,7 @@ export function WorkspaceShell() {
 
     return promptTransferConflictPolicy(
       remoteFileName(remotePath),
-      `远程目标已存在：${check.path}。请选择本次上传的处理方式。`,
+      t("远程目标已存在：{0}。请选择本次上传的处理方式。", "{0} already exists remotely. Choose how to upload.", check.path),
     );
   }
 
@@ -3183,7 +3198,7 @@ export function WorkspaceShell() {
       name: entry.name,
       path,
       saveState: "loading",
-      statusMessage: "读取中",
+      statusMessage: t("读取中", "Reading"),
     };
 
     setRemoteFileTabs((tabs) => [...tabs, tab]);
@@ -3519,7 +3534,7 @@ export function WorkspaceShell() {
           });
         })
         .catch((error: unknown) => {
-          showTransferPickerError("上传文件", parentPath, error);
+          showTransferPickerError(t("上传文件", "Upload files"), parentPath, error);
         });
       return;
     }
@@ -3548,7 +3563,7 @@ export function WorkspaceShell() {
           });
         })
         .catch((error: unknown) => {
-          showTransferPickerError("上传文件夹", parentPath, error);
+          showTransferPickerError(t("上传文件夹", "Upload folder"), parentPath, error);
         });
       return;
     }
@@ -3661,7 +3676,7 @@ export function WorkspaceShell() {
     const connection = options.connection ?? activeConnection;
     if (!connection) {
       if (options.transferId) {
-        failTransfer(options.transferId, "重试失败", new Error("连接已不存在，无法重试传输。"));
+        failTransfer(options.transferId, "重试失败", new Error(t("连接已不存在，无法重试传输。", "Connection deleted. Cannot retry transfer.")));
       }
       return;
     }
@@ -3730,7 +3745,7 @@ export function WorkspaceShell() {
     const connection = options.connection ?? activeConnection;
     if (!connection) {
       if (options.transferId) {
-        failTransfer(options.transferId, "重试失败", new Error("连接已不存在，无法重试传输。"));
+        failTransfer(options.transferId, "重试失败", new Error(t("连接已不存在，无法重试传输。", "Connection deleted. Cannot retry transfer.")));
       }
       return;
     }
@@ -3806,7 +3821,7 @@ export function WorkspaceShell() {
     const connection = options.connection ?? activeConnection;
     if (!connection) {
       if (options.transferId) {
-        failTransfer(options.transferId, "重试失败", new Error("连接已不存在，无法重试传输。"));
+        failTransfer(options.transferId, "重试失败", new Error(t("连接已不存在，无法重试传输。", "Connection deleted. Cannot retry transfer.")));
       }
       return;
     }
@@ -3912,7 +3927,7 @@ export function WorkspaceShell() {
     const connection = options.connection ?? activeConnection;
     if (!connection) {
       if (options.transferId) {
-        failTransfer(options.transferId, "重试失败", new Error("连接已不存在，无法重试传输。"));
+        failTransfer(options.transferId, "重试失败", new Error(t("连接已不存在，无法重试传输。", "Connection deleted. Cannot retry transfer.")));
       }
       return;
     }
@@ -3984,7 +3999,7 @@ export function WorkspaceShell() {
         const archiveSize = await buildTarGzArchiveToTemp(localPath, items, (progress) => {
           const detail =
             progress.phase === "compress"
-              ? `压缩包 ${formatFileSize(progress.archiveBytes)}`
+              ? t("压缩包 {0}", "Archive {0}", formatFileSize(progress.archiveBytes))
               : formatTransferProgressBytes(progress.loadedBytes, progress.totalBytes);
           const speedBytes = progress.phase === "compress" ? progress.archiveBytes : progress.loadedBytes;
           setTransferProgress(transferId, {
@@ -3999,7 +4014,7 @@ export function WorkspaceShell() {
         });
         const stopPulse = startTransferProgressPulse(transferId, {
           cap: 92,
-          detail: `压缩包 ${formatFileSize(archiveSize)}`,
+          detail: t("压缩包 {0}", "Archive {0}", formatFileSize(archiveSize)),
           start: 38,
           stage: "上传归档并远程解压",
         });
@@ -4092,7 +4107,7 @@ export function WorkspaceShell() {
       : activeConnection;
     if (!connection) {
       if (options.transferId) {
-        failTransfer(options.transferId, "重试失败", new Error("连接已不存在，无法重试传输。"));
+        failTransfer(options.transferId, "重试失败", new Error(t("连接已不存在，无法重试传输。", "Connection deleted. Cannot retry transfer.")));
       }
       return;
     }
@@ -4347,7 +4362,6 @@ export function WorkspaceShell() {
       id: `connection-${connection.id}-${step.id.toString()}`,
       index: nextIndex,
       status: connectionStepStatusTitle(step),
-      title: step.mode === "terminal" ? "连接准备" : "连接测试",
       type: "connecting",
       warmupOutput: [],
     };
@@ -4356,7 +4370,7 @@ export function WorkspaceShell() {
   function buildDirectTerminalTab(
     tabs: TerminalTab[],
     connection: ConnectionProfile,
-    title?: string,
+    containerName?: string,
   ): TerminalTab {
     const now = Date.now();
     const nonce = `${now.toString()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -4369,7 +4383,7 @@ export function WorkspaceShell() {
       index: nextIndex,
       requestId: `terminal-${connection.id}-${nonce}`,
       status: "正在连接",
-      title: title || terminalTabTitle(nextIndex),
+      containerName,
       type: "terminal",
       warmupOutput: [],
     };
@@ -4384,12 +4398,6 @@ export function WorkspaceShell() {
               ...tab,
               connectionStep: step,
               status: connectionStepStatusTitle(step),
-              title:
-                step.status === "error"
-                  ? "连接失败"
-                  : step.mode === "terminal"
-                    ? "连接准备"
-                    : "连接测试",
             }
           : tab,
         );
@@ -4416,7 +4424,6 @@ export function WorkspaceShell() {
               requestId,
               sessionId,
               status: "已连接",
-              title: terminalTabTitle(tab.index),
               type: "terminal" as const,
               warmupOutput,
             }
@@ -4995,7 +5002,7 @@ export function WorkspaceShell() {
     );
     if (connectedKeys.size < 2) {
       setTerminalSplitSyncEnabled(false);
-      setTerminalSplitSyncError("至少需要两个已连接终端才能同步输入。");
+      setTerminalSplitSyncError(t("至少需要两个已连接终端才能同步输入。", "Connect at least two terminals to sync input."));
       return;
     }
     setTerminalSplitSyncParticipantKeys(connectedKeys);
@@ -5045,7 +5052,7 @@ export function WorkspaceShell() {
       (results) => {
         if (results.some((result) => result.status === "rejected")) {
           setTerminalSplitSyncEnabled(false);
-          setTerminalSplitSyncError("同步输入失败，已自动关闭。");
+          setTerminalSplitSyncError(t("同步输入失败，已自动关闭。", "Input sync failed and was turned off."));
         }
       },
     );
@@ -5254,13 +5261,13 @@ export function WorkspaceShell() {
       const tab = remoteFileTabs.find(
         (item) => item.id === payload.id && item.connectionId === payload.connectionId,
       );
-      return tab?.name || "远程文件";
+      return tab?.name || t("远程文件", "Remote files");
     }
 
     const tab = terminalTabs.find(
       (item) => item.id === payload.id && item.connectionId === payload.connectionId,
     );
-    return tab?.title || "终端";
+    return tab ? terminalTabTitle(tab) : t("终端", "Terminal");
   }
 
   function isTerminalSubtabActive(tab: TerminalTab) {
@@ -5376,7 +5383,7 @@ export function WorkspaceShell() {
       prepend: [
         {
           hint: "Ctrl+F4",
-          label: "关闭分屏组",
+          label: t("关闭分屏组", "Close split group"),
           onSelect: () => requestCloseTerminalSplitGroup(),
         },
       ],
@@ -5391,11 +5398,11 @@ export function WorkspaceShell() {
           <button
             className="subtab terminal-split-group-subtab"
             type="button"
-            aria-label={`打开分屏组，共 ${boundPaneCount.toString()} 个终端`}
+            aria-label={t("打开分屏组，共 {0} 个终端", "Open split group with {0} terminals", boundPaneCount.toString())}
             onClick={() => activateTerminalSplitTab()}
           >
             <PanelsTopLeft className="ui-icon" aria-hidden="true" />
-            <span>分屏</span>
+            <span>{t("分屏", "Split")}</span>
             <span className="terminal-split-group-count" aria-hidden="true">
               {boundPaneCount.toString()}
             </span>
@@ -5403,7 +5410,7 @@ export function WorkspaceShell() {
           <button
             className="subtab-close"
             type="button"
-            aria-label="关闭分屏组"
+            aria-label={t("关闭分屏组", "Close split group")}
             onClick={requestCloseTerminalSplitGroup}
           >
             <X className="ui-icon" aria-hidden="true" />
@@ -5454,12 +5461,12 @@ export function WorkspaceShell() {
               })
             }
           >
-            <span>{tab.title}</span>
+            <span>{terminalTabTitle(tab)}</span>
           </button>
           <button
             className="subtab-close"
             type="button"
-            aria-label={`关闭 ${tab.title}`}
+            aria-label={t("关闭 {0}", "Close {0}", terminalTabTitle(tab))}
             onClick={() => closeTerminal(tab.id)}
           >
             <X className="ui-icon" aria-hidden="true" />
@@ -5517,7 +5524,7 @@ export function WorkspaceShell() {
           <button
             className="subtab local-terminal-subtab"
             type="button"
-            title={`${tab.title} · ${tab.status}`}
+            title={`${tab.title} · ${terminalStatusLabel(tab.status)}`}
             onClick={() => activateLocalTerminalTab(tab)}
           >
             <LocalTerminalIcon className="ui-icon" kind={tab.profileKind} title={tab.title} />
@@ -5526,7 +5533,7 @@ export function WorkspaceShell() {
           <button
             className="subtab-close"
             type="button"
-            aria-label={`关闭 ${tab.title}`}
+            aria-label={t("关闭 {0}", "Close {0}", tab.title)}
             onClick={() => closeLocalTerminalSession(tab)}
           >
             <X className="ui-icon" aria-hidden="true" />
@@ -5563,23 +5570,23 @@ export function WorkspaceShell() {
     }
 
     return (
-      <div className="workbench-tab-scroll-controls" aria-label={`${label}滚动控制`}>
-        <Tooltip label="向左滚动标签">
+      <div className="workbench-tab-scroll-controls" aria-label={t("{0}滚动控制", "{0} scroll controls", label)}>
+        <Tooltip label={t("向左滚动标签", "Scroll tabs left")}>
           <button
             className="workbench-tab-scroll-button"
             type="button"
-            aria-label={`向左滚动${label}`}
+            aria-label={t("向左滚动{0}", "Scroll {0} left", label)}
             disabled={!tabScroll.canScrollLeft}
             onClick={tabScroll.scrollLeft}
           >
             <ChevronLeft className="ui-icon" aria-hidden="true" />
           </button>
         </Tooltip>
-        <Tooltip label="向右滚动标签">
+        <Tooltip label={t("向右滚动标签", "Scroll tabs right")}>
           <button
             className="workbench-tab-scroll-button"
             type="button"
-            aria-label={`向右滚动${label}`}
+            aria-label={t("向右滚动{0}", "Scroll {0} right", label)}
             disabled={!tabScroll.canScrollRight}
             onClick={tabScroll.scrollRight}
           >
@@ -5599,41 +5606,41 @@ export function WorkspaceShell() {
         actions={[
           {
             hint: "Ctrl+F4",
-            label: "关闭",
+            label: t("关闭", "Close"),
             onSelect: () => closeRemoteFileTab(tab.id),
           },
           {
             disabled: activeRemoteFileTabs.length <= 1,
-            label: "关闭其他",
+            label: t("关闭其他", "Close others"),
             onSelect: () => closeOtherRemoteFileTabs(tab.id),
           },
           {
             disabled: index >= activeRemoteFileTabs.length - 1,
-            label: "关闭右侧标签页",
+            label: t("关闭右侧标签页", "Close tabs to the right"),
             onSelect: () => closeRemoteFileTabsToRight(tab.id),
           },
           {
             disabled: savedTabs.length === 0,
             hint: "Ctrl+K U",
-            label: "关闭已保存",
+            label: t("关闭已保存", "Close saved files"),
             onSelect: () => closeSavedRemoteFileTabsForConnection(tab.connectionId),
           },
           {
             disabled: activeRemoteFileTabs.length === 0,
             hint: "Ctrl+K W",
-            label: "全部关闭",
+            label: t("全部关闭", "Close all"),
             onSelect: () => closeAllRemoteFileTabsForConnection(tab.connectionId),
           },
           {
             hint: "Shift+Alt+C",
-            label: "复制路径",
+            label: t("复制路径", "Copy path"),
             onSelect: () => copyRemotePath(tab.path),
             separatorBefore: true,
           },
           ...(isConnectionTerminalFileUnified(tab.connectionId)
             ? [
                 {
-                  label: "恢复上下分屏",
+                  label: t("恢复上下分屏", "Restore vertical split"),
                   onSelect: () =>
                     restoreConnectionTerminalFileSplit(tab.connectionId, "file", {
                       connectionId: tab.connectionId,
@@ -5665,12 +5672,12 @@ export function WorkspaceShell() {
           >
             <RemoteFileIcon className="file-tab-icon" entry={{ name: tab.name, type: "file" }} />
             <span className="file-tab-name">{tab.name}</span>
-            {tab.dirty ? <span className="dirty-dot" aria-label="已修改" /> : null}
+            {tab.dirty ? <span className="dirty-dot" aria-label={t("已修改", "Modified")} /> : null}
           </button>
           <button
             className="subtab-close"
             type="button"
-            aria-label={`关闭 ${tab.name}`}
+            aria-label={t("关闭 {0}", "Close {0}", tab.name)}
             onClick={() => closeRemoteFileTab(tab.id)}
           >
             <X className="ui-icon" aria-hidden="true" />
@@ -5801,12 +5808,12 @@ export function WorkspaceShell() {
     const sshTab = terminalTabsRef.current.find((tab) => tab.id === tabId);
     const localTab = localTerminalTabsRef.current.find((tab) => tab.id === tabId);
     const sourceConnection = sshTab ? connectionById.get(sshTab.connectionId) || null : null;
-    const source = sourceConnection?.name || localTab?.title || sshTab?.title || "终端选区";
+    const source = sourceConnection?.name || localTab?.title || (sshTab ? terminalTabTitle(sshTab) : t("终端选区", "Terminal selection"));
     const directory = terminalDirectories[tabId];
     setAiInitialContexts([
       buildAiContextBlock({
         kind: "terminal_selection",
-        title: "终端选中文本",
+        title: t("终端选中文本", "Selected terminal text"),
         source: directory ? `${source} · ${directory}` : source,
         content,
       }),
@@ -5839,8 +5846,8 @@ export function WorkspaceShell() {
   async function sendAiCommandToTerminal(command: string) {
     const target = resolveActiveAiCommandTarget();
     if (!target) {
-      setCommandSenderLastSentLabel("上次发送：当前没有可写入的激活终端");
-      throw new Error("当前没有可写入的激活终端。");
+      setCommandSenderLastSentLabel(t("上次发送：当前没有可写入的激活终端", "Last sent: No writable terminal"));
+      throw new Error(t("当前没有可写入的激活终端。", "No active terminal accepts input."));
     }
     setSelectedCommandSnippetId(null);
     setSelectedCommandHistoryId(null);
@@ -5865,7 +5872,7 @@ export function WorkspaceShell() {
         },
         key: commandSenderTargetKey(localCommandSenderTargetId, activeLocalTerminalTab.id),
         kind: "local",
-        label: "当前激活终端",
+        label: t("当前激活终端", "Active terminal"),
         sessionId: activeLocalTerminalTab.sessionId,
         tabId: activeLocalTerminalTab.id,
         tabs: [
@@ -5892,24 +5899,24 @@ export function WorkspaceShell() {
         deliveryStatus: "idle",
         description: connection
           ? formatConnectionAddress(connection)
-          : activeConnectedTerminalTab.title,
+          : terminalTabTitle(activeConnectedTerminalTab),
         historyScope: {
           scope_kind: "ssh_connection",
           scope_id: activeConnectedTerminalTab.connectionId,
         },
         key: commandSenderTargetKey(activeConnectedTerminalTab.connectionId, activeConnectedTerminalTab.id),
         kind: "ssh",
-        label: connection?.name || "当前激活终端",
+        label: connection?.name || t("当前激活终端", "Active terminal"),
         sessionId: activeConnectedTerminalTab.sessionId,
         tabId: activeConnectedTerminalTab.id,
         tabs: [
           {
-            label: activeConnectedTerminalTab.title,
+            label: terminalTabTitle(activeConnectedTerminalTab),
             sessionId: activeConnectedTerminalTab.sessionId,
             tabId: activeConnectedTerminalTab.id,
           },
         ],
-        tabTitle: activeConnectedTerminalTab.title,
+        tabTitle: terminalTabTitle(activeConnectedTerminalTab),
       };
     }
 
@@ -5933,7 +5940,7 @@ export function WorkspaceShell() {
   async function runCommandSnippet(snippet: CommandSnippet) {
     const targets = prepareCommandSenderTargets();
     if (targets.length === 0) {
-      setCommandSenderLastSentLabel("上次发送：请选择目标后再执行片段");
+      setCommandSenderLastSentLabel(t("上次发送：请选择目标后再执行片段", "Last sent: Select targets for this snippet"));
       return;
     }
     await sendCommandTextToTargets(snippet.command, true, snippet.id, targets, {
@@ -5944,7 +5951,7 @@ export function WorkspaceShell() {
   async function runCommandHistoryEntry(entry: CommandHistoryEntry) {
     const targets = prepareCommandSenderTargets();
     if (targets.length === 0) {
-      setCommandSenderLastSentLabel("上次发送：请选择目标后再执行历史命令");
+      setCommandSenderLastSentLabel(t("上次发送：请选择目标后再执行历史命令", "Last sent: Select targets for this command"));
       return;
     }
     await sendCommandTextToTargets(entry.command, true, null, targets, {
@@ -5961,10 +5968,10 @@ export function WorkspaceShell() {
   async function copyCommandLibraryText(command: string, label: string) {
     try {
       await copyText(command);
-      setCommandSenderLastSentLabel(`上次操作：已复制${label}`);
+      setCommandSenderLastSentLabel(t("上次操作：已复制{0}", "Copied {0}", label));
       setCommandLibraryError(null);
     } catch (error) {
-      setCommandLibraryError(`复制失败：${formatError(error)}`);
+      setCommandLibraryError(t("复制失败：{0}", "Copy failed: {0}", formatError(error)));
     }
   }
 
@@ -6053,7 +6060,7 @@ export function WorkspaceShell() {
     const originalGroup = normalizeCommandSnippetGroupValue(commandSnippetGroupDialog.originalName);
     if (!nextGroup) {
       setCommandSnippetGroupDialog((state) =>
-        state ? { ...state, error: "请填写分组名称。" } : state,
+        state ? { ...state, error: t("请填写分组名称。", "Enter a group name.") } : state,
       );
       return;
     }
@@ -6063,7 +6070,7 @@ export function WorkspaceShell() {
       )
     ) {
       setCommandSnippetGroupDialog((state) =>
-        state ? { ...state, error: "分组名称已存在。" } : state,
+        state ? { ...state, error: t("分组名称已存在。", "Group name already exists.") } : state,
       );
       return;
     }
@@ -6137,7 +6144,7 @@ export function WorkspaceShell() {
     }
 
     if (!hasTauriRuntime()) {
-      setCommandSnippetFormError("当前环境无法保存命令片段。");
+      setCommandSnippetFormError(t("当前环境无法保存命令片段。", "Cannot save snippets in this environment."));
       return;
     }
 
@@ -6361,7 +6368,7 @@ export function WorkspaceShell() {
     for (const target of targets) {
       try {
         if (!hasTauriRuntime()) {
-          throw new Error("当前环境无法写入终端输入流。");
+          throw new Error(t("当前环境无法写入终端输入流。", "Terminal input is unavailable here."));
         }
         await terminalWrite(target.sessionId, payload);
         setCommandSenderDeliveryByKey((deliveryByKey) => ({
@@ -6380,8 +6387,8 @@ export function WorkspaceShell() {
     const failedCount = targets.length - successCount;
     setCommandSenderLastSentLabel(
       failedCount > 0
-        ? `上次发送：写入 ${successCount.toString()}，失败 ${failedCount.toString()}`
-        : `上次发送：已写入 ${successCount.toString()} 个目标`,
+        ? t("上次发送：写入 {0}，失败 {1}", "Last sent: {0} succeeded, {1} failed", successCount.toString(), failedCount.toString())
+        : t("上次发送：已写入 {0} 个目标", "Last sent to {0} targets", successCount.toString()),
     );
     if (options.clearInput ?? true) {
       clearCommandSenderInput();
@@ -6567,7 +6574,7 @@ export function WorkspaceShell() {
     activate = true,
   ) {
     if (!profile) {
-      setLocalTerminalProfilesError("没有可用的本地终端类型。");
+      setLocalTerminalProfilesError(t("没有可用的本地终端类型。", "No local terminal available."));
       return null;
     }
 
@@ -6938,14 +6945,14 @@ export function WorkspaceShell() {
     if (!connection) {
       updateRdpSession(sessionId, (current) => ({
         ...current,
-        message: "连接已删除，无法生成启动预览。",
+        message: t("连接已删除，无法生成启动预览。", "Connection deleted. Cannot preview launch."),
       }));
       return;
     }
 
     updateRdpSession(sessionId, (current) => ({
       ...current,
-      message: "正在生成启动预览。",
+      message: t("正在生成启动预览。", "Preparing launch preview."),
     }));
 
     try {
@@ -6954,13 +6961,13 @@ export function WorkspaceShell() {
         : previewRdpLaunchForBrowser(connection, desktopPlatform);
       updateRdpSession(sessionId, (current) => ({
         ...current,
-        message: "启动预览已更新，内容已隐藏敏感凭据。",
+        message: t("启动预览已更新，内容已隐藏敏感凭据。", "Launch preview updated. Credentials hidden."),
         preview,
       }));
     } catch (error) {
       updateRdpSession(sessionId, (current) => ({
         ...current,
-        message: `启动预览失败：${formatError(error)}`,
+        message: t("启动预览失败：{0}", "Launch preview failed: {0}", formatError(error)),
       }));
     }
   }
@@ -7154,8 +7161,8 @@ export function WorkspaceShell() {
       ...session,
       error: null,
       message: openInRunnerHost
-        ? "正在创建 VNC 本地桥接并打开 runner host。"
-        : "正在创建 VNC 本地桥接并启动 noVNC。",
+        ? t("正在创建 VNC 本地桥接并打开 runner host。", "Creating the VNC bridge and opening the viewer.")
+        : t("正在创建 VNC 本地桥接并启动 noVNC。", "Creating the VNC bridge and starting noVNC."),
       preview: null,
       result: null,
       status: "launching",
@@ -7170,8 +7177,8 @@ export function WorkspaceShell() {
       updateVncSession(sessionId, (session) => ({
         ...session,
         message: openInRunnerHost
-          ? "浏览器预览模式不会创建 VNC 桥接，真实运行时会打开 VNC runner host。"
-          : "浏览器预览模式不会创建 VNC 桥接，真实运行时会打开 noVNC 内嵌画面。",
+          ? t("浏览器预览模式不会创建 VNC 桥接，真实运行时会打开 VNC runner host。", "Preview only. The desktop app opens a VNC window with a local bridge.")
+          : t("浏览器预览模式不会创建 VNC 桥接，真实运行时会打开 noVNC 内嵌画面。", "Preview only. The desktop app opens an embedded noVNC session."),
         preview: previewVncLaunchForBrowser(connection),
         status: openInRunnerHost ? "windowed" : "external",
       }));
@@ -7201,7 +7208,7 @@ export function WorkspaceShell() {
           updateVncSession(sessionId, (session) => ({
             ...session,
             error: null,
-            message: result.fallback_reason || "VNC 画面已交给 RDP 风格 runner host。",
+            message: result.fallback_reason || t("VNC 画面已交给 RDP 风格 runner host。", "VNC opened in a separate window."),
             result,
             status: "windowed",
             windowLabel,
@@ -7212,7 +7219,7 @@ export function WorkspaceShell() {
           await vncCloseSession(result.session_id).catch(() => undefined);
           updateVncSession(sessionId, (session) => ({
             ...session,
-            error: `VNC runner host 打开失败：${formatDetailedError(error)}`,
+            error: t("VNC runner host 打开失败：{0}", "Could not open VNC window: {0}", formatDetailedError(error)),
             message: null,
             status: "error",
           }));
@@ -7225,8 +7232,8 @@ export function WorkspaceShell() {
         message:
           result.fallback_reason ||
           (result.embedded
-            ? "VNC 桥接已创建，正在连接远程画面。"
-            : "VNC 客户端已启动，凭据由客户端提示。"),
+            ? t("VNC 桥接已创建，正在连接远程画面。", "VNC bridge ready. Connecting…")
+            : t("VNC 客户端已启动，凭据由客户端提示。", "VNC client started. Enter credentials there.")),
         result,
         status: result.embedded ? "embedded" : "external",
         windowLabel: null,
@@ -7308,14 +7315,14 @@ export function WorkspaceShell() {
     if (!connection) {
       updateVncSession(sessionId, (current) => ({
         ...current,
-        message: "连接已删除，无法生成启动预览。",
+        message: t("连接已删除，无法生成启动预览。", "Connection deleted. Cannot preview launch."),
       }));
       return;
     }
 
     updateVncSession(sessionId, (current) => ({
       ...current,
-      message: "正在生成 VNC 启动预览。",
+      message: t("正在生成 VNC 启动预览。", "Preparing VNC launch preview."),
     }));
 
     try {
@@ -7324,13 +7331,13 @@ export function WorkspaceShell() {
         : previewVncLaunchForBrowser(connection);
       updateVncSession(sessionId, (current) => ({
         ...current,
-        message: "VNC 启动预览已更新，内容已隐藏敏感凭据。",
+        message: t("VNC 启动预览已更新，内容已隐藏敏感凭据。", "VNC preview updated. Credentials hidden."),
         preview,
       }));
     } catch (error) {
       updateVncSession(sessionId, (current) => ({
         ...current,
-        message: `VNC 启动预览失败：${formatError(error)}`,
+        message: t("VNC 启动预览失败：{0}", "VNC launch preview failed: {0}", formatError(error)),
       }));
     }
   }
@@ -7836,8 +7843,8 @@ export function WorkspaceShell() {
     if (!isSshConnection(activeConnection)) {
       return;
     }
-    const title = `容器 ${container.name || shortDockerRuntimeId(container.id)}`;
-    const tab = buildDirectTerminalTab(terminalTabsRef.current, activeConnection, title);
+    const containerName = container.name || shortDockerRuntimeId(container.id);
+    const tab = buildDirectTerminalTab(terminalTabsRef.current, activeConnection, containerName);
     const command = `docker exec -it ${quotePosixShellForTerminal(container.id)} sh\r`;
     setTerminalTabs((tabs) => {
       const nextTabs = [...tabs, tab];
@@ -7943,7 +7950,7 @@ export function WorkspaceShell() {
               item.id === tab.id
                 ? {
                     ...item,
-                    error: `命令发送失败：${formatError(error)}`,
+                    error: t("命令发送失败：{0}", "Command failed to send: {0}", formatError(error)),
                   }
                 : item,
             );
@@ -8031,7 +8038,7 @@ export function WorkspaceShell() {
       hostKeyDecision: null,
       id: Date.now(),
       logs: [
-        `${mode === "terminal" ? "打开终端" : "测试连接"}：${formatConnectionAddress(connection)}`,
+        `${mode === "terminal" ? t("打开终端", "Open terminal") : t("测试连接", "Test connection")}：${formatConnectionAddress(connection)}`,
       ],
       mode,
       password: "",
@@ -8069,7 +8076,7 @@ export function WorkspaceShell() {
       error: null,
       hostKey: null,
       hostKeyDecision: null,
-      logs: [...step.logs, "读取连接配置"],
+      logs: [...step.logs, t("读取连接配置", "Read connection settings")],
       oldHostKeyFingerprint: null,
       sessionId: null,
       status: "running",
@@ -8083,7 +8090,7 @@ export function WorkspaceShell() {
       }
       const previewStep = {
         ...runningStep,
-        logs: [...runningStep.logs, "普通浏览器预览已跳过真实 SSH", "连接步骤完成"],
+        logs: [...runningStep.logs, t("普通浏览器预览已跳过真实 SSH", "SSH skipped in browser preview"), t("连接步骤完成", "Connection step complete")],
         status: "success" as ConnectionStepStatus,
       };
       if (step.mode === "terminal") {
@@ -8143,7 +8150,7 @@ export function WorkspaceShell() {
         void probeSystem(runtimeCredentialRequest(step)).catch(() => null);
         updateConnectingTabStep(tabId, {
           ...runningStep,
-          logs: [...runningStep.logs, "认证通过", "连接测试通过"],
+          logs: [...runningStep.logs, t("认证通过", "Authenticated"), t("连接测试通过", "Connection test passed")],
           status: "success",
         });
         return;
@@ -8192,7 +8199,7 @@ export function WorkspaceShell() {
           errorDetail,
           hostKey: hostKeyError.hostKey,
           hostKeyDecision: hostKeyError.decision,
-          logs: [...runningStep.logs, "等待确认主机密钥"],
+          logs: [...runningStep.logs, t("等待确认主机密钥", "Waiting for host key approval")],
           oldHostKeyFingerprint: hostKeyError.oldFingerprint,
           status: "waiting_host_key",
         });
@@ -8228,8 +8235,8 @@ export function WorkspaceShell() {
       logs: [
         ...step.logs,
         step.hostKeyDecision === "changed"
-          ? "已更新主机密钥信任，重新连接"
-          : "已信任主机密钥，重新连接",
+          ? t("已更新主机密钥信任，重新连接", "Host key updated. Reconnecting")
+          : t("已信任主机密钥，重新连接", "Host key trusted. Reconnecting"),
       ],
       status: "running",
     };
@@ -8263,7 +8270,7 @@ export function WorkspaceShell() {
     event.preventDefault();
     void runConnectionStep(tabId, {
       ...step,
-      logs: [...step.logs, "已输入本次凭据"],
+      logs: [...step.logs, t("已输入本次凭据", "Credentials provided")],
     });
   }
 
@@ -8456,7 +8463,7 @@ export function WorkspaceShell() {
 
   function renderCommandLibraryPanel() {
     return (
-      <Suspense fallback={<p className="file-panel-empty">正在加载命令库...</p>}>
+      <Suspense fallback={<p className="file-panel-empty">{t("正在加载命令库...", "Loading commands…")}</p>}>
         <CommandLibraryPanel
           activeHistoryId={selectedCommandHistoryId}
           activeSnippetId={selectedCommandSnippetId}
@@ -8469,8 +8476,8 @@ export function WorkspaceShell() {
           snippets={commandSnippets}
           unavailableReason={commandLibraryUnavailableReason}
           onClearHistory={() => setCommandHistoryClearOpen(true)}
-          onCopyHistory={(entry) => void copyCommandLibraryText(entry.command, "历史命令")}
-          onCopySnippet={(snippet) => void copyCommandLibraryText(snippet.command, `片段“${snippet.title}”`)}
+          onCopyHistory={(entry) => void copyCommandLibraryText(entry.command, t("历史命令", "Command history"))}
+          onCopySnippet={(snippet) => void copyCommandLibraryText(snippet.command, t("片段“{0}”", "Snippet “{0}”", snippet.title))}
           onCreateGroup={() => openCommandSnippetGroupCreateDialog()}
           onCreateSnippet={(group) => openCommandSnippetDialog(null, group)}
           onDeleteGroup={(group) => setPendingCommandSnippetGroupDelete(group)}
@@ -8495,15 +8502,15 @@ export function WorkspaceShell() {
     }
 
     return (
-      <section className="command-sender-panel" aria-label="命令操作台">
+      <section className="command-sender-panel" aria-label={t("命令操作台", "Command sender")}>
         <div className="command-sender-console">
           <header className="command-sender-console-head">
             <div className="command-sender-title">
-              <span>命令操作台</span>
+              <span>{t("命令操作台", "Command sender")}</span>
             </div>
             <div className="command-select-row">
               <AppSelect
-                ariaLabel="发送模式"
+                ariaLabel={t("发送模式", "Send mode")}
                 className="command-toolbar-app-select command-send-mode-select"
                 value="sequential"
                 options={[
@@ -8511,7 +8518,7 @@ export function WorkspaceShell() {
                     label: (
                       <span className="command-select-label">
                         <Send className="ui-icon" aria-hidden="true" />
-                        <span>逐条发送</span>
+                        <span>{t("逐条发送", "One at a time")}</span>
                       </span>
                     ),
                     value: "sequential",
@@ -8526,22 +8533,22 @@ export function WorkspaceShell() {
               <button
                 className="command-console-toggle command-sender-close"
                 type="button"
-                aria-label="关闭命令操作台"
+                aria-label={t("关闭命令操作台", "Close command sender")}
                 onClick={() => setCommandSenderOpen(false)}
               >
                 <X className="ui-icon" aria-hidden="true" />
-                <span className="command-close-text">关闭</span>
+                <span className="command-close-text">{t("关闭", "Close")}</span>
               </button>
             </div>
           </header>
 
           <div className="command-sender-console-body">
-            <aside className="command-sender-block command-target-pane" aria-label="投递目标">
+            <aside className="command-sender-block command-target-pane" aria-label={t("投递目标", "Send to")}>
               <div className="command-sender-label">
                 <span className="command-target-title">
-                  <span>目标</span>
+                  <span>{t("目标", "Targets")}</span>
                   <span className="command-target-count">
-                    已选 {commandSenderSelectedCount.toString()} / {commandSenderTargets.length.toString()}
+                    {t("已选", "Selected")} {commandSenderSelectedCount.toString()} / {commandSenderTargets.length.toString()}
                   </span>
                 </span>
                 <span className="command-target-tools">
@@ -8560,14 +8567,14 @@ export function WorkspaceShell() {
                       checked={commandSenderAllSelected}
                       onChange={toggleCommandSenderAllTargets}
                     />
-                    <span>{commandSenderAllSelected ? "取消全选" : "全选"}</span>
+                    <span>{commandSenderAllSelected ? t("取消全选", "Deselect all") : t("全选", "Select all")}</span>
                   </label>
                 </span>
               </div>
 
               <div className="command-target-list">
                 {commandSenderTargets.length === 0 ? (
-                  <p className="command-sender-empty">暂无可写入的终端。</p>
+                  <p className="command-sender-empty">{t("暂无可写入的终端。", "No writable terminals.")}</p>
                 ) : (
                   commandSenderTargets.map((target) => {
                     const selected = selectedCommandTargetKeySet.has(target.key);
@@ -8598,7 +8605,7 @@ export function WorkspaceShell() {
                           <span className="command-target-terminal-shell">
                             <SquareTerminal className="ui-icon" aria-hidden="true" />
                             <AppSelect
-                              ariaLabel={`${target.label} 子 tab`}
+                              ariaLabel={t("{0} 子 tab", "{0} subtab", target.label)}
                               className="command-target-terminal-select"
                               menuMinWidth={176}
                               value={target.tabId}
@@ -8609,11 +8616,11 @@ export function WorkspaceShell() {
                               onChange={(tabId) => selectCommandSenderTargetTab(target, tabId)}
                             />
                           </span>
-                          <span className="command-target-state">在线</span>
+                          <span className="command-target-state">{t("在线", "Online")}</span>
                           <button
                             className={`command-target-delivery command-sender-status ${target.deliveryStatus}`}
                             type="button"
-                            title={target.deliveryMessage || "点击查看对应终端"}
+                            title={target.deliveryMessage || t("点击查看对应终端", "View terminal")}
                             onClick={() => activateCommandSenderTarget(target)}
                           >
                             {commandSenderDeliveryLabel(target.deliveryStatus)}
@@ -8626,12 +8633,12 @@ export function WorkspaceShell() {
               </div>
             </aside>
 
-            <section className="command-sender-block command-compose-pane" aria-label="命令编辑">
-              <div className="command-compose-label">命令</div>
+            <section className="command-sender-block command-compose-pane" aria-label={t("命令编辑", "Edit command")}>
+              <div className="command-compose-label">{t("命令", "Commands")}</div>
               <textarea
                 className="command-input command-sender-input"
                 value={commandSenderInput}
-                placeholder="输入要投递到目标终端的命令"
+                placeholder={t("输入要投递到目标终端的命令", "Enter a command for the target terminals")}
                 spellCheck={false}
                 onChange={(event) =>
                   handleCommandSenderInputChange(event.currentTarget.value)
@@ -8650,16 +8657,16 @@ export function WorkspaceShell() {
               ) : null}
               {commandSenderRisky ? (
                 <div className="command-risk-warning command-sender-risk-warning show" role="status">
-                  检测到高风险片段，请确认目标机器和命令内容。
+                  {t("检测到高风险片段，请确认目标机器和命令内容。", "High-risk snippet. Verify the target hosts and command.")}
                 </div>
               ) : null}
               <div className="command-compose-footer command-sender-actions">
                 <div className="command-send-result">
                   {commandSenderInput.trim()
                     ? commandSenderSelectedCount > 0
-                      ? `${commandSenderSelectedCount.toString()} 个目标待发送。`
-                      : "请选择至少一个目标。"
-                    : "等待输入命令。"}
+                      ? t("{0} 个目标待发送。", "Ready to send to {0} targets.", commandSenderSelectedCount.toString())
+                      : t("请选择至少一个目标。", "Select at least one target.")
+                    : t("等待输入命令。", "Enter a command.")}
                 </div>
                 <div className="command-actions">
                   <button
@@ -8669,7 +8676,7 @@ export function WorkspaceShell() {
                     onClick={() => void sendCommandToTargets(true)}
                   >
                     <CornerDownLeft className="ui-icon" aria-hidden="true" />
-                    <span>发送并回车</span>
+                    <span>{t("发送并回车", "Send + Enter")}</span>
                   </button>
                   <button
                     className="secondary-button command-sender-secondary"
@@ -8677,7 +8684,7 @@ export function WorkspaceShell() {
                     disabled={!commandSenderCanSend}
                     onClick={() => void sendCommandToTargets(false)}
                   >
-                    发送不回车
+                    {t("发送不回车", "Send only")}
                   </button>
                   <button
                     className="secondary-button clear-command-button command-sender-secondary"
@@ -8686,7 +8693,7 @@ export function WorkspaceShell() {
                     onClick={clearCommandSenderInput}
                   >
                     <Trash2 className="ui-icon" aria-hidden="true" />
-                    <span>清空</span>
+                    <span>{t("清空", "Clear")}</span>
                   </button>
                 </div>
               </div>
@@ -8726,7 +8733,7 @@ export function WorkspaceShell() {
         appUpdateNotice={
           appUpdate.workspaceNoticeVisible
             ? {
-                label: appUpdate.workspaceNoticeLabel || "有可用更新",
+                label: appUpdate.workspaceNoticeLabel || t("有可用更新", "Update available"),
                 onDismiss: appUpdate.dismissWorkspaceNotice,
                 onOpen: () => openSettingsSection("basic"),
               }
@@ -8779,7 +8786,7 @@ export function WorkspaceShell() {
           <div
             className="pane-resizer left-pane-resizer"
             role="separator"
-            aria-label="拖拽调整左侧栏宽度，双击恢复默认"
+            aria-label={t("拖拽调整左侧栏宽度，双击恢复默认", "Drag to resize sidebar. Double-click to reset.")}
             aria-orientation="vertical"
             aria-valuemin={minLeftPaneWidth}
             aria-valuemax={maxLeftPaneWidth}
@@ -8791,7 +8798,7 @@ export function WorkspaceShell() {
           />
         ) : null}
 
-        <section className="main-workbench" aria-label="工作区">
+        <section className="main-workbench" aria-label={t("工作区", "Workspace")}>
           <ConnectionHome
             connections={connections}
             error={error}
@@ -8815,24 +8822,24 @@ export function WorkspaceShell() {
                 activeRemoteFileTabs.length > 0 && !isActiveTerminalFileUnified ? "true" : "false"
               }
               data-workbench-tab-dragging={workbenchTabMouseDrag?.active ? "true" : undefined}
-              aria-label="编辑器和终端"
+              aria-label={t("编辑器和终端", "Editor and terminal")}
               aria-hidden={showingHome}
             >
               {activeRemoteFileTabs.length > 0 && !isActiveTerminalFileUnified ? (
-                <section className="remote-editor-pane" aria-label="远程文件编辑区">
+                <section className="remote-editor-pane" aria-label={t("远程文件编辑区", "Remote editor")}>
                   <nav
                     className="remote-editor-tabs"
-                    aria-label="远程文件标签"
+                    aria-label={t("远程文件标签", "Remote file tabs")}
                     data-workbench-tab-drop-zone="file"
                     data-workbench-tab-drop-active={workbenchTabDropZone === "file" ? "true" : undefined}
                   >
                     <div className="workbench-tab-scroll-list" ref={remoteEditorTabScroll.ref}>
                       {activeRemoteFileTabs.map(renderRemoteFileSubtab)}
                     </div>
-                    {renderWorkbenchTabScrollControls(remoteEditorTabScroll, "远程文件标签")}
+                    {renderWorkbenchTabScrollControls(remoteEditorTabScroll, t("远程文件标签", "Remote file tabs"))}
                   </nav>
 
-                  <section className="remote-editor-stack" aria-label="文件编辑器">
+                  <section className="remote-editor-stack" aria-label={t("文件编辑器", "File editor")}>
                     <Suspense fallback={<RemoteEditorLoadingFallback />}>
                       {renderRemoteFileEditors()}
                     </Suspense>
@@ -8844,7 +8851,7 @@ export function WorkspaceShell() {
                 <div
                   className="editor-terminal-resizer"
                   role="separator"
-                  aria-label="拖拽调整文件编辑器和终端高度，双击恢复默认"
+                  aria-label={t("拖拽调整文件编辑器和终端高度，双击恢复默认", "Drag to resize editor and terminal. Double-click to reset.")}
                   aria-orientation="horizontal"
                   aria-valuemin={minEditorTerminalSplitPercent}
                   aria-valuemax={maxEditorTerminalSplitPercent}
@@ -8862,12 +8869,12 @@ export function WorkspaceShell() {
                 } ${showTerminalWorkbench ? "" : "is-hidden"}`}
                 data-workbench-surface={activeWorkbenchSurface}
                 data-terminal-tone={terminalTone}
-                aria-label="终端区"
+                aria-label={t("终端区", "Terminal area")}
                 aria-hidden={!showTerminalWorkbench}
               >
                 <nav
                   className={`terminal-subtabs ${isActiveTerminalFileUnified ? "unified-subtabs" : ""}`}
-                  aria-label={isActiveTerminalFileUnified ? "当前连接终端和文件标签" : "当前连接终端标签"}
+                  aria-label={isActiveTerminalFileUnified ? t("当前连接终端和文件标签", "Terminal and file tabs") : t("当前连接终端标签", "Terminal tabs for this connection")}
                   data-workbench-tab-drop-zone="terminal"
                   data-workbench-tab-drop-active={workbenchTabDropZone === "terminal" ? "true" : undefined}
                 >
@@ -8878,11 +8885,11 @@ export function WorkspaceShell() {
                     {isActiveTerminalFileUnified ? activeRemoteFileTabs.map(renderRemoteFileSubtab) : null}
                     {activeWorkspaceMode === "local" ? (
                       <>
-                        <Tooltip label="新建默认终端">
+                        <Tooltip label={t("新建默认终端", "New default terminal")}>
                           <button
                             className="add-subtab"
                             type="button"
-                            aria-label="新建默认终端"
+                            aria-label={t("新建默认终端", "New default terminal")}
                             disabled={!defaultLocalTerminalProfile}
                             onClick={() =>
                               void openLocalTerminalByProfile(resolveDefaultLocalTerminalProfile())
@@ -8910,11 +8917,11 @@ export function WorkspaceShell() {
                         ) : null}
                       </>
                     ) : activeConnectedTerminalTab ? (
-                      <Tooltip label="新建同连接终端">
+                      <Tooltip label={t("新建同连接终端", "New terminal on this connection")}>
                         <button
                           className="add-subtab"
                           type="button"
-                          aria-label="新建同连接终端"
+                          aria-label={t("新建同连接终端", "New terminal on this connection")}
                           onClick={openTerminalInActiveConnection}
                         >
                           <Plus className="ui-icon" aria-hidden="true" />
@@ -8922,7 +8929,7 @@ export function WorkspaceShell() {
                       </Tooltip>
                     ) : null}
                   </div>
-                  {renderWorkbenchTabScrollControls(sshTerminalTabScroll, "终端标签")}
+                  {renderWorkbenchTabScrollControls(sshTerminalTabScroll, t("终端标签", "Terminal tabs"))}
                   <div className="terminal-subtab-actions">
                     <TerminalSplitMenu
                       autoCreateSameSession={terminalSplitAutoCreateSameSession}
@@ -8942,11 +8949,11 @@ export function WorkspaceShell() {
                           onEnabledChange={setTerminalSplitSyncState}
                           onParticipantChange={setTerminalSplitSyncParticipant}
                         />
-                        <Tooltip label="均分所有 pane">
+                        <Tooltip label={t("均分所有 pane", "Equalize panes")}>
                           <button
                             className="add-subtab terminal-split-equalize"
                             type="button"
-                            aria-label="均分所有终端 pane"
+                            aria-label={t("均分所有终端 pane", "Equalize all terminal panes")}
                             onClick={equalizeTerminalSplitPanes}
                           >
                             <LayoutGrid className="ui-icon" aria-hidden="true" />
@@ -8967,24 +8974,24 @@ export function WorkspaceShell() {
                     ) : null}
                     {!terminalSplitActive && activeTerminalToolbarTabId ? (
                       <>
-                        <Tooltip label={activeTerminalToolbarSearch?.open ? "关闭终端搜索" : "搜索终端输出"}>
+                        <Tooltip label={activeTerminalToolbarSearch?.open ? t("关闭终端搜索", "Close terminal search") : t("搜索终端输出", "Search terminal output")}>
                           <button
                             className={`add-subtab terminal-search-toggle ${
                               activeTerminalToolbarSearch?.open ? "active" : ""
                             }`}
                             type="button"
-                            aria-label="搜索终端输出"
+                            aria-label={t("搜索终端输出", "Search terminal output")}
                             aria-expanded={Boolean(activeTerminalToolbarSearch?.open)}
                             onClick={() => toggleTerminalSearch(activeTerminalToolbarTabId)}
                           >
                             <Search className="ui-icon" aria-hidden="true" />
                           </button>
                         </Tooltip>
-                        <Tooltip label="清屏">
+                        <Tooltip label={t("清屏", "Clear screen")}>
                           <button
                             className="add-subtab terminal-clear-button"
                             type="button"
-                            aria-label="清屏"
+                            aria-label={t("清屏", "Clear screen")}
                             onClick={() => clearTerminalTab(activeTerminalToolbarTabId)}
                           >
                             <Eraser className="ui-icon" aria-hidden="true" />
@@ -8997,7 +9004,7 @@ export function WorkspaceShell() {
                         <button
                           className={`add-subtab command-sender-toggle ${commandSenderOpen ? "active" : ""}`}
                           type="button"
-                          aria-label="打开命令操作台 Command Sender"
+                          aria-label={t("打开命令操作台 Command Sender", "Open command sender")}
                           aria-expanded={commandSenderOpen}
                           onClick={openCommandSender}
                         >
@@ -9005,11 +9012,11 @@ export function WorkspaceShell() {
                         </button>
                       </Tooltip>
                     ) : null}
-                    <Tooltip label={rightPaneCollapsed ? "展开右侧面板" : "收起右侧面板"}>
+                    <Tooltip label={rightPaneCollapsed ? t("展开右侧面板", "Show right panel") : t("收起右侧面板", "Hide right panel")}>
                       <button
                         className="add-subtab terminal-subtab-panel-toggle"
                         type="button"
-                        aria-label={rightPaneCollapsed ? "展开右侧面板" : "收起右侧面板"}
+                        aria-label={rightPaneCollapsed ? t("展开右侧面板", "Show right panel") : t("收起右侧面板", "Hide right panel")}
                         aria-expanded={!rightPaneCollapsed}
                         onClick={() => setRightPaneCollapsed((collapsed) => !collapsed)}
                       >
@@ -9028,7 +9035,7 @@ export function WorkspaceShell() {
                     terminalSplitActive ? "terminal-split-stack" : ""
                   }`}
                   data-unified-active-kind={activeUnifiedTabKind || undefined}
-                  aria-label={isActiveTerminalFileUnified ? "终端和文件编辑器" : "终端"}
+                  aria-label={isActiveTerminalFileUnified ? t("终端和文件编辑器", "Terminal and editor") : t("终端", "Terminal")}
                 >
                   {terminalSplitActive && terminalSplitLayout ? (
                     <TerminalSplitLayout
@@ -9100,8 +9107,8 @@ export function WorkspaceShell() {
                             {...terminalSplitStatusProps({ kind: "ssh", tabId: tab.id })}
                             connection={connectionById.get(tab.connectionId) || null}
                             error={null}
-                            status="正在加载终端"
-                            title={tab.title}
+                            status={t("正在加载终端", "Loading terminal")}
+                            title={terminalTabTitle(tab)}
                           />
                         }
                       >
@@ -9142,7 +9149,7 @@ export function WorkspaceShell() {
                           searchQuery={terminalSearchByTabId[tab.id]?.query || ""}
                           tabId={tab.id}
                           theme={terminalColorScheme.theme}
-                          title={tab.title}
+                          title={terminalTabTitle(tab)}
                         />
                       </Suspense>
                     ) : tab.type === "terminal" ? (
@@ -9152,7 +9159,7 @@ export function WorkspaceShell() {
                         connection={connectionById.get(tab.connectionId) || null}
                         error={tab.error || null}
                         status={tab.status}
-                        title={tab.title}
+                        title={terminalTabTitle(tab)}
                       />
                     ) : null;
                   })}
@@ -9183,7 +9190,7 @@ export function WorkspaceShell() {
                                     : null
                                 }
                                 source={tab.source || "local"}
-                                status="正在加载终端"
+                                status={t("正在加载终端", "Loading terminal")}
                                 title={tab.title}
                                 onOpenSettings={openLocalTerminalSettings}
                               />
@@ -9295,10 +9302,10 @@ export function WorkspaceShell() {
                   showRdpWorkspace ? "" : "is-hidden"
                 }`}
                 data-workbench-surface="panel"
-                aria-label="RDP 会话区"
+                aria-label={t("RDP 会话区", "RDP sessions")}
                 aria-hidden={!showRdpWorkspace}
               >
-                <nav className="terminal-subtabs rdp-subtabs" aria-label="RDP 会话标签">
+                <nav className="terminal-subtabs rdp-subtabs" aria-label={t("RDP 会话标签", "RDP tabs")}>
                   <div className="workbench-tab-scroll-list" ref={rdpTabScroll.ref}>
                     {activeRdpSessions.map((session, index) => (
                       <TabContextMenu
@@ -9306,23 +9313,23 @@ export function WorkspaceShell() {
                         actions={[
                           {
                             hint: "Ctrl+F4",
-                            label: "关闭",
+                            label: t("关闭", "Close"),
                             onSelect: () => closeRdpSession(session.id),
                           },
                           {
                             disabled: activeRdpSessions.length <= 1,
-                            label: "关闭其他",
+                            label: t("关闭其他", "Close others"),
                             onSelect: () => closeOtherRdpSessions(session.id),
                           },
                           {
                             disabled: index >= activeRdpSessions.length - 1,
-                            label: "关闭右侧标签页",
+                            label: t("关闭右侧标签页", "Close tabs to the right"),
                             onSelect: () => closeRdpSessionsToRight(session.id),
                           },
                           {
                             disabled: activeRdpSessions.length === 0,
                             hint: "Ctrl+K W",
-                            label: "全部关闭",
+                            label: t("全部关闭", "Close all"),
                             onSelect: () => closeAllRdpSessionsForConnection(session.connectionId),
                           },
                         ]}
@@ -9344,7 +9351,7 @@ export function WorkspaceShell() {
                           <button
                             className="subtab-close"
                             type="button"
-                            aria-label={`关闭 ${session.title}`}
+                            aria-label={t("关闭 {0}", "Close {0}", session.title)}
                             onClick={() => closeRdpSession(session.id)}
                           >
                             <X className="ui-icon" aria-hidden="true" />
@@ -9353,13 +9360,13 @@ export function WorkspaceShell() {
                       </TabContextMenu>
                     ))}
                   </div>
-                  {renderWorkbenchTabScrollControls(rdpTabScroll, "RDP 会话标签")}
+                  {renderWorkbenchTabScrollControls(rdpTabScroll, t("RDP 会话标签", "RDP tabs"))}
                   <div className="terminal-subtab-actions">
-                    <Tooltip label={rightPaneCollapsed ? "展开右侧面板" : "收起右侧面板"}>
+                    <Tooltip label={rightPaneCollapsed ? t("展开右侧面板", "Show right panel") : t("收起右侧面板", "Hide right panel")}>
                       <button
                         className="add-subtab terminal-subtab-panel-toggle"
                         type="button"
-                        aria-label={rightPaneCollapsed ? "展开右侧面板" : "收起右侧面板"}
+                        aria-label={rightPaneCollapsed ? t("展开右侧面板", "Show right panel") : t("收起右侧面板", "Hide right panel")}
                         aria-expanded={!rightPaneCollapsed}
                         onClick={() => setRightPaneCollapsed((collapsed) => !collapsed)}
                       >
@@ -9373,7 +9380,7 @@ export function WorkspaceShell() {
                   </div>
                 </nav>
 
-                <section className="rdp-stack" aria-label="RDP 会话状态">
+                <section className="rdp-stack" aria-label={t("RDP 会话状态", "RDP status")}>
                   {rdpSessions.map((session) => (
                     <RdpSessionStatusPanel
                       active={showRdpWorkspace && session.id === activeRdpSession?.id}
@@ -9394,10 +9401,10 @@ export function WorkspaceShell() {
                   showVncWorkspace ? "" : "is-hidden"
                 }`}
                 data-workbench-surface="panel"
-                aria-label="VNC 会话区"
+                aria-label={t("VNC 会话区", "VNC sessions")}
                 aria-hidden={!showVncWorkspace}
               >
-                <nav className="terminal-subtabs rdp-subtabs vnc-subtabs" aria-label="VNC 会话标签">
+                <nav className="terminal-subtabs rdp-subtabs vnc-subtabs" aria-label={t("VNC 会话标签", "VNC tabs")}>
                   <div className="workbench-tab-scroll-list" ref={vncTabScroll.ref}>
                     {activeVncSessions.map((session, index) => (
                       <TabContextMenu
@@ -9405,23 +9412,23 @@ export function WorkspaceShell() {
                         actions={[
                           {
                             hint: "Ctrl+F4",
-                            label: "关闭",
+                            label: t("关闭", "Close"),
                             onSelect: () => closeVncSession(session.id),
                           },
                           {
                             disabled: activeVncSessions.length <= 1,
-                            label: "关闭其他",
+                            label: t("关闭其他", "Close others"),
                             onSelect: () => closeOtherVncSessions(session.id),
                           },
                           {
                             disabled: index >= activeVncSessions.length - 1,
-                            label: "关闭右侧标签页",
+                            label: t("关闭右侧标签页", "Close tabs to the right"),
                             onSelect: () => closeVncSessionsToRight(session.id),
                           },
                           {
                             disabled: activeVncSessions.length === 0,
                             hint: "Ctrl+K W",
-                            label: "全部关闭",
+                            label: t("全部关闭", "Close all"),
                             onSelect: () => closeAllVncSessionsForConnection(session.connectionId),
                           },
                         ]}
@@ -9442,7 +9449,7 @@ export function WorkspaceShell() {
                           <button
                             className="subtab-close"
                             type="button"
-                            aria-label={`关闭 ${session.title}`}
+                            aria-label={t("关闭 {0}", "Close {0}", session.title)}
                             onClick={() => closeVncSession(session.id)}
                           >
                             <X className="ui-icon" aria-hidden="true" />
@@ -9451,13 +9458,13 @@ export function WorkspaceShell() {
                       </TabContextMenu>
                     ))}
                   </div>
-                  {renderWorkbenchTabScrollControls(vncTabScroll, "VNC 会话标签")}
+                  {renderWorkbenchTabScrollControls(vncTabScroll, t("VNC 会话标签", "VNC tabs"))}
                   <div className="terminal-subtab-actions">
-                    <Tooltip label={rightPaneCollapsed ? "展开右侧面板" : "收起右侧面板"}>
+                    <Tooltip label={rightPaneCollapsed ? t("展开右侧面板", "Show right panel") : t("收起右侧面板", "Hide right panel")}>
                       <button
                         className="add-subtab terminal-subtab-panel-toggle"
                         type="button"
-                        aria-label={rightPaneCollapsed ? "展开右侧面板" : "收起右侧面板"}
+                        aria-label={rightPaneCollapsed ? t("展开右侧面板", "Show right panel") : t("收起右侧面板", "Hide right panel")}
                         aria-expanded={!rightPaneCollapsed}
                         onClick={() => setRightPaneCollapsed((collapsed) => !collapsed)}
                       >
@@ -9471,7 +9478,7 @@ export function WorkspaceShell() {
                   </div>
                 </nav>
 
-                <section className="rdp-stack vnc-stack" aria-label="VNC 会话状态">
+                <section className="rdp-stack vnc-stack" aria-label={t("VNC 会话状态", "VNC status")}>
                   {vncSessions.map((session) => (
                     <VncSessionStatusPanel
                       active={showVncWorkspace && session.id === activeVncSession?.id}
@@ -9512,7 +9519,7 @@ export function WorkspaceShell() {
           <div
             className="pane-resizer right-pane-resizer"
             role="separator"
-            aria-label="拖拽调整右侧工具面板宽度，双击恢复默认"
+            aria-label={t("拖拽调整右侧工具面板宽度，双击恢复默认", "Drag to resize tools. Double-click to reset.")}
             aria-orientation="vertical"
             aria-valuemin={minRightPaneWidth}
             aria-valuemax={maxRightPaneWidth}
@@ -9530,8 +9537,8 @@ export function WorkspaceShell() {
           {showWorkspaceToolPane ? (
           <Suspense
             fallback={
-              <aside className="tool-pane" aria-label="右侧工具面板">
-                <p className="file-panel-empty">正在加载工具面板...</p>
+              <aside className="tool-pane" aria-label={t("右侧工具面板", "Right tool panel")}>
+                <p className="file-panel-empty">{t("正在加载工具面板...", "Loading tools…")}</p>
               </aside>
             }
           >
@@ -9593,7 +9600,7 @@ export function WorkspaceShell() {
                         stateKey={panel.key}
                         monitorPanel={
                           panel.active && rightTool === "monitor" ? (
-                            <Suspense fallback={<p className="file-panel-empty">正在加载监控...</p>}>
+                            <Suspense fallback={<p className="file-panel-empty">{t("正在加载监控...", "Loading monitor…")}</p>}>
                               <MonitorPanel active connection={panelConnection} />
                             </Suspense>
                           ) : null
@@ -9601,7 +9608,7 @@ export function WorkspaceShell() {
                         commandPanel={panel.active && rightTool === "commands" ? renderCommandLibraryPanel() : null}
                         toolsPanel={
                           panel.renderDockerTools ? (
-                            <Suspense fallback={<p className="file-panel-empty">正在加载 Docker 面板...</p>}>
+                            <Suspense fallback={<p className="file-panel-empty">{t("正在加载 Docker 面板...", "Loading Docker…")}</p>}>
                               <DockerToolPanel
                                 active={panel.active && rightTool === "tools"}
                                 activeConnectionId={panel.connectionId}
@@ -9758,14 +9765,14 @@ export function WorkspaceShell() {
             <header className="command-snippet-dialog-head">
               <div>
                 <Dialog.Title asChild>
-                  <h2>{commandSnippetDraft.id ? "编辑命令片段" : "保存命令片段"}</h2>
+                  <h2>{commandSnippetDraft.id ? t("编辑命令片段", "Edit snippet") : t("保存命令片段", "Save snippet")}</h2>
                 </Dialog.Title>
                 <Dialog.Description className="dialog-subtitle">
-                  保存后可在右侧命令面板快速复制、插入或发送。
+                  {t("保存后可在右侧命令面板快速复制、插入或发送。", "Copy, insert or send the saved snippet from the Commands panel.")}
                 </Dialog.Description>
               </div>
               <Dialog.Close asChild>
-                <button className="icon-button" type="button" aria-label="关闭命令片段">
+                <button className="icon-button" type="button" aria-label={t("关闭命令片段", "Close snippet")}>
                   <X className="ui-icon" aria-hidden="true" />
                 </button>
               </Dialog.Close>
@@ -9774,10 +9781,10 @@ export function WorkspaceShell() {
             <div className="command-snippet-dialog-body">
               <form className="command-snippet-form" onSubmit={(event) => void saveCommandSnippetDraft(event)}>
                 <label className="command-snippet-field">
-                  <span>文件夹</span>
+                  <span>{t("文件夹", "Folder")}</span>
                   <div className="command-snippet-group-control">
                     <AppSelect
-                      ariaLabel="命令片段文件夹"
+                      ariaLabel={t("命令片段文件夹", "Snippet folder")}
                       className="command-snippet-group-select"
                       menuMinWidth={180}
                       options={commandSnippetGroupOptions}
@@ -9789,11 +9796,11 @@ export function WorkspaceShell() {
                         }))
                       }
                     />
-                    <Tooltip label="新增分组">
+                    <Tooltip label={t("新增分组", "Add group")}>
                       <button
                         className="command-snippet-group-add"
                         type="button"
-                        aria-label="新增命令片段分组"
+                        aria-label={t("新增命令片段分组", "New snippet group")}
                         onClick={() => openCommandSnippetGroupCreateDialog(true)}
                       >
                         <Plus className="ui-icon" aria-hidden="true" />
@@ -9802,7 +9809,7 @@ export function WorkspaceShell() {
                   </div>
                 </label>
                 <label className="command-snippet-field">
-                  <span>标题</span>
+                  <span>{t("标题", "Title")}</span>
                   <input
                     value={commandSnippetDraft.title}
                     onChange={(event) => {
@@ -9817,7 +9824,7 @@ export function WorkspaceShell() {
                   />
                 </label>
                 <label className="command-snippet-field command-snippet-command-field">
-                  <span>命令</span>
+                  <span>{t("命令", "Commands")}</span>
                   <textarea
                     value={commandSnippetDraft.command}
                     spellCheck={false}
@@ -9833,7 +9840,7 @@ export function WorkspaceShell() {
                   />
                 </label>
                 <label className="command-snippet-field">
-                  <span>说明</span>
+                  <span>{t("说明", "Notes")}</span>
                   <input
                     value={commandSnippetDraft.description}
                     onChange={(event) => {
@@ -9848,10 +9855,10 @@ export function WorkspaceShell() {
                   />
                 </label>
                 <label className="command-snippet-field">
-                  <span>标签</span>
+                  <span>{t("标签", "Tags")}</span>
                   <input
                     value={commandSnippetDraft.tagsText}
-                    placeholder="多个标签用逗号分隔"
+                    placeholder={t("多个标签用逗号分隔", "Separate tags with commas")}
                     onChange={(event) => {
                       const value = event.target?.value;
                       if (value !== undefined) {
@@ -9878,18 +9885,18 @@ export function WorkspaceShell() {
                     }}
                   />
                   <Star className="ui-icon" aria-hidden="true" />
-                  <span>收藏置顶</span>
+                  <span>{t("收藏置顶", "Pin favorite")}</span>
                 </label>
                 {commandSnippetFormError ? (
                   <p className="command-snippet-form-error">{commandSnippetFormError}</p>
                 ) : null}
                 <footer className="command-snippet-form-actions">
                   <Dialog.Close asChild>
-                    <button className="secondary-button" type="button">取消</button>
+                    <button className="secondary-button" type="button">{t("取消", "Cancel")}</button>
                   </Dialog.Close>
                   <button className="primary-button" type="submit">
                     <CheckCircle2 className="ui-icon" aria-hidden="true" />
-                    <span>保存片段</span>
+                    <span>{t("保存片段", "Save snippet")}</span>
                   </button>
                 </footer>
               </form>
@@ -9918,16 +9925,16 @@ export function WorkspaceShell() {
                 <Dialog.Title asChild>
                   <h2>
                     {commandSnippetGroupDialog?.mode === "rename"
-                      ? "重命名片段分组"
-                      : "新增片段分组"}
+                      ? t("重命名片段分组", "Rename snippet group")
+                      : t("新增片段分组", "Add snippet group")}
                   </h2>
                 </Dialog.Title>
                 <Dialog.Description className="dialog-subtitle">
-                  分组只保留一层，用来整理右侧命令片段。
+                  {t("分组只保留一层，用来整理右侧命令片段。", "Use single-level groups to organize snippets.")}
                 </Dialog.Description>
               </div>
               <Dialog.Close asChild>
-                <button className="icon-button" type="button" aria-label="关闭片段分组">
+                <button className="icon-button" type="button" aria-label={t("关闭片段分组", "Close snippet group")}>
                   <X className="ui-icon" aria-hidden="true" />
                 </button>
               </Dialog.Close>
@@ -9935,7 +9942,7 @@ export function WorkspaceShell() {
 
             <form className="command-snippet-group-form" onSubmit={(event) => void saveCommandSnippetGroupDialog(event)}>
               <label className="command-snippet-field">
-                <span>分组名称</span>
+                <span>{t("分组名称", "Group name")}</span>
                 <input
                   autoFocus
                   value={commandSnippetGroupDialog?.value || ""}
@@ -9954,11 +9961,11 @@ export function WorkspaceShell() {
               ) : null}
               <footer className="command-snippet-form-actions">
                 <Dialog.Close asChild>
-                  <button className="secondary-button" type="button">取消</button>
+                  <button className="secondary-button" type="button">{t("取消", "Cancel")}</button>
                 </Dialog.Close>
                 <button className="primary-button" type="submit">
                   <CheckCircle2 className="ui-icon" aria-hidden="true" />
-                  <span>保存</span>
+                  <span>{t("保存", "Save")}</span>
                 </button>
               </footer>
             </form>
@@ -9967,25 +9974,25 @@ export function WorkspaceShell() {
       </Dialog.Root>
 
       <ConfirmDialog
-        confirmLabel="关闭全部"
-        description={`关闭分屏组将同时关闭其中 ${terminalSplitPanes
+        confirmLabel={t("关闭全部", "Close all")}
+        description={t("关闭分屏组将同时关闭其中 {0} 个终端会话，组外普通标签不受影响。", "Close all {0} terminals in this split group? Other tabs will stay open.", terminalSplitPanes
           .filter((pane) => pane.binding)
-          .length.toString()} 个终端会话，组外普通标签不受影响。`}
+          .length.toString())}
         open={terminalSplitCloseConfirmOpen}
-        title="关闭分屏组"
+        title={t("关闭分屏组", "Close split group")}
         onConfirm={closeTerminalSplitGroup}
         onOpenChange={setTerminalSplitCloseConfirmOpen}
       />
 
       <ConfirmDialog
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         description={
           pendingCommandSnippetDelete
-            ? `删除“${pendingCommandSnippetDelete.title}”后，命令操作台将不再展示这个片段。`
+            ? t("删除“{0}”后，命令操作台将不再展示这个片段。", "Remove “{0}” from the command sender?", pendingCommandSnippetDelete.title)
             : ""
         }
         open={Boolean(pendingCommandSnippetDelete)}
-        title="删除命令片段"
+        title={t("删除命令片段", "Delete snippet")}
         onConfirm={confirmDeleteCommandSnippet}
         onOpenChange={(open) => {
           if (!open) {
@@ -9995,20 +10002,20 @@ export function WorkspaceShell() {
       />
 
       <ConfirmDialog
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         description={
           pendingCommandSnippetGroupDelete
-            ? `将删除“${pendingCommandSnippetGroupDelete}”分组，以及其中 ${commandSnippets
+            ? t("将删除“{0}”分组，以及其中 {1} 条命令片段。此操作不可撤销。", "Delete “{0}” and its {1} snippets? This cannot be undone.", pendingCommandSnippetGroupDelete, commandSnippets
                 .filter(
                   (snippet) =>
                     normalizeCommandSnippetGroupValue(snippet.group) ===
                     normalizeCommandSnippetGroupValue(pendingCommandSnippetGroupDelete),
                 )
-                .length.toString()} 条命令片段。此操作不可撤销。`
+                .length.toString())
             : ""
         }
         open={Boolean(pendingCommandSnippetGroupDelete)}
-        title="删除片段分组"
+        title={t("删除片段分组", "Delete snippet group")}
         onConfirm={confirmDeleteCommandSnippetGroup}
         onOpenChange={(open) => {
           if (!open) {
@@ -10018,14 +10025,14 @@ export function WorkspaceShell() {
       />
 
       <ConfirmDialog
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         description={
           pendingCommandHistoryDelete
-            ? `删除历史命令“${truncateCommandLabel(pendingCommandHistoryDelete.command, 48)}”。`
+            ? t("删除历史命令“{0}”。", "Delete “{0}” from history.", truncateCommandLabel(pendingCommandHistoryDelete.command, 48))
             : ""
         }
         open={Boolean(pendingCommandHistoryDelete)}
-        title="删除历史命令"
+        title={t("删除历史命令", "Delete command from history")}
         onConfirm={confirmDeleteCommandHistory}
         onOpenChange={(open) => {
           if (!open) {
@@ -10035,23 +10042,23 @@ export function WorkspaceShell() {
       />
 
       <ConfirmDialog
-        confirmLabel="清空"
-        description="清空后，命令操作台不再展示任何历史命令；命令片段不受影响。"
+        confirmLabel={t("清空", "Clear")}
+        description={t("清空后，命令操作台不再展示任何历史命令；命令片段不受影响。", "Remove all commands from history? Saved snippets will remain.")}
         open={commandHistoryClearOpen}
-        title="清空历史命令"
+        title={t("清空历史命令", "Clear history")}
         onConfirm={confirmClearCommandHistory}
         onOpenChange={setCommandHistoryClearOpen}
       />
 
       <ConfirmDialog
-        confirmLabel="放弃"
+        confirmLabel={t("放弃", "Discard")}
         description={
           pendingRemoteFileCloseTab
-            ? `关闭“${pendingRemoteFileCloseTab.name}”会丢弃尚未保存的修改。`
+            ? t("关闭“{0}”会丢弃尚未保存的修改。", "Closing “{0}” will discard unsaved changes.", pendingRemoteFileCloseTab.name)
             : ""
         }
         open={Boolean(pendingRemoteFileCloseTab)}
-        title="关闭已修改文件"
+        title={t("关闭已修改文件", "Close modified file")}
         onConfirm={() => {
           if (pendingRemoteFileCloseTab) {
             closeRemoteFileTabNow(pendingRemoteFileCloseTab.id);
@@ -10065,16 +10072,16 @@ export function WorkspaceShell() {
       />
 
       <ConfirmDialog
-        confirmLabel="放弃并关闭"
+        confirmLabel={t("放弃并关闭", "Discard and close")}
         description={
           pendingConnectionSessionDirtyTabs.length > 1
-            ? `关闭会话会丢弃 ${pendingConnectionSessionDirtyTabs.length.toString()} 个已修改文件。`
+            ? t("关闭会话会丢弃 {0} 个已修改文件。", "Closing the session discards changes to {0} files.", pendingConnectionSessionDirtyTabs.length.toString())
             : pendingConnectionSessionDirtyTabs[0]
-              ? `关闭会话会丢弃“${pendingConnectionSessionDirtyTabs[0].name}”尚未保存的修改。`
-              : "关闭会话会丢弃尚未保存的文件修改。"
+              ? t("关闭会话会丢弃“{0}”尚未保存的修改。", "Closing the session discards changes to “{0}”.", pendingConnectionSessionDirtyTabs[0].name)
+              : t("关闭会话会丢弃尚未保存的文件修改。", "Closing the session discards unsaved edits.")
         }
         open={Boolean(pendingConnectionSessionCloseIds)}
-        title="关闭包含已修改文件的会话"
+        title={t("关闭包含已修改文件的会话", "Close session with unsaved files")}
         onConfirm={() => {
           if (pendingConnectionSessionCloseIds) {
             closeConnectionSessions(pendingConnectionSessionCloseIds, {
@@ -10090,7 +10097,7 @@ export function WorkspaceShell() {
       />
 
       <ConfirmDialog
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         description={
           remoteFileDeleteTarget
             ? remoteFileDeleteDescription(
@@ -10101,7 +10108,7 @@ export function WorkspaceShell() {
             : ""
         }
         open={Boolean(remoteFileDeleteTarget)}
-        title={remoteFileDeleteEntries.length > 1 ? "删除所选远程文件" : "删除远程文件"}
+        title={remoteFileDeleteEntries.length > 1 ? t("删除所选远程文件", "Delete selected remote files") : t("删除远程文件", "Delete remote file")}
         onConfirm={confirmRemoteFileDelete}
         onOpenChange={(open) => {
           if (!open) {
@@ -10129,10 +10136,10 @@ export function WorkspaceShell() {
               <RefreshCw className="ui-icon" />
             </div>
             <div className="confirm-dialog-copy">
-              <Dialog.Title className="confirm-dialog-title">远端文件已变化</Dialog.Title>
+              <Dialog.Title className="confirm-dialog-title">{t("远端文件已变化", "Remote file changed")}</Dialog.Title>
               <Dialog.Description className="confirm-dialog-description">
                 {pendingRemoteFileConflictTab
-                  ? `“${pendingRemoteFileConflictTab.name}”在打开后被远端修改。你可以重新加载远端版本，或覆盖保存当前编辑内容。`
+                  ? t("“{0}”在打开后被远端修改。你可以重新加载远端版本，或覆盖保存当前编辑内容。", "“{0}” changed remotely after you opened it. Reload the remote version or overwrite it with your edits.", pendingRemoteFileConflictTab.name)
                   : ""}
               </Dialog.Description>
               {pendingRemoteFileConflictTab?.error ? (
@@ -10149,7 +10156,7 @@ export function WorkspaceShell() {
                   setPendingRemoteFileConflict(null);
                 }}
               >
-                重新加载
+                {t("重新加载", "Reload")}
               </button>
               <button
                 className="danger-button"
@@ -10161,10 +10168,10 @@ export function WorkspaceShell() {
                   setPendingRemoteFileConflict(null);
                 }}
               >
-                覆盖保存
+                {t("覆盖保存", "Overwrite")}
               </button>
               <Dialog.Close asChild>
-                <button type="button">取消</button>
+                <button type="button">{t("取消", "Cancel")}</button>
               </Dialog.Close>
             </footer>
           </Dialog.Content>
@@ -10192,21 +10199,21 @@ export function WorkspaceShell() {
               <header className="dialog-head">
                 <div className="dialog-title-group">
                   <Dialog.Title asChild>
-                    <strong>{remoteFileTextAction ? remoteFileActionTitle(remoteFileTextAction) : "远程文件"}</strong>
+                    <strong>{remoteFileTextAction ? remoteFileActionTitle(remoteFileTextAction) : t("远程文件", "Remote files")}</strong>
                   </Dialog.Title>
                   <Dialog.Description className="dialog-subtitle">
                     {remoteFileTextAction ? remoteFileActionDescription(remoteFileTextAction) : ""}
                   </Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
-                  <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                  <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                     <X className="ui-icon" aria-hidden="true" />
                   </button>
                 </Dialog.Close>
               </header>
               <div className="dialog-body">
                 <label className="remote-file-name-field">
-                  <span>名称</span>
+                  <span>{t("名称", "Name")}</span>
                   <input
                     autoFocus
                     spellCheck={false}
@@ -10221,10 +10228,10 @@ export function WorkspaceShell() {
               <footer className="dialog-actions remote-file-text-actions">
                 <span />
                 <Dialog.Close asChild>
-                  <button type="button">取消</button>
+                  <button type="button">{t("取消", "Cancel")}</button>
                 </Dialog.Close>
                 <button className="primary-button" type="submit">
-                  确认
+                  {t("确认", "Confirm")}
                 </button>
               </footer>
             </form>
@@ -10246,21 +10253,21 @@ export function WorkspaceShell() {
             <header className="dialog-head">
               <div className="dialog-title-group">
                 <Dialog.Title asChild>
-                  <strong>查看属性</strong>
+                  <strong>{t("查看属性", "Properties")}</strong>
                 </Dialog.Title>
                 <Dialog.Description className="dialog-subtitle">
                   {remoteFileProperties?.entry.path || ""}
                 </Dialog.Description>
               </div>
               <Dialog.Close asChild>
-                <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                   <X className="ui-icon" aria-hidden="true" />
                 </button>
               </Dialog.Close>
             </header>
             <div className="dialog-body">
               {remoteFileProperties?.loading ? (
-                <p className="file-panel-empty">读取属性中...</p>
+                <p className="file-panel-empty">{t("读取属性中...", "Reading properties…")}</p>
               ) : remoteFileProperties?.error ? (
                 <p className="remote-file-dialog-error">{remoteFileProperties.error}</p>
               ) : remoteFileProperties?.metadata ? (
@@ -10277,10 +10284,10 @@ export function WorkspaceShell() {
                   }
                 }}
               >
-                复制路径
+                {t("复制路径", "Copy path")}
               </button>
               <Dialog.Close asChild>
-                <button className="primary-button" type="button">关闭</button>
+                <button className="primary-button" type="button">{t("关闭", "Close")}</button>
               </Dialog.Close>
             </footer>
           </Dialog.Content>
@@ -10306,23 +10313,23 @@ export function WorkspaceShell() {
               <RefreshCw className="ui-icon" />
             </div>
             <div className="confirm-dialog-copy">
-              <Dialog.Title className="confirm-dialog-title">同名目标策略</Dialog.Title>
+              <Dialog.Title className="confirm-dialog-title">{t("同名目标策略", "Name conflicts")}</Dialog.Title>
               <Dialog.Description className="confirm-dialog-description">
                 {transferConflictPrompt ? transferConflictPrompt.description : ""}
               </Dialog.Description>
             </div>
             <footer className="confirm-dialog-actions transfer-conflict-actions">
               <button type="button" onClick={() => settleTransferConflictPrompt("rename")}>
-                重命名
+                {t("重命名", "Rename")}
               </button>
               <button type="button" onClick={() => settleTransferConflictPrompt("skip")}>
-                跳过
+                {t("跳过", "Skip")}
               </button>
               <button className="danger-button" type="button" onClick={() => settleTransferConflictPrompt("overwrite")}>
-                覆盖
+                {t("覆盖", "Overwrite")}
               </button>
               <button type="button" onClick={() => settleTransferConflictPrompt(null)}>
-                取消
+                {t("取消", "Cancel")}
               </button>
             </footer>
           </Dialog.Content>
@@ -10387,14 +10394,14 @@ function ConnectionSearchDialogFallback() {
   return (
     <Dialog.Root open>
       <Dialog.Overlay className="dialog-backdrop connection-search-backdrop" />
-      <Dialog.Content className="connection-search-dialog" aria-label="加载连接搜索">
+      <Dialog.Content className="connection-search-dialog" aria-label={t("加载连接搜索", "Load connection search")}>
         <header className="connection-search-head">
           <div>
-            <Dialog.Title className="connection-search-title">快速打开连接</Dialog.Title>
-            <Dialog.Description className="sr-only">正在加载连接搜索</Dialog.Description>
+            <Dialog.Title className="connection-search-title">{t("快速打开连接", "Quick connect")}</Dialog.Title>
+            <Dialog.Description className="sr-only">{t("正在加载连接搜索", "Loading connection search")}</Dialog.Description>
           </div>
         </header>
-        <p className="file-panel-empty">正在加载连接搜索...</p>
+        <p className="file-panel-empty">{t("正在加载连接搜索...", "Loading connection search…")}</p>
       </Dialog.Content>
     </Dialog.Root>
   );
@@ -10402,11 +10409,11 @@ function ConnectionSearchDialogFallback() {
 
 function SettingsViewFallback({ hidden }: { hidden: boolean }) {
   return (
-    <section className="settings-view" hidden={hidden} aria-label="设置" aria-hidden={hidden}>
-      <aside className="settings-sidebar app-sidebar" aria-label="设置分类" />
+    <section className="settings-view" hidden={hidden} aria-label={t("设置", "Settings")} aria-hidden={hidden}>
+      <aside className="settings-sidebar app-sidebar" aria-label={t("设置分类", "Settings categories")} />
       <main className="settings-content">
         <section className="settings-page-section">
-          <p className="file-panel-empty">正在加载设置...</p>
+          <p className="file-panel-empty">{t("正在加载设置...", "Loading settings…")}</p>
         </section>
       </main>
     </section>
@@ -10415,10 +10422,10 @@ function SettingsViewFallback({ hidden }: { hidden: boolean }) {
 
 function RemoteEditorLoadingFallback() {
   return (
-    <div className="remote-editor-loading" aria-live="polite" aria-label="正在加载文件编辑器">
+    <div className="remote-editor-loading" aria-live="polite" aria-label={t("正在加载文件编辑器", "Loading editor")}>
       <div>
         <Loader2 className="ui-icon spin" aria-hidden="true" />
-        <span>正在加载编辑器...</span>
+        <span>{t("正在加载编辑器...", "Loading editor…")}</span>
       </div>
     </div>
   );
@@ -10511,7 +10518,7 @@ function RdpSessionStatusPanel({
   return (
     <section
       className={`rdp-session-status rdp-workspace-status ${session.status} ${active ? "" : "is-hidden"}`}
-      aria-label={`${connection?.name || session.title} 会话详情`}
+      aria-label={t("{0} 会话详情", "{0} session details", connection?.name || session.title)}
       aria-hidden={!active}
     >
       <div className="rdp-session-shell">
@@ -10530,7 +10537,7 @@ function RdpSessionStatusPanel({
             </span>
             <span>
               <strong title={connection?.name}>{connection?.name || session.title}</strong>
-              <small>{connection ? formatConnectionAddress(connection) : "连接已不可用"}</small>
+              <small>{connection ? formatConnectionAddress(connection) : t("连接已不可用", "Connection unavailable")}</small>
             </span>
           </div>
           <div className="rdp-session-actions">
@@ -10544,10 +10551,10 @@ function RdpSessionStatusPanel({
                 {action === "reveal"
                   ? <ExternalLink className="ui-icon" aria-hidden="true" />
                   : <RefreshCw className="ui-icon" aria-hidden="true" />}
-                {action === "reveal" ? "显示窗口" : "重试"}
+                {action === "reveal" ? t("显示窗口", "Show window") : t("重试", "Retry")}
               </button>
             ) : null}
-            <button type="button" aria-label={`关闭 ${session.title}`} onClick={onClose}>
+            <button type="button" aria-label={t("关闭 {0}", "Close {0}", session.title)} onClick={onClose}>
               <X className="ui-icon" aria-hidden="true" />
             </button>
           </div>
@@ -10573,12 +10580,12 @@ function RdpSessionStatusPanel({
             <MonitorPlay className="ui-icon" aria-hidden="true" />
             <span>
               <strong>
-                {session.status === "embedded" ? "嵌入式 RDP 会话区域" : "正在准备嵌入式会话"}
+                {session.status === "embedded" ? t("嵌入式 RDP 会话区域", "Embedded RDP area") : t("正在准备嵌入式会话", "Preparing embedded session")}
               </strong>
               <small>
                 {session.status === "embedded"
-                  ? "Windows 原生宿主已接管该区域，切换标签或调整窗口时会同步尺寸。"
-                  : "RDP 客户端启动后会自动挂载到这里；不可嵌入时会回退到外部窗口。"}
+                  ? t("Windows 原生宿主已接管该区域，切换标签或调整窗口时会同步尺寸。", "Windows manages this area and resizes it when switching tabs or resizing the window.")
+                  : t("RDP 客户端启动后会自动挂载到这里；不可嵌入时会回退到外部窗口。", "RDP opens here when supported, or in an external window.")}
               </small>
             </span>
           </div>
@@ -10586,13 +10593,13 @@ function RdpSessionStatusPanel({
           <div className="rdp-session-preview-grid">
             {session.preview?.rdp_file_content ? (
               <section className="rdp-session-preview-card">
-                <strong>生成的 .rdp</strong>
+                <strong>{t("生成的 .rdp", "Generated .rdp")}</strong>
                 <pre>{session.preview.rdp_file_content}</pre>
               </section>
             ) : null}
             {session.preview?.warnings.length ? (
               <section className="rdp-session-preview-card subtle">
-                <strong>提示</strong>
+                <strong>{t("提示", "Note")}</strong>
                 {session.preview.warnings.map((warning) => (
                   <small key={warning}>{warning}</small>
                 ))}
@@ -10620,8 +10627,8 @@ function RdpSessionToolPanel({
 }) {
   if (!connection || !session) {
     return (
-      <section className="rdp-tool-panel rdp-inspector" aria-label="RDP 工具">
-        <p className="rdp-tool-note">打开远程桌面后，可在这里查看连接配置。</p>
+      <section className="rdp-tool-panel rdp-inspector" aria-label={t("RDP 工具", "RDP tools")}>
+        <p className="rdp-tool-note">{t("打开远程桌面后，可在这里查看连接配置。", "Open a remote desktop to view its settings.")}</p>
       </section>
     );
   }
@@ -10633,53 +10640,53 @@ function RdpSessionToolPanel({
   const resources = connection.rdp?.resources;
 
   return (
-    <section className="rdp-tool-panel rdp-inspector" aria-label="RDP 工具">
+    <section className="rdp-tool-panel rdp-inspector" aria-label={t("RDP 工具", "RDP tools")}>
       <header className="rdp-tool-head">
-        <strong>连接配置</strong>
+        <strong>{t("连接配置", "Connection settings")}</strong>
         <span>RDP</span>
       </header>
       <dl className="rdp-tool-facts">
         <div>
-          <dt>客户端</dt>
-          <dd>{runner === "mstsc_activex" ? "Windows ActiveX" : runner ? formatRdpRunnerKind(runner) : "自动选择"}</dd>
+          <dt>{t("客户端", "Client")}</dt>
+          <dd>{runner === "mstsc_activex" ? "Windows ActiveX" : runner ? formatRdpRunnerKind(runner) : t("自动选择", "Automatic")}</dd>
         </div>
         <div>
-          <dt>打开偏好</dt>
+          <dt>{t("打开偏好", "Open preference")}</dt>
           <dd>{rdpRenderModeLabel(connection.rdp?.runner.render_mode || "embedded")}</dd>
         </div>
         <div>
-          <dt>显示</dt>
+          <dt>{t("显示", "Display")}</dt>
           <dd>{rdpDisplaySummary(display)}</dd>
         </div>
         <div>
-          <dt>资源</dt>
+          <dt>{t("资源", "Resources")}</dt>
           <dd>{rdpResourceSummary(resources)}</dd>
         </div>
       </dl>
 
       <header className="rdp-tool-head">
-        <strong>启动信息</strong>
+        <strong>{t("启动信息", "Launch details")}</strong>
       </header>
       <div className="rdp-tool-actions">
         <button type="button" onClick={() => onPreview(session)} disabled={session.status === "launching"}>
           <FileText className="ui-icon" aria-hidden="true" />
-          启动预览
+          {t("启动预览", "Launch preview")}
         </button>
         {hasCommand ? (
           <button type="button" onClick={() => onCopyCommand(session)}>
             <Clipboard className="ui-icon" aria-hidden="true" />
-            复制命令
+            {t("复制命令", "Copy command")}
           </button>
         ) : null}
         {hasRdpFile ? (
           <button type="button" onClick={() => onCopyRdpFile(session)}>
             <Clipboard className="ui-icon" aria-hidden="true" />
-            {session.preview?.rdp_file_content ? "复制 .rdp" : "复制路径"}
+            {session.preview?.rdp_file_content ? t("复制 .rdp", "Copy .rdp") : t("复制路径", "Copy path")}
           </button>
         ) : null}
       </div>
       {hasCommand ? <section className="rdp-tool-preview"><code>{rdpSessionCommandText(session)}</code></section> : null}
-      {session.result?.process_id ? <p className="rdp-tool-note">进程 ID · {session.result.process_id}</p> : null}
+      {session.result?.process_id ? <p className="rdp-tool-note">{t("进程 ID ·", "Process ID ·")} {session.result.process_id}</p> : null}
       {session.result?.setup_hint || session.preview?.setup_hint ? (
         <p className="rdp-tool-note">{session.result?.setup_hint || session.preview?.setup_hint}</p>
       ) : null}
@@ -10722,7 +10729,7 @@ function VncSessionStatusPanel({
   return (
     <section
       className={`rdp-session-status vnc-session-status ${session.status} ${active ? "" : "is-hidden"}`}
-      aria-label={`${session.title} VNC 状态`}
+      aria-label={t("{0} VNC 状态", "{0} VNC status", session.title)}
       aria-hidden={!active}
     >
       <div className="rdp-session-shell vnc-session-shell">
@@ -10742,24 +10749,24 @@ function VncSessionStatusPanel({
             <span>
               <strong>{connection?.name || session.title}</strong>
               <small>
-                {connection ? `VNC · ${formatConnectionAddress(connection)}` : "连接已不可用"}
+                {connection ? `VNC · ${formatConnectionAddress(connection)}` : t("连接已不可用", "Connection unavailable")}
               </small>
             </span>
           </div>
           <div className="rdp-session-actions">
             <button type="button" onClick={onPreview}>
               <FileText className="ui-icon" aria-hidden="true" />
-              <span>预览</span>
+              <span>{t("预览", "Preview")}</span>
             </button>
             <button type="button" disabled={!hasCommand} onClick={onCopyCommand}>
               <Clipboard className="ui-icon" aria-hidden="true" />
-              <span>命令</span>
+              <span>{t("命令", "Commands")}</span>
             </button>
             <button type="button" onClick={onRetry}>
               <RefreshCw className="ui-icon" aria-hidden="true" />
-              <span>重试</span>
+              <span>{t("重试", "Retry")}</span>
             </button>
-            <button type="button" aria-label={`关闭 ${session.title}`} onClick={onClose}>
+            <button type="button" aria-label={t("关闭 {0}", "Close {0}", session.title)} onClick={onClose}>
               <X className="ui-icon" aria-hidden="true" />
             </button>
           </div>
@@ -10771,7 +10778,7 @@ function VncSessionStatusPanel({
           </span>
           <span>{formatVncRunnerKind(runner)}</span>
           {session.result?.process_id ? <span>PID {session.result.process_id.toString()}</span> : null}
-          {session.result?.embedded ? <span>本地桥接</span> : null}
+          {session.result?.embedded ? <span>{t("本地桥接", "Local bridge")}</span> : null}
         </div>
 
         {session.message ? (
@@ -10783,7 +10790,7 @@ function VncSessionStatusPanel({
         ) : null}
 
         {showEmbeddedViewer && session.result ? (
-          <Suspense fallback={<p className="file-panel-empty">正在加载 VNC 画面...</p>}>
+          <Suspense fallback={<p className="file-panel-empty">{t("正在加载 VNC 画面...", "Loading VNC…")}</p>}>
             <VncViewerSurface
               active={active}
               config={config}
@@ -10801,7 +10808,7 @@ function VncSessionStatusPanel({
             </section>
             {session.preview?.warnings.length || session.result?.warnings.length ? (
               <section className="rdp-session-preview-card subtle">
-                <strong>提示</strong>
+                <strong>{t("提示", "Note")}</strong>
                 {(session.preview?.warnings || session.result?.warnings || []).map((warning) => (
                   <small key={warning}>{warning}</small>
                 ))}
@@ -10830,7 +10837,7 @@ function VncSessionToolPanel({
   if (!connection || !session) {
     return (
       <section className="rdp-tool-panel vnc-tool-panel">
-        <p className="file-panel-empty">打开一个 VNC 会话后显示 runner 状态。</p>
+        <p className="file-panel-empty">{t("打开一个 VNC 会话后显示 runner 状态。", "Open a VNC session to view client status.")}</p>
       </section>
     );
   }
@@ -10841,7 +10848,7 @@ function VncSessionToolPanel({
   const input = connection.vnc?.input;
 
   return (
-    <section className="rdp-tool-panel vnc-tool-panel" aria-label="VNC 工具">
+    <section className="rdp-tool-panel vnc-tool-panel" aria-label={t("VNC 工具", "VNC tools")}>
       <header className="rdp-tool-head">
         <span>
           <strong>{connection.name}</strong>
@@ -10853,15 +10860,15 @@ function VncSessionToolPanel({
       <div className="rdp-tool-actions">
         <button type="button" onClick={() => onPreview(session)}>
           <FileText className="ui-icon" aria-hidden="true" />
-          预览
+          {t("预览", "Preview")}
         </button>
         <button type="button" disabled={!hasCommand} onClick={() => onCopyCommand(session)}>
           <Clipboard className="ui-icon" aria-hidden="true" />
-          复制命令
+          {t("复制命令", "Copy command")}
         </button>
         <button type="button" onClick={() => onRetry(session)}>
           <RefreshCw className="ui-icon" aria-hidden="true" />
-          重试
+          {t("重试", "Retry")}
         </button>
       </div>
 
@@ -10871,15 +10878,15 @@ function VncSessionToolPanel({
           <dd>{formatVncRunnerKind(runner)}</dd>
         </div>
         <div>
-          <dt>模式</dt>
+          <dt>{t("模式", "Mode")}</dt>
           <dd>{vncRenderModeLabel(connection.vnc?.runner.render_mode || "embedded")}</dd>
         </div>
         <div>
-          <dt>显示</dt>
+          <dt>{t("显示", "Display")}</dt>
           <dd>{vncDisplaySummary(display)}</dd>
         </div>
         <div>
-          <dt>输入</dt>
+          <dt>{t("输入", "Input")}</dt>
           <dd>{vncInputSummary(input)}</dd>
         </div>
       </dl>
@@ -10890,8 +10897,8 @@ function VncSessionToolPanel({
 
       {session.preview || session.result ? (
         <section className="rdp-tool-preview">
-          <strong>启动材料</strong>
-          <code>{vncSessionCommandText(session) || "noVNC 模式不需要外部命令。"}</code>
+          <strong>{t("启动材料", "Launch details")}</strong>
+          <code>{vncSessionCommandText(session) || t("noVNC 模式不需要外部命令。", "noVNC needs no external command.")}</code>
           {session.preview?.setup_hint || session.result?.setup_hint ? (
             <small>{session.preview?.setup_hint || session.result?.setup_hint}</small>
           ) : null}
@@ -10900,7 +10907,7 @@ function VncSessionToolPanel({
           ) : null}
         </section>
       ) : (
-        <p className="rdp-tool-note">启动后可在这里查看 bridge、runner 和脱敏命令预览。</p>
+        <p className="rdp-tool-note">{t("启动后可在这里查看 bridge、runner 和脱敏命令预览。", "Bridge, client and redacted command details appear after launch.")}</p>
       )}
     </section>
   );
@@ -10924,7 +10931,7 @@ function LocalTerminalEmptyPanel({
   return (
     <section
       className={`terminal-direct-status local-terminal-empty ${active ? "" : "is-hidden"}`}
-      aria-label="本地终端空状态"
+      aria-label={t("本地终端空状态", "No local terminals")}
       aria-hidden={!active}
     >
       <div>
@@ -10935,21 +10942,21 @@ function LocalTerminalEmptyPanel({
         ) : (
           <LocalTerminalIcon className="ui-icon" kind={profileName ? "powershell_core" : "custom"} />
         )}
-        <strong>{loading ? "探测本地终端中" : "打开本地终端"}</strong>
+        <strong>{loading ? t("探测本地终端中", "Detecting local shells") : t("打开本地终端", "Open local terminal")}</strong>
         <span>
           {error
             ? error
             : profileName
-              ? `默认会打开 ${profileName}，也可以在上方下拉中切换其他类型。`
-              : "还没有可用的本地终端类型，请先检查设置或补充自定义 profile。"}
+              ? t("默认会打开 {0}，也可以在上方下拉中切换其他类型。", "Opens {0} by default. Choose another shell from the menu above.", profileName)
+              : t("还没有可用的本地终端类型，请先检查设置或补充自定义 profile。", "No shells available. Check settings or add a custom profile.")}
         </span>
         <div className="local-terminal-status-actions">
           <button className="primary-button" type="button" disabled={!profileName || loading} onClick={onOpenDefault}>
             <Play className="ui-icon" aria-hidden="true" />
-            打开默认终端
+            {t("打开默认终端", "Open default terminal")}
           </button>
           <button type="button" onClick={onOpenSettings}>
-            打开设置
+            {t("打开设置", "Open settings")}
           </button>
         </div>
       </div>
@@ -10985,7 +10992,7 @@ function LocalTerminalStatusPanel({
   onRetry?: () => void;
 }) {
   const failed = status === "连接失败";
-  const subject = source === "telnet" ? "Telnet 会话" : source === "serial" ? "串口会话" : "本地终端";
+  const subject = source === "telnet" ? t("Telnet 会话", "Telnet session") : source === "serial" ? t("串口会话", "Serial session") : t("本地终端", "Local terminal");
   const description = profile ? `${profile.name} · ${profile.command}` : title;
 
   return (
@@ -10993,7 +11000,7 @@ function LocalTerminalStatusPanel({
       className={`terminal-direct-status local-terminal-status ${failed ? "is-error" : "is-loading"} ${
         visible ? "" : "is-hidden"
       } ${className || ""}`}
-      aria-label={`${title} 状态`}
+      aria-label={t("{0} 状态", "{0} status", title)}
       aria-hidden={!visible}
       style={style}
       onPointerDown={onPaneFocus}
@@ -11004,17 +11011,17 @@ function LocalTerminalStatusPanel({
         ) : (
           <Loader2 className="ui-icon spin" aria-hidden="true" />
         )}
-        <strong>{failed ? `${subject}打开失败` : status}</strong>
+        <strong>{failed ? t("{0}打开失败", "Could not open {0}", subject) : terminalStatusLabel(status)}</strong>
         <span>{description}</span>
         {error ? <small>{error}</small> : null}
         {failed && source === "local" && onRetry ? (
           <div className="local-terminal-status-actions">
             <button className="primary-button" type="button" onClick={onRetry}>
               <RefreshCw className="ui-icon" aria-hidden="true" />
-              重试
+              {t("重试", "Retry")}
             </button>
             <button type="button" onClick={onOpenSettings}>
-              打开设置
+              {t("打开设置", "Open settings")}
             </button>
           </div>
         ) : null}
@@ -11046,12 +11053,12 @@ function LocalTerminalLauncher({
 
   return (
     <div className="local-terminal-launcher">
-      <Tooltip label={loading ? "正在探测终端类型" : "选择终端类型"}>
+      <Tooltip label={loading ? t("正在探测终端类型", "Detecting shells") : t("选择终端类型", "Select a shell")}>
         <button
           ref={triggerRef}
           className="add-subtab local-terminal-launch-button"
           type="button"
-          aria-label={loading ? "正在探测终端类型" : "选择终端类型"}
+          aria-label={loading ? t("正在探测终端类型", "Detecting shells") : t("选择终端类型", "Select a shell")}
           aria-expanded={open}
           aria-haspopup="menu"
           disabled={menuDisabled}
@@ -11067,7 +11074,7 @@ function LocalTerminalLauncher({
       </Tooltip>
       <AnchoredSurfacePortal
         anchorRef={triggerRef}
-        ariaLabel="选择终端类型"
+        ariaLabel={t("选择终端类型", "Select a shell")}
         className="local-terminal-profile-menu dropdown-menu-content"
         desiredHeight={420}
         minHeight={180}
@@ -11128,7 +11135,7 @@ function DirectTerminalStatusPanel({
       className={`terminal-direct-status ${failed ? "is-error" : "is-loading"} ${
         visible ? "" : "is-hidden"
       } ${className || ""}`}
-      aria-label={`${title} 状态`}
+      aria-label={t("{0} 状态", "{0} status", title)}
       aria-hidden={!visible}
       style={style}
       onPointerDown={onPaneFocus}
@@ -11139,11 +11146,11 @@ function DirectTerminalStatusPanel({
         ) : (
           <Loader2 className="ui-icon spin" aria-hidden="true" />
         )}
-        <strong>{failed ? "连接失败" : "正在添加终端"}</strong>
+        <strong>{failed ? t("连接失败", "Connection failed") : t("正在添加终端", "Adding terminal")}</strong>
         <span>
           {connection
             ? `${connection.username}@${connection.host}:${connection.port.toString()}`
-            : "当前连接"}
+            : t("当前连接", "Current connection")}
         </span>
         {error ? <small>{error}</small> : null}
       </div>
@@ -11186,30 +11193,30 @@ function ConnectionStepPanel({
 }) {
   const hostKeyChanged = step.hostKeyDecision === "changed";
   const activeStepIndex = currentConnectionStepIndex(step);
-  const closeLabel = step.status === "running" ? "取消" : "关闭";
+  const closeLabel = step.status === "running" ? t("取消", "Cancel") : t("关闭", "Close");
   const progressPercent = Math.max(8, Math.min(100, ((activeStepIndex + 1) / 5) * 100));
   const showStepDetail = step.status !== "idle" && step.status !== "running";
   const stepItems = [
     {
-      description: "加载连接参数和认证材料",
-      label: "读取配置",
+      description: t("加载连接参数和认证材料", "Load connection and authentication details"),
+      label: t("读取配置", "Read settings"),
     },
     {
-      description: `TCP 握手 ${step.connection.host}:${step.connection.port.toString()}`,
-      label: "网络连接",
+      description: t("TCP 握手 {0}:{1}", "TCP handshake {0}:{1}", step.connection.host, step.connection.port.toString()),
+      label: t("网络连接", "Network"),
     },
     {
-      description: "校验服务器指纹和 known_hosts",
-      label: "主机密钥验证",
+      description: t("校验服务器指纹和 known_hosts", "Verify the server fingerprint and known_hosts"),
+      label: t("主机密钥验证", "Host key verification"),
     },
     {
       description: connectionStepAuthDescription(step),
-      label: "用户认证",
+      label: t("用户认证", "Authentication"),
     },
     {
       description:
-        step.mode === "terminal" ? "启动交互式 Shell 会话" : "完成连接测试流程",
-      label: step.mode === "terminal" ? "打开终端" : "完成测试",
+        step.mode === "terminal" ? t("启动交互式 Shell 会话", "Start an interactive shell") : t("完成连接测试流程", "Finish the connection test"),
+      label: step.mode === "terminal" ? t("打开终端", "Open terminal") : t("完成测试", "Finish test"),
     },
   ];
   const x11Step = connectionX11Step(step.progressStage, step.errorDetail?.code);
@@ -11221,7 +11228,7 @@ function ConnectionStepPanel({
     <section
       className={`connection-step-page ${visible ? "" : "is-hidden"} ${className || ""}`}
       data-step-status={step.status}
-      aria-label="连接步骤"
+      aria-label={t("连接步骤", "Connection steps")}
       aria-hidden={!visible}
       style={style}
       onPointerDown={onPaneFocus}
@@ -11232,11 +11239,11 @@ function ConnectionStepPanel({
             {step.status === "success" ? (
               <button
                 type="button"
-                aria-label="编辑连接"
+                aria-label={t("编辑连接", "Edit connection")}
                 onClick={() => onEdit(step.connection)}
               >
                 <Pencil className="ui-icon" aria-hidden="true" />
-                <span>编辑</span>
+                <span>{t("编辑", "Edit")}</span>
               </button>
             ) : null}
             <button type="button" aria-label={closeLabel} onClick={onCancel}>
@@ -11262,7 +11269,7 @@ function ConnectionStepPanel({
             </span>
           </header>
 
-          <ol className="connection-step-list" aria-label="连接阶段">
+          <ol className="connection-step-list" aria-label={t("连接阶段", "Connection")}>
             {stepItems.map((item, index) => {
               const state = connectionStepItemState(step, index, activeStepIndex);
               return (
@@ -11321,14 +11328,14 @@ function ConnectionStepPanel({
                   <header>
                     <KeyRound className="ui-icon" aria-hidden="true" />
                     <span>
-                      <strong>输入本次凭据</strong>
-                      <small>这部分不会保存到连接配置。</small>
+                      <strong>{t("输入本次凭据", "Enter credentials")}</strong>
+                      <small>{t("这部分不会保存到连接配置。", "These details will not be saved to the connection.")}</small>
                     </span>
                   </header>
                   <label>
-                    <span>认证方式</span>
+                    <span>{t("认证方式", "Authentication")}</span>
                     <AppSelect
-                      ariaLabel="认证方式"
+                      ariaLabel={t("认证方式", "Authentication")}
                       value={step.authKind}
                       options={connectionPromptAuthKindOptions}
                       onChange={onPromptAuthKindChange}
@@ -11336,7 +11343,7 @@ function ConnectionStepPanel({
                   </label>
                   {step.authKind === "password" ? (
                     <label>
-                      <span>密码</span>
+                      <span>{t("密码", "Password")}</span>
                       <input
                         type="password"
                         value={step.password}
@@ -11346,7 +11353,7 @@ function ConnectionStepPanel({
                   ) : (
                     <>
                       <label>
-                        <span>私钥路径</span>
+                        <span>{t("私钥路径", "Private key path")}</span>
                         <input
                           value={step.privateKeyPath}
                           placeholder="~/.ssh/id_ed25519"
@@ -11356,7 +11363,7 @@ function ConnectionStepPanel({
                         />
                       </label>
                       <label>
-                        <span>私钥口令</span>
+                        <span>{t("私钥口令", "Key passphrase")}</span>
                         <input
                           type="password"
                           value={step.privateKeyPassphrase}
@@ -11368,7 +11375,7 @@ function ConnectionStepPanel({
                     </>
                   )}
                   <button className="primary-button" type="submit">
-                    继续连接
+                    {t("继续连接", "Continue")}
                   </button>
                 </form>
               ) : null}
@@ -11378,19 +11385,19 @@ function ConnectionStepPanel({
                   <header>
                     <LockKeyhole className="ui-icon" aria-hidden="true" />
                     <span>
-                      <strong>确认主机密钥</strong>
+                      <strong>{t("确认主机密钥", "Confirm host key")}</strong>
                       <small>
-                        {hostKeyChanged ? "主机密钥已变化" : step.hostKey.key_algorithm}
+                        {hostKeyChanged ? t("主机密钥已变化", "Host key changed") : step.hostKey.key_algorithm}
                       </small>
                     </span>
                   </header>
                   {hostKeyChanged && step.oldHostKeyFingerprint ? (
-                    <code>旧指纹：{step.oldHostKeyFingerprint}</code>
+                    <code>{t("旧指纹：", "Previous fingerprint: ")}{step.oldHostKeyFingerprint}</code>
                   ) : null}
                   <code>{step.hostKey.fingerprint_sha256}</code>
                   {step.error ? <p className="form-error">{step.error}</p> : null}
                   <button className="primary-button" type="button" onClick={onTrustHostKey}>
-                    {hostKeyChanged ? "更新信任并继续" : "信任并继续"}
+                    {hostKeyChanged ? t("更新信任并继续", "Update trust and continue") : t("信任并继续", "Trust and continue")}
                   </button>
                 </div>
               ) : null}
@@ -11398,7 +11405,7 @@ function ConnectionStepPanel({
               {step.status === "success" && step.mode === "test" ? (
                 <div className="connection-step-success">
                   <CheckCircle2 className="ui-icon" aria-hidden="true" />
-                  <span>连接测试通过。</span>
+                  <span>{t("连接测试通过。", "Connection test passed.")}</span>
                 </div>
               ) : null}
 
@@ -11407,7 +11414,7 @@ function ConnectionStepPanel({
                   <header>
                     <AlertTriangle className="ui-icon" aria-hidden="true" />
                     <strong>
-                      {step.errorDetail?.rawMessage || step.errorDetail?.message || step.error || "连接失败"}
+                      {step.errorDetail?.rawMessage || step.errorDetail?.message || step.error || t("连接失败", "Connection failed")}
                     </strong>
                   </header>
                   {step.errorDetail?.suggestion ? (
@@ -11420,7 +11427,7 @@ function ConnectionStepPanel({
                       onClick={onRetry}
                     >
                       <RefreshCw className="ui-icon" aria-hidden="true" />
-                      <span>重试</span>
+                      <span>{t("重试", "Retry")}</span>
                     </button>
                     <button
                       className="connection-step-secondary-button"
@@ -11428,7 +11435,7 @@ function ConnectionStepPanel({
                       onClick={() => onEdit(step.connection)}
                     >
                       <Pencil className="ui-icon" aria-hidden="true" />
-                      <span>编辑连接</span>
+                      <span>{t("编辑连接", "Edit connection")}</span>
                     </button>
                   </div>
                 </div>
@@ -11440,11 +11447,11 @@ function ConnectionStepPanel({
             <summary>
               <span>
                 <ChevronLeft className="ui-icon" aria-hidden="true" />
-                连接日志
+                {t("连接日志", "Connection log")}
               </span>
-              <small>{step.logs.length.toString()} 条</small>
+              <small>{step.logs.length.toString()} {t("条", " items")}</small>
             </summary>
-            <div aria-label="连接日志">
+            <div aria-label={t("连接日志", "Connection log")}>
               <div>
                 {step.logs.map((line, index) => (
                   <code key={`${line}-${index.toString()}`}>{line}</code>
@@ -11523,10 +11530,10 @@ function connectionStepAuthDescription(step: ConnectionStepState) {
       : step.connection.inline_auth_kind || step.connection.auth_kind || step.authKind;
 
   if (step.connection.credential_mode === "prompt") {
-    return authKind === "private_key" ? "使用本次输入的 SSH 密钥" : "使用本次输入的 SSH 密码";
+    return authKind === "private_key" ? t("使用本次输入的 SSH 密钥", "Use the provided SSH key once") : t("使用本次输入的 SSH 密码", "Use the provided SSH password once");
   }
 
-  return authKind === "private_key" ? "使用 SSH 密钥认证" : "使用密码认证";
+  return authKind === "private_key" ? t("使用 SSH 密钥认证", "SSH key authentication") : t("使用密码认证", "Password authentication");
 }
 
 function connectionStepItemLabel(
@@ -11534,113 +11541,113 @@ function connectionStepItemLabel(
   status: ConnectionStepStatus,
 ) {
   if (state === "done") {
-    return "完成";
+    return t("完成", "Done");
   }
   if (state === "error") {
-    return "失败";
+    return t("失败", "Failed");
   }
   if (state === "active") {
     if (status === "prompt") {
-      return "等待输入";
+      return t("等待输入", "Waiting for input");
     }
     if (status === "waiting_host_key") {
-      return "待确认";
+      return t("待确认", "Pending approval");
     }
     if (status === "idle") {
-      return "准备中";
+      return t("准备中", "Preparing");
     }
-    return "进行中";
+    return t("进行中", "Active");
   }
-  return "待处理";
+  return t("待处理", "Pending");
 }
 
 function connectionStepStatusTitle(step: ConnectionStepState) {
   if (step.status === "success") {
-    return "测试通过";
+    return t("测试通过", "Passed");
   }
   if (step.status === "error") {
-    return "连接失败";
+    return t("连接失败", "Connection failed");
   }
   if (step.status === "waiting_host_key") {
-    return "等待确认";
+    return t("等待确认", "Awaiting confirmation");
   }
   if (step.status === "prompt") {
-    return "需要凭据";
+    return t("需要凭据", "Credentials required");
   }
-  return "正在检查";
+  return t("正在检查", "Checking");
 }
 
 function connectionStepPanelTitle(step: ConnectionStepState) {
   if (step.status === "success") {
-    return "连接检查完成";
+    return t("连接检查完成", "Check complete");
   }
   if (step.status === "error") {
-    return "连接未完成";
+    return t("连接未完成", "Connection incomplete");
   }
   if (step.status === "waiting_host_key") {
-    return "主机密钥确认";
+    return t("主机密钥确认", "Confirm host key");
   }
   if (step.status === "prompt") {
-    return "补充认证信息";
+    return t("补充认证信息", "Enter credentials");
   }
-  return "执行连接检查";
+  return t("执行连接检查", "Check connection");
 }
 
 function connectionStepPanelDescription(step: ConnectionStepState) {
   if (step.status === "success") {
-    return "本次测试没有创建终端会话。";
+    return t("本次测试没有创建终端会话。", "This test did not create a terminal session.");
   }
   if (step.status === "error") {
-    return "错误保留在当前页面，不会写入终端。";
+    return t("错误保留在当前页面，不会写入终端。", "Errors stay on this page and are not written to the terminal.");
   }
   if (step.status === "waiting_host_key") {
-    return "首次连接或指纹变化时需要显式信任。";
+    return t("首次连接或指纹变化时需要显式信任。", "Verify new or changed host keys before trusting them.");
   }
   if (step.status === "prompt") {
-    return "临时凭据只用于这一次连接。";
+    return t("临时凭据只用于这一次连接。", "These credentials are used only for this connection.");
   }
-  return "连接步骤会在这里实时更新。";
+  return t("连接步骤会在这里实时更新。", "Connection progress appears here.");
 }
 
 function RemoteFilePropertiesTable({ metadata }: { metadata: RemoteFileEntryMetadata }) {
   return (
     <dl className="remote-file-properties">
       <div>
-        <dt>名称</dt>
+        <dt>{t("名称", "Name")}</dt>
         <dd>{metadata.name}</dd>
       </div>
       <div>
-        <dt>类型</dt>
+        <dt>{t("类型", "Type")}</dt>
         <dd>{remoteFileKindLabel(metadata.type)}</dd>
       </div>
       {shouldShowRemoteFileSize(metadata.type) ? (
         <div>
-          <dt>大小</dt>
+          <dt>{t("大小", "Size")}</dt>
           <dd>{formatFileSize(metadata.size)}</dd>
         </div>
       ) : null}
       <div>
-        <dt>用户</dt>
+        <dt>{t("用户", "User")}</dt>
         <dd>{formatRemoteFileIdentity(metadata.owner, metadata.uid, "UID")}</dd>
       </div>
       <div>
-        <dt>用户组</dt>
+        <dt>{t("用户组", "Group")}</dt>
         <dd>{formatRemoteFileIdentity(metadata.group, metadata.gid, "GID")}</dd>
       </div>
       <div>
-        <dt>权限</dt>
-        <dd>{metadata.mode || "未知"}</dd>
+        <dt>{t("权限", "Permissions")}</dt>
+        <dd>{metadata.mode || t("未知", "Unknown")}</dd>
       </div>
       <div>
-        <dt>修改时间</dt>
-        <dd>{formatRemoteFileTimestamp(metadata.mtime, "未知")}</dd>
+        <dt>{t("修改时间", "Modified")}</dt>
+        <dd>{formatRemoteFileTimestamp(metadata.mtime, t("未知", "Unknown"))}</dd>
       </div>
       <div>
-        <dt>创建时间</dt>
-        <dd>{formatRemoteFileTimestamp(metadata.birthtime, "系统不支持")}</dd>
+        <dt>{t("创建时间", "Created")}</dt>
+        <dd>{formatRemoteFileTimestamp(metadata.birthtime, t("系统不支持", "Unsupported"))}</dd>
       </div>
       <div>
-        <dt>绝对路径</dt>
+        <dt>{t("绝对路径", "Absolute path")}</dt>
         <dd>{metadata.path}</dd>
       </div>
     </dl>
@@ -11678,6 +11685,7 @@ function ConnectionHomeComponent({
   onPreloadCreateConnection?: () => void;
   onRefresh: () => void | Promise<void>;
 }) {
+  useLanguage();
   const [filter, setFilter] = useState<ConnectionFilter>("recent");
   const [query, setQuery] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ConnectionProfile | null>(null);
@@ -11775,17 +11783,17 @@ function ConnectionHomeComponent({
   }, [hidden, latencyByConnectionId, loading, probeLatencies, rows]);
 
   return (
-    <section className={`connection-home ${hidden ? "is-hidden" : ""}`} aria-label="连接首页" aria-hidden={hidden}>
+    <section className={`connection-home ${hidden ? "is-hidden" : ""}`} aria-label={t("连接首页", "Home")} aria-hidden={hidden}>
       <header className="repository-toolbar">
         <div className="toolbar-left">
-          <div className="filter-tabs" aria-label="连接筛选">
+          <div className="filter-tabs" aria-label={t("连接筛选", "Connection filters")}>
             <button
               className={`filter-tab ${filter === "recent" ? "active" : ""}`}
               type="button"
               onClick={() => setFilter("recent")}
             >
               <Clock3 className="ui-icon" aria-hidden="true" />
-              <span>最近</span>
+              <span>{t("最近", "Recent")}</span>
             </button>
             <button
               className={`filter-tab ${filter === "all" ? "active" : ""}`}
@@ -11793,7 +11801,7 @@ function ConnectionHomeComponent({
               onClick={() => setFilter("all")}
             >
               <List className="ui-icon" aria-hidden="true" />
-              <span>全部</span>
+              <span>{t("全部", "All")}</span>
             </button>
             <button
               className={`filter-tab ${filter === "favorites" ? "active" : ""}`}
@@ -11801,14 +11809,14 @@ function ConnectionHomeComponent({
               onClick={() => setFilter("favorites")}
             >
               <Star className="ui-icon" aria-hidden="true" />
-              <span>收藏</span>
+              <span>{t("收藏", "Favorites")}</span>
             </button>
           </div>
           <label className="repository-search">
             <Search className="ui-icon" aria-hidden="true" />
             <input
-              aria-label="搜索连接"
-              placeholder="搜索名称、地址、备注"
+              aria-label={t("搜索连接", "Search connections")}
+              placeholder={t("搜索名称、地址、备注", "Search connections")}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
@@ -11816,11 +11824,11 @@ function ConnectionHomeComponent({
         </div>
 
         <div className="toolbar-right">
-          <Tooltip label="刷新连接并探测延迟">
+          <Tooltip label={t("刷新连接并探测延迟", "Refresh connections and measure latency")}>
             <button
               className="repository-icon-button"
               type="button"
-              aria-label="刷新连接并探测延迟"
+              aria-label={t("刷新连接并探测延迟", "Refresh connections and measure latency")}
               disabled={loading}
               onClick={() => void refreshConnectionsAndLatency()}
             >
@@ -11836,26 +11844,26 @@ function ConnectionHomeComponent({
             onPointerEnter={onPreloadCreateConnection}
           >
             <Plus className="ui-icon" aria-hidden="true" />
-            <span>新建连接</span>
+            <span>{t("新建连接", "New connection")}</span>
           </button>
         </div>
       </header>
 
       <div className="connection-home-body">
-        <section className="connection-board" aria-label="连接表格">
+        <section className="connection-board" aria-label={t("连接表格", "Connections")}>
           <div className="connection-head" role="row">
-            <span>系统</span>
-            <span>最后连接</span>
-            <span>延迟</span>
-            <span>名称</span>
-            <span>备注</span>
-            <span className="action-head">操作</span>
+            <span>{t("系统", "System")}</span>
+            <span>{t("最后连接", "Last connected")}</span>
+            <span>{t("延迟", "Latency")}</span>
+            <span>{t("名称", "Name")}</span>
+            <span>{t("备注", "Notes")}</span>
+            <span className="action-head">{t("操作", "Actions")}</span>
           </div>
           <div className="connection-board-body">
-            {loading ? <p className="connection-board-note">加载连接中...</p> : null}
+            {loading ? <p className="connection-board-note">{t("加载连接中...", "Loading connections…")}</p> : null}
             {error ? <p className="connection-board-error">{error}</p> : null}
             {!loading && rows.length === 0 ? (
-              <p className="connection-board-note">暂无匹配连接</p>
+              <p className="connection-board-note">{t("暂无匹配连接", "No matching connections")}</p>
             ) : null}
 
             {rows.map((connection) => {
@@ -11869,13 +11877,13 @@ function ConnectionHomeComponent({
                     <ConnectionSystemLogo connection={connection} />
                   </span>
                   <span className="last-cell">
-                    <strong>{hasLastConnectedAt ? formatRelativeTime(lastConnectedAt) : "未连接"}</strong>
+                    <strong>{hasLastConnectedAt ? formatRelativeTime(lastConnectedAt) : t("未连接", "Disconnected")}</strong>
                     <span>
                       {lastConnectedAt === "demo"
-                        ? "最近使用"
+                        ? t("最近使用", "Recently used")
                         : hasLastConnectedAt
-                          ? "最近连接"
-                          : "等待首次连接"}
+                          ? t("最近连接", "Recent connections")
+                          : t("等待首次连接", "Never connected")}
                     </span>
                   </span>
                   <span className="latency-cell">
@@ -11885,8 +11893,8 @@ function ConnectionHomeComponent({
                     <button
                       className="connection-name-link"
                       type="button"
-                      aria-label={`打开连接 ${connection.name}`}
-                      title={`打开连接 ${connection.name}`}
+                      aria-label={t("打开连接 {0}", "Open {0}", connection.name)}
+                      title={t("打开连接 {0}", "Open {0}", connection.name)}
                       onClick={() => onConnect(connection)}
                     >
                       <span className="connection-name">{connection.name}</span>
@@ -11900,8 +11908,8 @@ function ConnectionHomeComponent({
                     <button
                       className="connection-action-icon connect"
                       type="button"
-                      aria-label={`连接 ${connection.name}`}
-                      title="连接"
+                      aria-label={t("连接 {0}", "Connect to {0}", connection.name)}
+                      title={t("连接", "Connect")}
                       onClick={() => onConnect(connection)}
                     >
                       <Play className="ui-icon" aria-hidden="true" />
@@ -11909,8 +11917,8 @@ function ConnectionHomeComponent({
                     <button
                       className="connection-action-icon"
                       type="button"
-                      aria-label={`编辑 ${connection.name}`}
-                      title="编辑"
+                      aria-label={t("编辑 {0}", "Edit {0}", connection.name)}
+                      title={t("编辑", "Edit")}
                       onClick={() => onEdit(connection)}
                     >
                       <Pencil className="ui-icon" aria-hidden="true" />
@@ -11918,8 +11926,8 @@ function ConnectionHomeComponent({
                     <button
                       className="connection-action-icon"
                       type="button"
-                      aria-label={`删除 ${connection.name}`}
-                      title="删除"
+                      aria-label={t("删除 {0}", "Delete {0}", connection.name)}
+                      title={t("删除", "Delete")}
                       onClick={() => setDeleteTarget(connection)}
                     >
                       <Trash2 className="ui-icon" aria-hidden="true" />
@@ -11931,51 +11939,51 @@ function ConnectionHomeComponent({
           </div>
         </section>
 
-        <aside className="side-summary" aria-label="连接概览和仓库维护">
+        <aside className="side-summary" aria-label={t("连接概览和仓库维护", "Connection overview and management")}>
           <section className="summary-block">
-            <p className="summary-title">仓库概览</p>
+            <p className="summary-title">{t("仓库概览", "Overview")}</p>
             <div className="summary-grid">
               <div className="summary-item">
                 <strong>{connections.length.toString()}</strong>
-                <span>连接</span>
+                <span>{t("连接", "Connections")}</span>
               </div>
               <div className="summary-item">
                 <strong>{groups.groups.length.toString()}</strong>
-                <span>分组</span>
+                <span>{t("分组", "Groups")}</span>
               </div>
               <div className="summary-item">
                 <strong>{favoriteCount.toString()}</strong>
-                <span>收藏</span>
+                <span>{t("收藏", "Favorites")}</span>
               </div>
               <div className="summary-item">
                 <strong>{weekCount.toString()}</strong>
-                <span>本周连接</span>
+                <span>{t("本周连接", "This week")}</span>
               </div>
             </div>
           </section>
 
           <section className="summary-block">
-            <p className="summary-title">仓库维护</p>
+            <p className="summary-title">{t("仓库维护", "Manage connections")}</p>
             <div className="quick-links">
               <button className="quick-link" type="button" onClick={onImportConnections}>
                 <Upload className="ui-icon" aria-hidden="true" />
                 <span>
-                  <strong>导入连接</strong>
-                  <small>批量迁移时使用</small>
+                  <strong>{t("导入连接", "Import connections")}</strong>
+                  <small>{t("批量迁移时使用", "Bulk migration")}</small>
                 </span>
               </button>
               <button className="quick-link" type="button" onClick={onExportConnections}>
                 <Download className="ui-icon" aria-hidden="true" />
                 <span>
-                  <strong>导出连接</strong>
-                  <small>加密迁移全部连接</small>
+                  <strong>{t("导出连接", "Export connections")}</strong>
+                  <small>{t("加密迁移全部连接", "Transfer all connections with encryption")}</small>
                 </span>
               </button>
             </div>
           </section>
 
           <section className="summary-block">
-            <p className="summary-title">最近活动</p>
+            <p className="summary-title">{t("最近活动", "Recent activity")}</p>
             <div className="activity-list">
               {activityConnections.length > 0 ? (
                 activityConnections.map((connection) => (
@@ -11993,19 +12001,19 @@ function ConnectionHomeComponent({
                   </button>
                 ))
               ) : (
-                <p className="connection-board-note">暂无最近活动</p>
+                <p className="connection-board-note">{t("暂无最近活动", "No recent activity")}</p>
               )}
             </div>
           </section>
         </aside>
       </div>
       <ConfirmDialog
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         description={
-          deleteTarget ? `确认删除连接“${deleteTarget.name}”吗？这个操作无法撤销。` : ""
+          deleteTarget ? t("确认删除连接“{0}”吗？这个操作无法撤销。", "Delete “{0}”? This cannot be undone.", deleteTarget.name) : ""
         }
         open={Boolean(deleteTarget)}
-        title="删除连接"
+        title={t("删除连接", "Delete connection")}
         onConfirm={async () => {
           if (deleteTarget) {
             await onDelete(deleteTarget);
@@ -12032,7 +12040,7 @@ function LatencyIndicator({ state }: { state?: LatencyProbeState }) {
     return (
       <>
         <span className="latency-dot idle" />
-        <span>未测</span>
+        <span>{t("未测", "Untested")}</span>
       </>
     );
   }
@@ -12041,7 +12049,7 @@ function LatencyIndicator({ state }: { state?: LatencyProbeState }) {
     return (
       <>
         <Loader2 className="ui-icon latency-spinner spin" aria-hidden="true" />
-        <span>探测中</span>
+        <span>{t("探测中", "Checking")}</span>
       </>
     );
   }
@@ -12050,7 +12058,7 @@ function LatencyIndicator({ state }: { state?: LatencyProbeState }) {
     return (
       <>
         <span className="latency-dot fail" />
-        <span>超时</span>
+        <span>{t("超时", "Timeout")}</span>
       </>
     );
   }
@@ -12138,13 +12146,13 @@ function formatRelativeTime(value?: string | null) {
   const normalized = value?.trim().toLowerCase();
 
   if (normalized === "demo" || normalized === "preview") {
-    return "最近";
+    return t("最近", "Recent");
   }
 
   const timestamp = connectionTimestampOf(value);
 
   if (!timestamp) {
-    return "最近";
+    return t("最近", "Recent");
   }
 
   const diffMs = Date.now() - timestamp;
@@ -12152,11 +12160,11 @@ function formatRelativeTime(value?: string | null) {
   const hour = 60 * minute;
   const day = 24 * hour;
 
-  if (diffMs < minute) return "刚刚";
-  if (diffMs < hour) return `${Math.floor(diffMs / minute).toString()} 分钟前`;
-  if (diffMs < day) return `${Math.floor(diffMs / hour).toString()} 小时前`;
-  if (diffMs < 2 * day) return "昨天";
-  return `${Math.floor(diffMs / day).toString()} 天前`;
+  if (diffMs < minute) return t("刚刚", "Just now");
+  if (diffMs < hour) return t("{0} 分钟前", "{0} min ago", Math.floor(diffMs / minute).toString());
+  if (diffMs < day) return t("{0} 小时前", "{0} hr ago", Math.floor(diffMs / hour).toString());
+  if (diffMs < 2 * day) return t("昨天", "Yesterday");
+  return t("{0} 天前", "{0} days ago", Math.floor(diffMs / day).toString());
 }
 
 function countConnectedWithinWeek(connections: ConnectionProfile[]) {
@@ -12226,8 +12234,17 @@ function nextTerminalIndexForConnection(tabs: TerminalTab[], connectionId: strin
   );
 }
 
-function terminalTabTitle(index: number) {
-  return index === 0 ? "终端" : `终端 ${index.toString()}`;
+function terminalTabTitle(tab: TerminalTab | LocalTerminalTab) {
+  if ("profileId" in tab) return tab.title;
+  if (tab.connectionStep) {
+    if (tab.connectionStep.status === "error") return t("连接失败", "Connection failed");
+    return tab.connectionStep.mode === "terminal"
+      ? t("连接准备", "Preparing connection")
+      : t("连接测试", "Test connection");
+  }
+  if (tab.containerName) return t("容器 {0}", "Container {0}", tab.containerName);
+  const index = tab.index;
+  return index === 0 ? t("终端", "Terminal") : t("终端 {0}", "Terminal {0}", index.toString());
 }
 
 function shortDockerRuntimeId(id: string) {
@@ -12279,64 +12296,64 @@ function extractTransferErrorCode(error: unknown): string | null {
 
 function transferErrorStage(code: string): string | null {
   if (code === "remote_file_upload_confirm_timeout") {
-    return "远程写入确认超时";
+    return t("远程写入确认超时", "Remote write timed out");
   }
   if (code === "remote_file_upload_confirm_failed") {
-    return "远程写入确认失败";
+    return t("远程写入确认失败", "Remote write failed");
   }
   if (
     code === "remote_sftp_subsystem_failed" ||
     code === "remote_sftp_subsystem_timeout"
   ) {
-    return "SFTP 子系统不可用";
+    return t("SFTP 子系统不可用", "SFTP unavailable");
   }
   if (
     code === "remote_sftp_connect_failed" ||
     code === "remote_sftp_connect_timeout"
   ) {
-    return "SFTP 连接失败";
+    return t("SFTP 连接失败", "SFTP connection failed");
   }
   if (
     code === "remote_sftp_channel_failed" ||
     code === "remote_sftp_init_failed" ||
     code === "remote_sftp_channel_timeout"
   ) {
-    return "SFTP 通道建立失败";
+    return t("SFTP 通道建立失败", "SFTP channel failed");
   }
   if (code === "remote_sftp_auth_timeout") {
-    return "SFTP 认证超时";
+    return t("SFTP 认证超时", "SFTP authentication timed out");
   }
   return null;
 }
 
 function transferErrorSuggestion(code: string): string | null {
   if (code === "remote_file_upload_confirm_timeout") {
-    return "远端写入响应或关闭确认超时，临时 .mxpart 文件会保留用于重试。请检查网络、远端 SFTP 服务或目录负载后重试。";
+    return t("远端写入响应或关闭确认超时，临时 .mxpart 文件会保留用于重试。请检查网络、远端 SFTP 服务或目录负载后重试。", "Timed out waiting for write or close confirmation. The .mxpart file is retained for retry. Check the network, SFTP service and directory load.");
   }
   if (code === "remote_file_upload_confirm_failed") {
-    return "远端写入确认失败，临时 .mxpart 文件可能保留在目标目录；请检查目录权限、磁盘空间和远端文件系统状态。";
+    return t("远端写入确认失败，临时 .mxpart 文件可能保留在目标目录；请检查目录权限、磁盘空间和远端文件系统状态。", "Write confirmation failed. A .mxpart file may remain. Check permissions, free space and the remote file system.");
   }
   if (
     code === "remote_sftp_subsystem_failed" ||
     code === "remote_sftp_subsystem_timeout"
   ) {
-    return "该服务器可能未启用 SFTP 子系统，请联系管理员检查 sshd_config 中的 'Subsystem sftp' 配置，或在设置中关闭相关压缩选项。";
+    return t("该服务器可能未启用 SFTP 子系统，请联系管理员检查 sshd_config 中的 'Subsystem sftp' 配置，或在设置中关闭相关压缩选项。", "SFTP may be disabled. Ask the administrator to check Subsystem sftp in sshd_config or disable the relevant compression setting.");
   }
   if (
     code === "remote_sftp_connect_failed" ||
     code === "remote_sftp_connect_timeout"
   ) {
-    return "SFTP 连接无法建立，请检查网络连通性、防火墙规则或代理设置。";
+    return t("SFTP 连接无法建立，请检查网络连通性、防火墙规则或代理设置。", "Check network connectivity, firewall rules and proxy settings.");
   }
   if (
     code === "remote_sftp_channel_failed" ||
     code === "remote_sftp_init_failed" ||
     code === "remote_sftp_channel_timeout"
   ) {
-    return "SFTP 通道无法建立，服务器可能限制了 SFTP 会话数或子系统异常，请稍后重试或联系管理员。";
+    return t("SFTP 通道无法建立，服务器可能限制了 SFTP 会话数或子系统异常，请稍后重试或联系管理员。", "The server may limit SFTP sessions or have a subsystem error. Retry later or contact the administrator.");
   }
   if (code === "remote_sftp_auth_timeout") {
-    return "SFTP 认证超时，请确认凭据有效或检查网络延迟。";
+    return t("SFTP 认证超时，请确认凭据有效或检查网络延迟。", "Check credentials and network latency.");
   }
   return null;
 }
@@ -12469,7 +12486,7 @@ function previewLocalTerminalProfiles(platform: string): LocalTerminalProfile[] 
         icon: "terminal-cmd",
         id: "cmd",
         kind: "cmd",
-        name: "命令提示符",
+        name: t("命令提示符", "Command Prompt"),
         platform,
       }),
       buildPreviewLocalTerminalProfile({
@@ -12746,7 +12763,7 @@ function compareCommandSnippets(left: CommandSnippet, right: CommandSnippet) {
 }
 
 function commandLibraryRestartMessage() {
-  return "刚更新命令片段功能后需要重启应用，重启后这里会加载片段和历史命令。";
+  return t("刚更新命令片段功能后需要重启应用，重启后这里会加载片段和历史命令。", "Restart after updating snippets to load snippets and command history.");
 }
 
 function isCommandLibraryCommandMissingError(error: unknown) {
@@ -12843,46 +12860,46 @@ function isSshConnection(
 
 function rdpStatusLabel(session: RdpSessionTab) {
   switch (session.status) {
-    case "launching": return "启动中";
-    case "embedded": return "已嵌入";
-    case "external": return session.result ? "已启动外部客户端" : "仅预览";
-    case "error": return "启动失败";
+    case "launching": return t("启动中", "Starting");
+    case "embedded": return t("已嵌入", "Embedded");
+    case "external": return session.result ? t("已启动外部客户端", "External client started") : t("仅预览", "Preview only");
+    case "error": return t("启动失败", "Launch failed");
     case "native":
       switch (session.phase) {
-        case "signing_in": return "等待登录";
-        case "ready": return "已登录";
-        case "reconnecting": return "正在重连";
-        case "stopped": return "连接已停止";
-        default: return "正在连接";
+        case "signing_in": return t("等待登录", "Waiting for sign-in");
+        case "ready": return t("已登录", "Signed in");
+        case "reconnecting": return t("正在重连", "Reconnecting");
+        case "stopped": return t("连接已停止", "Connection stopped");
+        default: return t("正在连接", "Connecting");
       }
   }
 }
 
 function rdpSessionHint(session: RdpSessionTab) {
-  if (session.status === "launching") return "正在准备远程桌面客户端…";
+  if (session.status === "launching") return t("正在准备远程桌面客户端…", "Preparing Remote Desktop…");
   if (session.status === "external" && session.result) {
-    return "请在外部客户端中登录或断开连接。关闭此标签不会关闭客户端。";
+    return t("请在外部客户端中登录或断开连接。关闭此标签不会关闭客户端。", "Sign in or disconnect in the external client. Closing this tab keeps the client open.");
   }
   if (session.status !== "native") return "";
   switch (session.phase) {
-    case "stopped": return "在远程桌面窗口中查看原因并重试。";
-    case "signing_in": return "请在远程桌面窗口中完成登录。";
-    case "ready": return "远程桌面正在独立窗口中运行。";
-    case "reconnecting": return "正在恢复原会话，请稍候。";
-    default: return "如需确认身份，请前往远程桌面窗口。";
+    case "stopped": return t("在远程桌面窗口中查看原因并重试。", "Check the Remote Desktop window and retry.");
+    case "signing_in": return t("请在远程桌面窗口中完成登录。", "Sign in in the Remote Desktop window.");
+    case "ready": return t("远程桌面正在独立窗口中运行。", "Remote Desktop is running in a separate window.");
+    case "reconnecting": return t("正在恢复原会话，请稍候。", "Restoring session…");
+    default: return t("如需确认身份，请前往远程桌面窗口。", "Verify your identity in the Remote Desktop window if prompted.");
   }
 }
 
 function rdpRenderModeLabel(mode: string) {
   switch (mode) {
     case "embedded":
-      return "嵌入式优先";
+      return t("嵌入式优先", "Prefer embedded");
     case "external":
-      return "外部客户端";
+      return t("外部客户端", "External client");
     case "custom":
-      return "自定义 runner";
+      return t("自定义 runner", "Custom client");
     default:
-      return "自动";
+      return t("自动", "Automatic");
   }
 }
 
@@ -12890,15 +12907,15 @@ function rdpDisplaySummary(
   display?: NonNullable<ConnectionProfile["rdp"]>["display"] | null,
 ) {
   if (!display) {
-    return "默认显示";
+    return t("默认显示", "Default display");
   }
   const size =
     display.mode === "fullscreen" || display.mode === "all_monitors"
       ? rdpDisplayModeLabel(display.mode)
       : `${(display.width || 1440).toString()} x ${(display.height || 900).toString()}`;
   const flags = [
-    display.dynamic_resize ? "动态尺寸" : null,
-    display.use_multimon ? "多显示器" : null,
+    display.dynamic_resize ? t("动态尺寸", "Dynamic size") : null,
+    display.use_multimon ? t("多显示器", "Multiple displays") : null,
   ].filter(Boolean);
   return [size, ...flags].join(" · ");
 }
@@ -12906,15 +12923,15 @@ function rdpDisplaySummary(
 function rdpDisplayModeLabel(mode: string) {
   switch (mode) {
     case "embedded":
-      return "嵌入";
+      return t("嵌入", "Embed");
     case "windowed":
-      return "窗口";
+      return t("窗口", "Window");
     case "fullscreen":
-      return "全屏";
+      return t("全屏", "Full screen");
     case "all_monitors":
-      return "全屏多屏";
+      return t("全屏多屏", "All displays");
     default:
-      return "默认";
+      return t("默认", "Default");
   }
 }
 
@@ -12922,26 +12939,26 @@ function rdpResourceSummary(
   resources?: NonNullable<ConnectionProfile["rdp"]>["resources"] | null,
 ) {
   if (!resources) {
-    return "默认资源";
+    return t("默认资源", "Default resources");
   }
   const enabled = [
-    resources.clipboard ? "剪贴板" : null,
-    resources.drives ? "磁盘" : null,
-    resources.printers ? "打印机" : null,
-    resources.smart_cards ? "智能卡" : null,
-    resources.audio !== "disabled" ? `音频${rdpAudioLabel(resources.audio)}` : null,
+    resources.clipboard ? t("剪贴板", "Clipboard") : null,
+    resources.drives ? t("磁盘", "Drives") : null,
+    resources.printers ? t("打印机", "Printers") : null,
+    resources.smart_cards ? t("智能卡", "Smart cards") : null,
+    resources.audio !== "disabled" ? t("音频{0}", "Audio: {0}", rdpAudioLabel(resources.audio)) : null,
   ].filter(Boolean);
-  return enabled.length ? enabled.join(" · ") : "无重定向";
+  return enabled.length ? enabled.join(" · ") : t("无重定向", "No redirection");
 }
 
 function rdpAudioLabel(mode: string) {
   if (mode === "remote") {
-    return "远端";
+    return t("远端", "Remote");
   }
   if (mode === "disabled") {
-    return "关闭";
+    return t("关闭", "Close");
   }
-  return "本机";
+  return t("本机", "Local");
 }
 
 function previewRdpLaunchForBrowser(
@@ -12985,10 +13002,10 @@ function previewRdpLaunchForBrowser(
           ? []
           : ["<generated.rdp>"];
   const warnings = [
-    "浏览器预览模式不会启动桌面 RDP 客户端。",
-    "预览内容不会包含密码，真实启动也不会通过命令行传递明文密码。",
+    t("浏览器预览模式不会启动桌面 RDP 客户端。", "Browser preview does not launch an RDP client."),
+    t("预览内容不会包含密码，真实启动也不会通过命令行传递明文密码。", "Passwords are excluded from previews and never passed as plain text on the command line."),
     config?.raw_rdp_settings?.trim()
-      ? "高级 .rdp 设置会在桌面运行时由后端校验后合并。"
+      ? t("高级 .rdp 设置会在桌面运行时由后端校验后合并。", "The desktop app validates advanced .rdp options before merging them.")
       : null,
   ].filter((item): item is string => Boolean(item));
 
@@ -12998,9 +13015,9 @@ function previewRdpLaunchForBrowser(
     executable,
     fallback_reason:
       runner === "mstsc"
-        ? "浏览器预览按 Windows 外部 runner 展示。"
+        ? t("浏览器预览按 Windows 外部 runner 展示。", "Previewing the Windows external client.")
         : runner === "macos_app"
-          ? "浏览器预览按 macOS 系统 RDP 客户端展示。"
+          ? t("浏览器预览按 macOS 系统 RDP 客户端展示。", "Previewing the macOS system RDP client.")
           : null,
     rdp_file_content:
       runner === "mstsc" || runner === "macos_app" || runner === "custom"
@@ -13089,15 +13106,15 @@ function rdpSessionFileText(session: RdpSessionTab) {
 function vncStatusLabel(status: VncSessionStatus) {
   switch (status) {
     case "launching":
-      return "启动中";
+      return t("启动中", "Starting");
     case "embedded":
-      return "内嵌画面";
+      return t("内嵌画面", "Embedded");
     case "windowed":
-      return "runner 窗口";
+      return t("runner 窗口", "Viewer window");
     case "external":
-      return "外部客户端";
+      return t("外部客户端", "External client");
     case "error":
-      return "失败";
+      return t("失败", "Failed");
     default:
       return "VNC";
   }
@@ -13106,15 +13123,15 @@ function vncStatusLabel(status: VncSessionStatus) {
 function vncRenderModeLabel(mode: string) {
   switch (mode) {
     case "embedded":
-      return "noVNC 内嵌";
+      return t("noVNC 内嵌", "Embedded noVNC");
     case "windowed":
-      return "RDP 窗口 noVNC";
+      return t("RDP 窗口 noVNC", "noVNC in RDP window");
     case "external":
-      return "外部客户端";
+      return t("外部客户端", "External client");
     case "custom":
-      return "自定义 runner";
+      return t("自定义 runner", "Custom client");
     default:
-      return "自动";
+      return t("自动", "Automatic");
   }
 }
 
@@ -13122,17 +13139,17 @@ function vncDisplaySummary(
   display?: NonNullable<ConnectionProfile["vnc"]>["display"] | null,
 ) {
   if (!display) {
-    return "默认显示";
+    return t("默认显示", "Default display");
   }
   const scale =
     display.scale_mode === "actual"
-      ? "原始尺寸"
+      ? t("原始尺寸", "Actual size")
       : display.scale_mode === "stretch"
-        ? "拉伸适配"
-        : "适应窗口";
+        ? t("拉伸适配", "Stretch")
+        : t("适应窗口", "Fit window");
   const flags = [
-    display.resize_session ? "远端自适应" : null,
-    display.clip_viewport ? "裁剪视口" : null,
+    display.resize_session ? t("远端自适应", "Resize remote desktop") : null,
+    display.clip_viewport ? t("裁剪视口", "Clip viewport") : null,
   ].filter(Boolean);
   return [scale, ...flags].join(" · ");
 }
@@ -13141,12 +13158,12 @@ function vncInputSummary(
   input?: NonNullable<ConnectionProfile["vnc"]>["input"] | null,
 ) {
   if (!input) {
-    return "默认输入";
+    return t("默认输入", "Default input");
   }
   const enabled = [
-    input.view_only ? "只看" : "键鼠",
-    input.clipboard ? "剪贴板" : null,
-    input.shared ? "共享会话" : null,
+    input.view_only ? t("只看", "View only") : t("键鼠", "Keyboard and mouse"),
+    input.clipboard ? t("剪贴板", "Clipboard") : null,
+    input.shared ? t("共享会话", "Shared session") : null,
   ].filter(Boolean);
   return enabled.join(" · ");
 }
@@ -13176,10 +13193,10 @@ function previewVncLaunchForBrowser(connection: ConnectionProfile): VncLaunchPre
         ? [config.runner.custom_args_template || "{host}::{port}"]
         : [`${connection.host}::${connection.port.toString()}`];
   const warnings = [
-    "浏览器预览模式不会创建本地 VNC 桥接。",
-    "预览内容不会包含密码，外部 VNC 客户端也不会通过命令行接收明文密码。",
+    t("浏览器预览模式不会创建本地 VNC 桥接。", "Browser preview does not create a VNC bridge."),
+    t("预览内容不会包含密码，外部 VNC 客户端也不会通过命令行接收明文密码。", "Passwords are excluded from previews and external viewer command lines."),
     config.raw_runner_args?.trim()
-      ? "高级 runner 参数会在桌面运行时由后端校验后合并。"
+      ? t("高级 runner 参数会在桌面运行时由后端校验后合并。", "The desktop app validates advanced client arguments before merging them.")
       : null,
   ].filter((item): item is string => Boolean(item));
 
@@ -13188,7 +13205,7 @@ function previewVncLaunchForBrowser(connection: ConnectionProfile): VncLaunchPre
     connection_id: connection.id,
     embedded: runner === "novnc",
     executable,
-    fallback_reason: runner === "novnc" ? null : "浏览器预览按外部 VNC runner 展示。",
+    fallback_reason: runner === "novnc" ? null : t("浏览器预览按外部 VNC runner 展示。", "Previewing the external VNC viewer."),
     render_mode: renderMode,
     runner,
     setup_hint: null,
@@ -13217,16 +13234,16 @@ function vncSessionCommandText(session: VncSessionTab) {
 
 function vncSessionPrimaryDetail(session: VncSessionTab) {
   if (session.status === "embedded") {
-    return { title: "启动方式", value: "noVNC 本地桥接" };
+    return { title: t("启动方式", "Launch method"), value: t("noVNC 本地桥接", "Local noVNC bridge") };
   }
   if (session.status === "windowed") {
-    return { title: "启动方式", value: "RDP 风格 runner host" };
+    return { title: t("启动方式", "Launch method"), value: t("RDP 风格 runner host", "RDP-style viewer") };
   }
   const command = vncSessionCommandText(session);
   if (command) {
-    return { title: "启动命令", value: command };
+    return { title: t("启动命令", "Launch command"), value: command };
   }
-  return { title: "启动状态", value: session.message || vncStatusLabel(session.status) };
+  return { title: t("启动状态", "Launch status"), value: session.message || vncStatusLabel(session.status) };
 }
 
 function quoteCommandArgForDisplay(value: string) {
@@ -13320,14 +13337,14 @@ function buildCommandHistoryScopeOptions({
       (profile) => profile.id === activeLocalTerminalTab.profileId,
     );
     addOption({
-      badge: "本地",
-      label: `当前终端（${activeProfile?.name || activeLocalTerminalTab.title}）`,
+      badge: t("本地", "Local"),
+      label: t("当前终端（{0}）", "Current terminal ({0})", activeProfile?.name || activeLocalTerminalTab.title),
       value: defaultScopeKey,
     });
   } else if (activeWorkspaceMode === "ssh" && isSshConnection(activeConnection)) {
     addOption({
       badge: "SSH",
-      label: `当前连接（${activeConnection.name}）`,
+      label: t("当前连接（{0}）", "Current connection ({0})", activeConnection.name),
       value: defaultScopeKey,
     });
   }
@@ -13347,7 +13364,7 @@ function buildCommandHistoryScopeOptions({
     .filter((profile) => !profile.hidden || profile.id === activeLocalTerminalTab?.profileId)
     .forEach((profile) => {
       addOption({
-        badge: "本地",
+        badge: t("本地", "Local"),
         label: profile.name,
         value: commandHistoryKeyForScope({
           scope_kind: "local_profile",
@@ -13357,7 +13374,7 @@ function buildCommandHistoryScopeOptions({
     });
 
   addOption({
-    label: "全部历史",
+    label: t("全部历史", "All history"),
     value: commandHistoryAllScopeKey,
   });
 
@@ -13414,7 +13431,7 @@ function buildCommandSenderTargets({
     }
     const key = commandSenderTargetKey(connectionId, selectedTab.id);
     const delivery = deliveryByKey[key];
-    const tabCountText = tabs.length > 1 ? `${tabs.length.toString()} 个子 tab` : "1 个子 tab";
+    const tabCountText = tabs.length > 1 ? t("{0} 个子 tab", "{0} subtabs", tabs.length.toString()) : t("1 个子 tab", "1 subtab");
 
     return [{
       connectionId,
@@ -13422,10 +13439,10 @@ function buildCommandSenderTargets({
       deliveryStatus: delivery?.status || "idle",
       description: connection
         ? `${formatConnectionAddress(connection)} · ${tabCountText}`
-        : `当前连接 · ${tabCountText}`,
+        : t("当前连接 · {0}", "Current connection · {0}", tabCountText),
       key,
       kind: "ssh" as const,
-      label: connection?.name || selectedTab.title,
+      label: connection?.name || terminalTabTitle(selectedTab),
       historyScope: {
         scope_kind: "ssh_connection" as const,
         scope_id: connectionId,
@@ -13433,11 +13450,11 @@ function buildCommandSenderTargets({
       sessionId: selectedTab.sessionId,
       tabId: selectedTab.id,
       tabs: tabs.map((tab) => ({
-        label: tab.title,
+        label: terminalTabTitle(tab),
         sessionId: tab.sessionId,
         tabId: tab.id,
       })),
-      tabTitle: selectedTab.title,
+      tabTitle: terminalTabTitle(selectedTab),
     }];
   });
 
@@ -13454,14 +13471,14 @@ function buildCommandSenderTargets({
     connectedLocalTabs.find((tab) => tab.id === selectedLocalTabId) || connectedLocalTabs[0];
   const profile = localTerminalProfiles.find((item) => item.id === selectedLocalTab.profileId) || null;
   const localTargetLabel = connectedLocalTabs.some((tab) => tab.source && tab.source !== "local")
-    ? "字符终端"
-    : "本地终端";
+    ? t("字符终端", "Text terminal")
+    : t("本地终端", "Local terminal");
   const key = commandSenderTargetKey(localCommandSenderTargetId, selectedLocalTab.id);
   const delivery = deliveryByKey[key];
   const tabCountText =
     connectedLocalTabs.length > 1
-      ? `${connectedLocalTabs.length.toString()} 个本地 tab`
-      : "1 个本地 tab";
+      ? t("{0} 个本地 tab", "{0} local tabs", connectedLocalTabs.length.toString())
+      : t("1 个本地 tab", "1 local tab");
 
   return [
     ...targets,
@@ -13495,12 +13512,12 @@ function commandSenderTargetKey(connectionId: string, tabId: string) {
 
 function commandSenderDeliveryLabel(status: CommandSenderDeliveryStatus) {
   if (status === "sent") {
-    return "已写入";
+    return t("已写入", "Sent");
   }
   if (status === "failed") {
-    return "发送失败";
+    return t("发送失败", "Send failed");
   }
-  return "未发送";
+  return t("未发送", "Not sent");
 }
 
 function buildAiContextBlock({
@@ -13610,20 +13627,20 @@ function previewRemoteFileContent(path: string, connectionName = "preview") {
   if (name.endsWith(".conf")) {
     return "server {\n  listen 80;\n  server_name example.local;\n}\n";
   }
-  return `# ${name}\n# ${connectionName}:${path}\n\n编辑这里的内容后可看到 dirty 状态和保存入口。\n`;
+  return t("# {0}\n# {1}:{2}\n\n编辑这里的内容后可看到 dirty 状态和保存入口。\n", "# {0}\n# {1}:{2}\n\nEdit this text to see the modified state and save action.\n", name, connectionName, path);
 }
 
 function remoteFileActionTitle(action: RemoteFileTextAction) {
-  if (action.action === "create-file") return "新建文件";
-  if (action.action === "create-directory") return "新建文件夹";
-  return "重命名";
+  if (action.action === "create-file") return t("新建文件", "New file");
+  if (action.action === "create-directory") return t("新建文件夹", "New folder");
+  return t("重命名", "Rename");
 }
 
 function remoteFileActionDescription(action: RemoteFileTextAction) {
   if (action.action === "rename") {
-    return `父目录：${remotePathParent(action.entry.path)}`;
+    return t("父目录：{0}", "Parent: {0}", remotePathParent(action.entry.path));
   }
-  return `父目录：${action.parentPath}`;
+  return t("父目录：{0}", "Parent: {0}", action.parentPath);
 }
 
 function toRemoteFileConflictPolicy(
@@ -14032,4 +14049,23 @@ function previewRemoteFileEntryMetadata(entry: RemoteFileEntry): RemoteFileEntry
     type: entry.type,
     uid: 1000,
   };
+}
+
+// These values also drive connection logic. Only translate them at the display boundary.
+function terminalStatusLabel(status: string) {
+  switch (status) {
+    case "已连接": return t(status, "Connected");
+    case "正在连接": return t(status, "Connecting");
+    case "预览": return t(status, "Preview");
+    case "正在打开": return t(status, "Opening");
+    case "连接失败": return t(status, "Connection failed");
+    case "待连接": return t(status, "Waiting to connect");
+    case "空闲": return t(status, "Idle");
+    case "终端写入失败": return t(status, "Terminal write failed");
+    case "事件监听失败": return t(status, "Event listener failed");
+    case "连接中": return t(status, "Connecting");
+    case "重新连接中": return t(status, "Reconnecting");
+    case "重新连接失败": return t(status, "Reconnect failed");
+    default: return status;
+  }
 }

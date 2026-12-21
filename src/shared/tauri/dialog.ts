@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import { open, save } from "@tauri-apps/plugin-dialog";
 
 function normalizeSelectedPaths(selected: string | string[] | null) {
@@ -10,7 +11,7 @@ function normalizeSelectedPaths(selected: string | string[] | null) {
 export async function selectLocalUploadFiles() {
   const selected = await open({
     multiple: true,
-    title: "选择上传文件",
+    title: t("选择上传文件", "Select files to upload"),
   });
   return normalizeSelectedPaths(selected);
 }
@@ -20,7 +21,7 @@ export async function selectLocalUploadDirectories() {
     directory: true,
     multiple: true,
     recursive: true,
-    title: "选择上传文件夹",
+    title: t("选择上传文件夹", "Select folder to upload"),
   });
   return normalizeSelectedPaths(selected);
 }
@@ -29,20 +30,20 @@ export async function selectLocalDownloadDirectory() {
   const selected = await open({
     directory: true,
     multiple: false,
-    title: "选择下载目录",
+    title: t("选择下载目录", "Choose download folder"),
   });
   return normalizeSelectedPaths(selected)[0] || null;
 }
 
 export async function selectAiWorkspaceDirectory() {
-  const selected = await open({ directory: true, multiple: false, title: "选择 AI 工作目录" });
+  const selected = await open({ directory: true, multiple: false, title: t("选择 AI 工作目录", "Select AI workspace") });
   return normalizeSelectedPaths(selected)[0] || null;
 }
 
 export async function selectLocalPrivateKeyFile() {
   const selected = await open({
     multiple: false,
-    title: "选择私钥文件",
+    title: t("选择私钥文件", "Select private key"),
   });
   return normalizeSelectedPaths(selected)[0] || null;
 }
@@ -53,10 +54,10 @@ export async function selectDockerLogSavePath(defaultName: string) {
     filters: [
       {
         extensions: ["log", "txt"],
-        name: "日志文件",
+        name: t("日志文件", "Log files"),
       },
     ],
-    title: "保存容器日志",
+    title: t("保存容器日志", "Save container logs"),
   });
 }
 
@@ -66,10 +67,10 @@ export async function selectConnectionTransferImportPath() {
     filters: [
       {
         extensions: ["json"],
-        name: "mXterm 连接迁移文件",
+        name: t("mXterm 连接迁移文件", "MXterm connection archive"),
       },
     ],
-    title: "选择连接迁移文件",
+    title: t("选择连接迁移文件", "Select connection archive"),
   });
   return normalizeSelectedPaths(selected)[0] || null;
 }
@@ -80,9 +81,9 @@ export async function selectConnectionTransferExportPath() {
     filters: [
       {
         extensions: ["json"],
-        name: "mXterm 连接迁移文件",
+        name: t("mXterm 连接迁移文件", "MXterm connection archive"),
       },
     ],
-    title: "导出连接",
+    title: t("导出连接", "Export connections"),
   });
 }

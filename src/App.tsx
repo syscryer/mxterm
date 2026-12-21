@@ -1,3 +1,5 @@
+import { t } from "./shared/i18n/language";
+import { useLanguage } from "./shared/i18n/useLanguage";
 import { lazy, Suspense } from "react";
 import "./styles/tokens.css";
 import "./styles/app.css";
@@ -22,11 +24,12 @@ function StartupFallback({ label }: { label: string }) {
 }
 
 export default function App() {
+  useLanguage();
   const isVncRunner = new URLSearchParams(window.location.search).get("view") === "vnc-runner";
   const Component = isVncRunner ? VncRunnerWindowApp : WorkspaceShell;
 
   return (
-    <Suspense fallback={<StartupFallback label={isVncRunner ? "正在加载 VNC 窗口..." : "正在加载工作区..."} />}>
+    <Suspense fallback={<StartupFallback label={isVncRunner ? t("正在加载 VNC 窗口...", "Loading VNC window…") : t("正在加载工作区...", "Loading workspace…")} />}>
       <Component />
     </Suspense>
   );

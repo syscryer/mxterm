@@ -1,3 +1,4 @@
+import { getLanguage, t } from "../../shared/i18n/language";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   useEffect,
@@ -36,7 +37,7 @@ export function ConnectionSearchDialog({
   const [activeIndex, setActiveIndex] = useState(0);
   const entries = useMemo(
     () => buildConnectionSearchEntries(connections, query),
-    [connections, query],
+    [getLanguage(), connections, query],
   );
   const selectedIndex = Math.min(activeIndex, Math.max(0, entries.length - 1));
   const selectedEntry = entries[selectedIndex] || null;
@@ -110,19 +111,19 @@ export function ConnectionSearchDialog({
       >
         <header className="connection-search-head">
           <div>
-            <Dialog.Title className="connection-search-title">快速打开连接</Dialog.Title>
+            <Dialog.Title className="connection-search-title">{t("快速打开连接", "Quick connect")}</Dialog.Title>
             <Dialog.Description className="sr-only">
-              按名称、地址、用户、分组或备注查找连接
+              {t("按名称、地址、用户、分组或备注查找连接", "Find a connection by name, address, user, group or notes")}
             </Dialog.Description>
           </div>
           <Dialog.Close asChild>
-            <button className="icon-button dialog-close-button" type="button" aria-label="关闭连接搜索">
+            <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭连接搜索", "Close search")}>
               <X className="ui-icon" aria-hidden="true" />
             </button>
           </Dialog.Close>
         </header>
 
-        <label className="connection-search-input-wrap" aria-label="搜索连接">
+        <label className="connection-search-input-wrap" aria-label={t("搜索连接", "Search connections")}>
           <Search className="ui-icon" aria-hidden="true" />
           <input
             ref={inputRef}
@@ -131,19 +132,19 @@ export function ConnectionSearchDialog({
             value={query}
             onChange={(event) => onQueryChange(event.currentTarget.value)}
             onKeyDown={handleInputKeyDown}
-            placeholder="搜索连接、地址、用户、备注"
+            placeholder={t("搜索连接、地址、用户、备注", "Search connections, addresses, users or notes")}
           />
         </label>
 
         <div className="connection-search-section-title">
-          <span>{hasQuery ? "搜索结果" : "最近连接"}</span>
+          <span>{hasQuery ? t("搜索结果", "Results") : t("最近连接", "Recent connections")}</span>
           <small>{entries.length.toString()}</small>
         </div>
 
-        <div className="connection-search-results" role="listbox" aria-label="连接搜索结果">
+        <div className="connection-search-results" role="listbox" aria-label={t("连接搜索结果", "Connection results")}>
           {entries.length === 0 ? (
             <p className="connection-search-empty">
-              {hasQuery ? "没有匹配的连接" : "暂无可打开的连接"}
+              {hasQuery ? t("没有匹配的连接", "No matching connections") : t("暂无可打开的连接", "No connections available")}
             </p>
           ) : null}
 
@@ -167,9 +168,9 @@ export function ConnectionSearchDialog({
                   <small>{entry.address}</small>
                 </span>
                 <span className="connection-search-result-side">
-                  {current ? <span className="connection-search-badge">当前</span> : null}
+                  {current ? <span className="connection-search-badge">{t("当前", "Current")}</span> : null}
                   {connection.is_favorite ? (
-                    <span className="connection-search-badge icon" aria-label="收藏">
+                    <span className="connection-search-badge icon" aria-label={t("收藏", "Favorites")}>
                       <Star className="ui-icon" aria-hidden="true" />
                     </span>
                   ) : null}

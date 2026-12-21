@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import ts from "typescript";
-
-const source = readFileSync(new URL("../src/features/ai/aiFileActivity.ts", import.meta.url), "utf8");
-const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
-const { getFileActivity, fileActivityLabel, splitActivityPath } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString("base64")}`);
+import { getFileActivity, fileActivityLabel, splitActivityPath } from "../src/features/ai/aiFileActivity.ts";
 
 test("resolved metadata wins over request parameters and preserves actual counts", () => {
   const call = { name: "apply_file_change", arguments: '{"path":"wrong.txt","change_id":"internal-id"}', file_activity: { path: "/tmp/demo.txt", operation: "create", added_lines: 2, removed_lines: 0 } };

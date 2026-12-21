@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import { useMemo, useState } from "react";
 import {
@@ -144,37 +145,37 @@ export function CommandLibraryPanel({
             </span>
             <code title={snippet.command}>{firstCommandLine(snippet.command)}</code>
             <small>
-              使用 {snippet.use_count.toString()} 次 ·{" "}
+              {t("使用", "Used ")} {snippet.use_count.toString()} {t("次 ·", " times ·")}{" "}
               {formatCommandLibraryTime(snippet.last_used_at || snippet.updated_at)}
               {snippet.description ? ` · ${snippet.description}` : ""}
             </small>
           </div>
           <div className="command-library-row-actions">
-            <Tooltip label="复制命令">
+            <Tooltip label={t("复制命令", "Copy command")}>
               <button
                 className="command-library-icon-button"
                 type="button"
-                aria-label={`复制片段 ${snippet.title}`}
+                aria-label={t("复制片段 {0}", "Copy snippet {0}", snippet.title)}
                 onClick={() => onCopySnippet(snippet)}
               >
                 <Copy className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="插入到命令操作台">
+            <Tooltip label={t("插入到命令操作台", "Insert into command bar")}>
               <button
                 className="command-library-icon-button"
                 type="button"
-                aria-label={`插入片段 ${snippet.title}`}
+                aria-label={t("插入片段 {0}", "Insert snippet {0}", snippet.title)}
                 onClick={() => onInsertSnippet(snippet)}
               >
                 <CornerDownLeft className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="发送到终端">
+            <Tooltip label={t("发送到终端", "Send to terminal")}>
               <button
                 className="command-library-icon-button primary"
                 type="button"
-                aria-label={`发送片段 ${snippet.title} 到终端`}
+                aria-label={t("发送片段 {0} 到终端", "Send snippet {0} to terminal", snippet.title)}
                 disabled={disabled}
                 onClick={() => onRunSnippet(snippet)}
               >
@@ -188,11 +189,11 @@ export function CommandLibraryPanel({
         <ContextMenu.Content className="context-menu-content">
           <ContextMenu.Item className="context-menu-item" onSelect={() => onCopySnippet(snippet)}>
             <Copy className="ui-icon" aria-hidden="true" />
-            <span>复制命令</span>
+            <span>{t("复制命令", "Copy command")}</span>
           </ContextMenu.Item>
           <ContextMenu.Item className="context-menu-item" onSelect={() => onInsertSnippet(snippet)}>
             <CornerDownLeft className="ui-icon" aria-hidden="true" />
-            <span>插入到命令操作台</span>
+            <span>{t("插入到命令操作台", "Insert into command bar")}</span>
           </ContextMenu.Item>
           <ContextMenu.Item
             className="context-menu-item"
@@ -200,7 +201,7 @@ export function CommandLibraryPanel({
             onSelect={() => onRunSnippet(snippet)}
           >
             <Play className="ui-icon" aria-hidden="true" />
-            <span>发送到终端</span>
+            <span>{t("发送到终端", "Send to terminal")}</span>
           </ContextMenu.Item>
           <ContextMenu.Separator className="context-menu-separator" />
           <ContextMenu.Item
@@ -209,7 +210,7 @@ export function CommandLibraryPanel({
             onSelect={() => onEditSnippet(snippet)}
           >
             <Pencil className="ui-icon" aria-hidden="true" />
-            <span>编辑片段</span>
+            <span>{t("编辑片段", "Edit snippet")}</span>
           </ContextMenu.Item>
           <ContextMenu.Item
             className="context-menu-item danger"
@@ -217,7 +218,7 @@ export function CommandLibraryPanel({
             onSelect={() => onDeleteSnippet(snippet)}
           >
             <Trash2 className="ui-icon" aria-hidden="true" />
-            <span>删除片段</span>
+            <span>{t("删除片段", "Delete snippet")}</span>
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu.Portal>
@@ -240,26 +241,26 @@ export function CommandLibraryPanel({
   }));
 
   return (
-    <section className="command-library-tool" aria-label="命令">
+    <section className="command-library-tool" aria-label={t("命令", "Commands")}>
       <header className="command-library-tool-head">
         <div className="command-library-tool-title">
-          <strong>命令</strong>
-          <span>{mode === "snippets" ? "片段按文件夹分组管理" : "主动发送与可选终端输入历史"}</span>
+          <strong>{t("命令", "Commands")}</strong>
+          <span>{mode === "snippets" ? t("片段按文件夹分组管理", "Organize snippets in folders") : t("主动发送与可选终端输入历史", "Sent commands and optional terminal history")}</span>
         </div>
-        <div className="command-library-mode-tabs" aria-label="命令视图">
+        <div className="command-library-mode-tabs" aria-label={t("命令视图", "Command view")}>
           <button
             className={mode === "snippets" ? "active" : ""}
             type="button"
             onClick={() => setMode("snippets")}
           >
-            片段
+            {t("片段", "Snippets")}
           </button>
           <button
             className={mode === "history" ? "active" : ""}
             type="button"
             onClick={() => setMode("history")}
           >
-            历史
+            {t("历史", "History")}
           </button>
         </div>
       </header>
@@ -268,15 +269,15 @@ export function CommandLibraryPanel({
         <label className="command-library-search">
           <Search className="ui-icon" aria-hidden="true" />
           <input
-            aria-label="搜索命令"
-            placeholder={mode === "snippets" ? "搜索片段名称、命令、说明" : "搜索历史命令"}
+            aria-label={t("搜索命令", "Search commands")}
+            placeholder={mode === "snippets" ? t("搜索片段名称、命令、说明", "Search name, command or description") : t("搜索历史命令", "Search history")}
             spellCheck={false}
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </label>
         <span className="command-library-count">
-          {loading ? "加载中" : `${visibleCount.toString()} 条`}
+          {loading ? t("加载中", "Loading") : t("{0} 条", "{0} items", visibleCount.toString())}
         </span>
       </div>
 
@@ -288,9 +289,9 @@ export function CommandLibraryPanel({
 
       {mode === "snippets" ? (
         <div className="command-library-snippet-workbench">
-          <div className="command-library-snippet-list" aria-label="命令片段">
+          <div className="command-library-snippet-list" aria-label={t("命令片段", "Command snippets")}>
             <div className="command-library-list-head">
-              <span>片段库</span>
+              <span>{t("片段库", "Library")}</span>
               <div className="command-library-list-actions">
                 <button
                   className="command-library-mini-button primary"
@@ -299,7 +300,7 @@ export function CommandLibraryPanel({
                   onClick={() => onCreateSnippet()}
                 >
                   <Plus className="ui-icon" aria-hidden="true" />
-                  <span>命令</span>
+                  <span>{t("命令", "Snippet")}</span>
                 </button>
                 <button
                   className="command-library-mini-button"
@@ -308,18 +309,18 @@ export function CommandLibraryPanel({
                   onClick={onCreateGroup}
                 >
                   <FolderPlus className="ui-icon" aria-hidden="true" />
-                  <span>分组</span>
+                  <span>{t("分组", "Group")}</span>
                 </button>
               </div>
             </div>
             {!hasSnippetTreeRows ? (
               <p className="command-library-empty">
-                {loading ? "正在加载命令片段..." : "暂无匹配片段。"}
+                {loading ? t("正在加载命令片段...", "Loading snippets…") : t("暂无匹配片段。", "No matching snippets.")}
               </p>
             ) : (
               <div className="command-library-snippet-tree">
                 {snippetTree.rootSnippets.length > 0 ? (
-                  <div className="command-library-snippet-root" aria-label={rootSnippetGroupLabel}>
+                  <div className="command-library-snippet-root" aria-label={t(rootSnippetGroupLabel, "Root")}>
                     {snippetTree.rootSnippets.map((snippet) => renderSnippetRow(snippet))}
                   </div>
                 ) : null}
@@ -360,7 +361,7 @@ export function CommandLibraryPanel({
                             onSelect={() => onCreateSnippet(group.name)}
                           >
                             <Plus className="ui-icon" aria-hidden="true" />
-                            <span>新建命令到此分组</span>
+                            <span>{t("新建命令到此分组", "New command in this group")}</span>
                           </ContextMenu.Item>
                           <ContextMenu.Item
                             className="context-menu-item"
@@ -368,7 +369,7 @@ export function CommandLibraryPanel({
                             onSelect={() => onRenameGroup(group.name)}
                           >
                             <Pencil className="ui-icon" aria-hidden="true" />
-                            <span>重命名分组</span>
+                            <span>{t("重命名分组", "Rename group")}</span>
                           </ContextMenu.Item>
                           <ContextMenu.Separator className="context-menu-separator" />
                           <ContextMenu.Item
@@ -377,7 +378,7 @@ export function CommandLibraryPanel({
                             onSelect={() => onDeleteGroup(group.name)}
                           >
                             <Trash2 className="ui-icon" aria-hidden="true" />
-                            <span>删除分组</span>
+                            <span>{t("删除分组", "Delete group")}</span>
                           </ContextMenu.Item>
                         </ContextMenu.Content>
                       </ContextMenu.Portal>
@@ -385,7 +386,7 @@ export function CommandLibraryPanel({
                     {collapsedGroups.has(group.name) ? null : (
                       <div className="command-library-snippet-children">
                         {group.snippets.length === 0 ? (
-                          <p className="command-library-group-empty">空分组</p>
+                          <p className="command-library-group-empty">{t("空分组", "Empty group")}</p>
                         ) : (
                           group.snippets.map((snippet) => renderSnippetRow(snippet, true))
                         )}
@@ -402,7 +403,7 @@ export function CommandLibraryPanel({
           <div className="command-library-list-head">
             <div className="command-library-list-actions">
               <AppSelect
-                ariaLabel="历史范围"
+                ariaLabel={t("历史范围", "History scope")}
                 className="command-library-scope-select"
                 menuMinWidth={190}
                 options={scopeSelectOptions}
@@ -416,13 +417,13 @@ export function CommandLibraryPanel({
                 onClick={onClearHistory}
               >
                 <Trash2 className="ui-icon" aria-hidden="true" />
-                <span>清空全部</span>
+                <span>{t("清空全部", "Clear all")}</span>
               </button>
             </div>
           </div>
           {filteredHistoryEntries.length === 0 ? (
             <p className="command-library-empty">
-              {loading ? "正在加载历史命令..." : "暂无匹配历史。"}
+              {loading ? t("正在加载历史命令...", "Loading history…") : t("暂无匹配历史。", "No matching commands.")}
             </p>
           ) : (
             <div className="command-library-history-list">
@@ -441,35 +442,35 @@ export function CommandLibraryPanel({
                             {historySourceLabel(entry.source)}
                           </em>
                           <Clock3 className="ui-icon" aria-hidden="true" />
-                          使用 {entry.use_count.toString()} 次 · {formatCommandLibraryTime(entry.last_used_at)}
+                          {t("使用", "Used ")} {entry.use_count.toString()} {t("次 ·", " times ·")} {formatCommandLibraryTime(entry.last_used_at)}
                         </span>
                       </div>
                       <div className="command-library-history-actions">
-                        <Tooltip label="复制命令">
+                        <Tooltip label={t("复制命令", "Copy command")}>
                           <button
                             className="command-library-icon-button"
                             type="button"
-                            aria-label="复制历史命令"
+                            aria-label={t("复制历史命令", "Copy command from history")}
                             onClick={() => onCopyHistory(entry)}
                           >
                             <Copy className="ui-icon" aria-hidden="true" />
                           </button>
                         </Tooltip>
-                        <Tooltip label="插入到命令操作台">
+                        <Tooltip label={t("插入到命令操作台", "Insert into command bar")}>
                           <button
                             className="command-library-icon-button"
                             type="button"
-                            aria-label="插入历史命令"
+                            aria-label={t("插入历史命令", "Insert command from history")}
                             onClick={() => onInsertHistory(entry)}
                           >
                             <CornerDownLeft className="ui-icon" aria-hidden="true" />
                           </button>
                         </Tooltip>
-                        <Tooltip label="发送到终端">
+                        <Tooltip label={t("发送到终端", "Send to terminal")}>
                           <button
                             className="command-library-icon-button primary"
                             type="button"
-                            aria-label="发送历史命令到终端"
+                            aria-label={t("发送历史命令到终端", "Send command to terminal")}
                             disabled={disabled}
                             onClick={() => onRunHistory(entry)}
                           >
@@ -483,11 +484,11 @@ export function CommandLibraryPanel({
                     <ContextMenu.Content className="context-menu-content">
                       <ContextMenu.Item className="context-menu-item" onSelect={() => onCopyHistory(entry)}>
                         <Copy className="ui-icon" aria-hidden="true" />
-                        <span>复制命令</span>
+                        <span>{t("复制命令", "Copy command")}</span>
                       </ContextMenu.Item>
                       <ContextMenu.Item className="context-menu-item" onSelect={() => onInsertHistory(entry)}>
                         <CornerDownLeft className="ui-icon" aria-hidden="true" />
-                        <span>插入到命令操作台</span>
+                        <span>{t("插入到命令操作台", "Insert into command bar")}</span>
                       </ContextMenu.Item>
                       <ContextMenu.Item
                         className="context-menu-item"
@@ -495,7 +496,7 @@ export function CommandLibraryPanel({
                         onSelect={() => onRunHistory(entry)}
                       >
                         <Play className="ui-icon" aria-hidden="true" />
-                        <span>发送到终端</span>
+                        <span>{t("发送到终端", "Send to terminal")}</span>
                       </ContextMenu.Item>
                       <ContextMenu.Separator className="context-menu-separator" />
                       <ContextMenu.Item
@@ -504,7 +505,7 @@ export function CommandLibraryPanel({
                         onSelect={() => onHistoryToSnippet(entry)}
                       >
                         <Plus className="ui-icon" aria-hidden="true" />
-                        <span>存为片段</span>
+                        <span>{t("存为片段", "Save as snippet")}</span>
                       </ContextMenu.Item>
                       <ContextMenu.Item
                         className="context-menu-item danger"
@@ -512,7 +513,7 @@ export function CommandLibraryPanel({
                         onSelect={() => onDeleteHistory(entry)}
                       >
                         <Trash2 className="ui-icon" aria-hidden="true" />
-                        <span>删除历史命令</span>
+                        <span>{t("删除历史命令", "Delete command from history")}</span>
                       </ContextMenu.Item>
                     </ContextMenu.Content>
                   </ContextMenu.Portal>
@@ -588,7 +589,7 @@ function historyMatchesQuery(entry: CommandHistoryEntry, normalizedQuery: string
 }
 
 function historySourceLabel(source: CommandHistoryEntry["source"]) {
-  return source === "terminal_input" ? "终端" : "发送";
+  return source === "terminal_input" ? t("终端", "Terminal") : t("发送", "Send");
 }
 
 function firstCommandLine(command: string) {

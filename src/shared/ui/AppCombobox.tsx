@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../i18n/language";
 import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer";
 import { ChevronDown, Check } from "lucide-react";
 import {
@@ -49,10 +50,10 @@ export function AppCombobox<T extends string>({
   ariaLabel,
   className,
   disabled = false,
-  emptyText = "没有匹配项",
+  emptyText = t("没有匹配项", "No matches"),
   menuMinWidth,
   options,
-  placeholder = "请输入或选择",
+  placeholder = t("请输入或选择", "Type or select"),
   spellCheck = false,
   value,
   onChange,
@@ -73,7 +74,7 @@ export function AppCombobox<T extends string>({
       const haystack = `${option.value}\n${option.searchText || ""}`.toLowerCase();
       return haystack.includes(keyword);
     });
-  }, [options, value]);
+  }, [getLanguage(), options, value]);
 
   const selectedIndex = Math.max(
     0,
@@ -236,7 +237,7 @@ export function AppCombobox<T extends string>({
         <button
           className="app-combobox-toggle"
           type="button"
-          aria-label={open ? "收起候选项" : "展开候选项"}
+          aria-label={open ? t("收起候选项", "Collapse options") : t("展开候选项", "Expand options")}
           aria-expanded={open}
           disabled={disabled || options.length === 0}
           onClick={() => {

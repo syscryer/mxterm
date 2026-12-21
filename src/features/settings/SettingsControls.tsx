@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import type { ReactNode } from "react";
 import { Minus, Plus, type LucideIcon } from "lucide-react";
 
@@ -89,7 +90,7 @@ export function Stepper<T extends number>({
     <div className="settings-stepper">
       <button
         type="button"
-        aria-label="减小"
+        aria-label={t("减小", "Decrease")}
         disabled={!canDecrease}
         onClick={() => {
           if (canDecrease) {
@@ -102,7 +103,7 @@ export function Stepper<T extends number>({
       <span>{value.toString()}</span>
       <button
         type="button"
-        aria-label="增大"
+        aria-label={t("增大", "Increase")}
         disabled={!canIncrease}
         onClick={() => {
           if (canIncrease) {

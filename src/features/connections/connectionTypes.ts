@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language.ts";
 export type ConnectionAuthKind = "password" | "private_key";
 export type ConnectionCredentialMode = "saved" | "inline" | "prompt";
 export type ConnectionJumpKind = "none" | "ssh_jump";
@@ -672,11 +673,11 @@ export function formatRdpRunnerKind(runner?: RdpRunnerKind | null) {
     case "freerdp":
       return "FreeRDP";
     case "macos_app":
-      return "macOS 系统 RDP 客户端";
+      return t("macOS 系统 RDP 客户端", "macOS RDP client");
     case "custom":
-      return "自定义 RDP 客户端";
+      return t("自定义 RDP 客户端", "Custom RDP client");
     default:
-      return "自动选择";
+      return t("自动选择", "Automatic");
   }
 }
 
@@ -694,28 +695,28 @@ export function defaultRdpExternalRunnerForPlatform(
 
 export function rdpExternalModeLabelForPlatform(platform?: RdpPlatform | string | null) {
   if (platform === "macos") {
-    return "系统 RDP 客户端";
+    return t("系统 RDP 客户端", "System RDP client");
   }
   if (platform === "linux") {
     return "FreeRDP";
   }
-  return "mstsc.exe 模式";
+  return t("mstsc.exe 模式", "mstsc.exe");
 }
 
 export function rdpExternalModeNoteForPlatform(platform?: RdpPlatform | string | null) {
   if (platform === "macos") {
-    return "系统 RDP 客户端模式会通过 Windows App / Microsoft Remote Desktop 打开 .rdp 文件，适合需要官方客户端兼容行为的场景。";
+    return t("系统 RDP 客户端模式会通过 Windows App / Microsoft Remote Desktop 打开 .rdp 文件，适合需要官方客户端兼容行为的场景。", "Open .rdp files with Windows App or Microsoft Remote Desktop for official client compatibility.");
   }
   if (platform === "linux") {
-    return "FreeRDP 模式会通过系统 FreeRDP 客户端打开，适合需要外部客户端兼容行为的场景。";
+    return t("FreeRDP 模式会通过系统 FreeRDP 客户端打开，适合需要外部客户端兼容行为的场景。", "Use the system FreeRDP client for external client compatibility.");
   }
-  return "mstsc.exe 模式会通过系统远程桌面客户端打开，适合需要系统客户端兼容行为的场景。";
+  return t("mstsc.exe 模式会通过系统远程桌面客户端打开，适合需要系统客户端兼容行为的场景。", "Use the Windows Remote Desktop client for system compatibility.");
 }
 
 export function formatVncRunnerKind(runner?: VncRunnerKind | null) {
   switch (runner) {
     case "novnc":
-      return "noVNC 内嵌";
+      return t("noVNC 内嵌", "Embedded noVNC");
     case "vncviewer":
       return "VNC Viewer";
     case "tigervnc":
@@ -723,8 +724,8 @@ export function formatVncRunnerKind(runner?: VncRunnerKind | null) {
     case "realvnc":
       return "RealVNC";
     case "custom":
-      return "自定义 VNC 客户端";
+      return t("自定义 VNC 客户端", "Custom VNC client");
     default:
-      return "自动选择";
+      return t("自动选择", "Automatic");
   }
 }

@@ -1,3 +1,5 @@
+import { t } from "../../shared/i18n/language";
+import { useLanguage } from "../../shared/i18n/useLanguage";
 import {
   ArrowUp,
   ChevronDown,
@@ -212,6 +214,7 @@ function RemoteFilePanelComponent({
   terminalPath,
   toolsPanel,
 }: RemoteFilePanelProps) {
+  useLanguage();
   const connectionId = connection?.id || null;
   const terminalDirectory = terminalPath ? normalizeRemotePath(terminalPath) : null;
   const initialStateRef = useRef<RemoteFilePanelStateSnapshot | null>(
@@ -445,7 +448,7 @@ function RemoteFilePanelComponent({
     return (
       <aside
         className="tool-pane is-hidden"
-        aria-label="右侧工具面板"
+        aria-label={t("右侧工具面板", "Right tool panel")}
         aria-hidden="true"
         data-remote-file-panel-placeholder="true"
       />
@@ -453,7 +456,7 @@ function RemoteFilePanelComponent({
   }
 
   return (
-    <aside className={`tool-pane ${active ? "" : "is-hidden"}`} aria-label="右侧工具面板" aria-hidden={!active}>
+    <aside className={`tool-pane ${active ? "" : "is-hidden"}`} aria-label={t("右侧工具面板", "Right tool panel")} aria-hidden={!active}>
       <ToolPanelTabs
         activeTool={effectiveActiveTool}
         availableTools={visibleTools}
@@ -461,17 +464,17 @@ function RemoteFilePanelComponent({
         onToggleRightPane={onToggleRightPane}
       />
       <div className="tool-panel-slot" hidden={effectiveActiveTool !== "tools"}>
-        {toolsPanel || <p className="file-panel-empty">打开一个 SSH 会话后显示工具。</p>}
+        {toolsPanel || <p className="file-panel-empty">{t("打开一个 SSH 会话后显示工具。", "Open an SSH session to see tools.")}</p>}
       </div>
       <div className="tool-panel-slot" hidden={effectiveActiveTool !== "ai"}>
-        {aiPanel || <p className="file-panel-empty">正在加载 AI 面板...</p>}
+        {aiPanel || <p className="file-panel-empty">{t("正在加载 AI 面板...", "Loading AI panel…")}</p>}
       </div>
       {effectiveActiveTool === "monitor" ? (
         <div className="monitor-tool-body">
-          {monitorPanel || <p className="file-panel-empty">打开一个 SSH 会话后显示监控。</p>}
+          {monitorPanel || <p className="file-panel-empty">{t("打开一个 SSH 会话后显示监控。", "Open an SSH session to view monitoring.")}</p>}
         </div>
       ) : effectiveActiveTool === "commands" ? (
-        commandPanel || <p className="file-panel-empty">还没有命令片段。</p>
+        commandPanel || <p className="file-panel-empty">{t("还没有命令片段。", "No snippets yet.")}</p>
       ) : effectiveActiveTool === "files" ? (
         <>
           <FilePanelShell
@@ -497,7 +500,7 @@ function RemoteFilePanelComponent({
             onUploadFile={connection ? onUploadFile : undefined}
           >
             {!connection ? (
-              <p className="file-panel-empty">打开一个 SSH 会话后显示远程文件。</p>
+              <p className="file-panel-empty">{t("打开一个 SSH 会话后显示远程文件。", "Open an SSH session to browse remote files.")}</p>
             ) : (
               <>
                 {error ? <p className="file-panel-error">{error}</p> : null}
@@ -506,8 +509,8 @@ function RemoteFilePanelComponent({
                     className={`file-list ${effectiveDropTargetPath === activeDirectoryPath ? "is-drop-target" : ""}`}
                     data-remote-file-drop-target={activeDirectoryPath}
                   >
-                    <section className="remote-file-tree" aria-label="远程文件树">
-                      <p className="file-panel-empty">正在恢复文件视图...</p>
+                    <section className="remote-file-tree" aria-label={t("远程文件树", "Remote file tree")}>
+                      <p className="file-panel-empty">{t("正在恢复文件视图...", "Restoring file view…")}</p>
                     </section>
                   </div>
                 ) : (
@@ -525,13 +528,13 @@ function RemoteFilePanelComponent({
                         onDragOver={(event) => handleLocalDragOver(event, activeDirectoryPath)}
                         onDrop={(event) => handleDropUpload(event, activeDirectoryPath)}
                       >
-                        <section className="remote-file-tree" aria-label="远程文件树">
+                        <section className="remote-file-tree" aria-label={t("远程文件树", "Remote file tree")}>
                           {entries.length ? (
                             renderRows()
                           ) : showCurrentPathLoading ? (
-                            <p className="file-panel-empty">读取目录中...</p>
+                            <p className="file-panel-empty">{t("读取目录中...", "Reading directory…")}</p>
                           ) : isCurrentPathLoading ? null : (
-                            <p className="file-panel-empty">当前目录为空。</p>
+                            <p className="file-panel-empty">{t("当前目录为空。", "This folder is empty.")}</p>
                           )}
                         </section>
                       </div>
@@ -649,7 +652,7 @@ function RemoteFilePanelComponent({
           return;
         }
         const nextState: RemoteFileInfoState = {
-          error: "属性读取失败，请刷新后重试。",
+          error: t("属性读取失败，请刷新后重试。", "Could not read properties. Refresh to retry."),
           status: "error",
         };
         remoteFileMetadataCacheRef.current.set(candidate.cacheKey, nextState);
@@ -959,7 +962,7 @@ function RemoteFilePanelComponent({
       if (empty) {
         rendered.push(
           <div className="remote-file-empty-row" key={`empty-${entry.path}`} style={{ paddingLeft: `${38 + depth * 16}px` }}>
-            空文件夹
+            {t("空文件夹", "Empty folder")}
           </div>,
         );
         continue;
@@ -1090,33 +1093,33 @@ function RemoteFilePanelComponent({
       <>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onOpenFile?.(entry)}>
           <FileText className="ui-icon" aria-hidden="true" />
-          打开
+          {t("打开", "Open")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onDownloadEntry?.(entry)}>
           <Download className="ui-icon" aria-hidden="true" />
-          下载
+          {t("下载", "Download")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onUploadFile?.(parentPath)}>
           <Upload className="ui-icon" aria-hidden="true" />
-          上传文件
+          {t("上传文件", "Upload files")}
         </ContextMenu.Item>
         <ContextMenu.Separator className="context-menu-separator" />
         <ContextMenu.Item className="context-menu-item" onSelect={() => onRenameEntry?.(entry)}>
           <Pencil className="ui-icon" aria-hidden="true" />
-          重命名
+          {t("重命名", "Rename")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onCopyPath?.(entry.path)}>
           <Clipboard className="ui-icon" aria-hidden="true" />
-          复制绝对路径
+          {t("复制绝对路径", "Copy absolute path")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onShowProperties?.(entry)}>
           <Info className="ui-icon" aria-hidden="true" />
-          查看属性
+          {t("查看属性", "Properties")}
         </ContextMenu.Item>
         <ContextMenu.Separator className="context-menu-separator" />
         <ContextMenu.Item className="context-menu-item danger" onSelect={() => onDeleteEntry?.(entry)}>
           <Trash2 className="ui-icon" aria-hidden="true" />
-          删除
+          {t("删除", "Delete")}
         </ContextMenu.Item>
       </>
     );
@@ -1138,45 +1141,45 @@ function RemoteFilePanelComponent({
           }}
         >
           <RefreshCw className="ui-icon" aria-hidden="true" />
-          刷新
+          {t("刷新", "Refresh")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onUploadFile?.(entry.path)}>
           <Upload className="ui-icon" aria-hidden="true" />
-          上传文件
+          {t("上传文件", "Upload files")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onUploadDirectory?.(entry.path)}>
           <Upload className="ui-icon" aria-hidden="true" />
-          上传文件夹
+          {t("上传文件夹", "Upload folder")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onCreateFile?.(entry.path)}>
           <FilePlus className="ui-icon" aria-hidden="true" />
-          新建文件
+          {t("新建文件", "New file")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onCreateDirectory?.(entry.path)}>
           <FolderPlus className="ui-icon" aria-hidden="true" />
-          新建文件夹
+          {t("新建文件夹", "New folder")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onDownloadEntry?.(entry)}>
           <Download className="ui-icon" aria-hidden="true" />
-          下载目录
+          {t("下载目录", "Download folder")}
         </ContextMenu.Item>
         <ContextMenu.Separator className="context-menu-separator" />
         <ContextMenu.Item className="context-menu-item" onSelect={() => onRenameEntry?.(entry)}>
           <Pencil className="ui-icon" aria-hidden="true" />
-          重命名
+          {t("重命名", "Rename")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onCopyPath?.(entry.path)}>
           <Clipboard className="ui-icon" aria-hidden="true" />
-          复制绝对路径
+          {t("复制绝对路径", "Copy absolute path")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onShowProperties?.(entry)}>
           <Info className="ui-icon" aria-hidden="true" />
-          查看属性
+          {t("查看属性", "Properties")}
         </ContextMenu.Item>
         <ContextMenu.Separator className="context-menu-separator" />
         <ContextMenu.Item className="context-menu-item danger" onSelect={() => onDeleteEntry?.(entry)}>
           <Trash2 className="ui-icon" aria-hidden="true" />
-          删除
+          {t("删除", "Delete")}
         </ContextMenu.Item>
       </>
     );
@@ -1190,15 +1193,15 @@ function RemoteFilePanelComponent({
       <>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onDownloadEntries?.(entries)}>
           <Download className="ui-icon" aria-hidden="true" />
-          下载所选 {entries.length.toString()} 项
+          {t("下载所选", "Download selected")} {entries.length.toString()} {t("项", " items")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item danger" onSelect={() => onDeleteEntries?.(entries)}>
           <Trash2 className="ui-icon" aria-hidden="true" />
-          删除所选 {entries.length.toString()} 项
+          {t("删除所选", "Delete selected")} {entries.length.toString()} {t("项", " items")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={clearSelection}>
           <X className="ui-icon" aria-hidden="true" />
-          清空选择
+          {t("清空选择", "Clear selection")}
         </ContextMenu.Item>
       </>
     );
@@ -1209,32 +1212,32 @@ function RemoteFilePanelComponent({
       <>
         <ContextMenu.Item className="context-menu-item" onSelect={() => void loadDirectory(activeDirectoryPath, true)}>
           <RefreshCw className="ui-icon" aria-hidden="true" />
-          刷新当前目录
+          {t("刷新当前目录", "Refresh folder")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onUploadFile?.(activeDirectoryPath)}>
           <Upload className="ui-icon" aria-hidden="true" />
-          上传文件
+          {t("上传文件", "Upload files")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onUploadDirectory?.(activeDirectoryPath)}>
           <Upload className="ui-icon" aria-hidden="true" />
-          上传文件夹
+          {t("上传文件夹", "Upload folder")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onCreateFile?.(activeDirectoryPath)}>
           <FilePlus className="ui-icon" aria-hidden="true" />
-          新建文件
+          {t("新建文件", "New file")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onCreateDirectory?.(activeDirectoryPath)}>
           <FolderPlus className="ui-icon" aria-hidden="true" />
-          新建文件夹
+          {t("新建文件夹", "New folder")}
         </ContextMenu.Item>
         <ContextMenu.Item className="context-menu-item" onSelect={() => onDownloadEntry?.(currentDirectoryEntry())}>
           <Download className="ui-icon" aria-hidden="true" />
-          下载当前目录
+          {t("下载当前目录", "Download current folder")}
         </ContextMenu.Item>
         <ContextMenu.Separator className="context-menu-separator" />
         <ContextMenu.Item className="context-menu-item" onSelect={() => onCopyPath?.(activeDirectoryPath)}>
           <Clipboard className="ui-icon" aria-hidden="true" />
-          复制当前路径
+          {t("复制当前路径", "Copy current path")}
         </ContextMenu.Item>
       </>
     );
@@ -1384,11 +1387,11 @@ function FilePanelShell({
     <>
       <div className="file-panel-toolbar">
         <div className="file-panel-path-row">
-          <Tooltip label={canNavigateToParent ? "上一级" : "已在根目录"}>
+          <Tooltip label={canNavigateToParent ? t("上一级", "Up") : t("已在根目录", "Already at root")}>
             <button
               className="mini-action"
               type="button"
-              aria-label="打开上一级文件夹"
+              aria-label={t("打开上一级文件夹", "Open parent folder")}
               disabled={disabled || !canNavigateToParent}
               onClick={() => onPathSubmit(parentPath)}
             >
@@ -1402,18 +1405,18 @@ function FilePanelShell({
               spellCheck={false}
               title={path}
               value={pathInput}
-              aria-label="远程路径"
+              aria-label={t("远程路径", "Remote path")}
               onChange={(event) => setPathInput(event.target.value)}
             />
           </form>
         </div>
-        <div className="file-panel-actions" aria-label="文件工具栏">
+        <div className="file-panel-actions" aria-label={t("文件工具栏", "File toolbar")}>
           <div className="file-panel-action-group">
             <Tooltip label={terminalLocateLabel}>
               <button
                 className={`mini-action ${isAtTerminalPath ? "active" : ""}`}
                 type="button"
-                aria-label="定位到当前终端目录"
+                aria-label={t("定位到当前终端目录", "Go to terminal directory")}
                 disabled={disabled || !canLocateTerminalDirectory}
                 title={terminalLocateLabel}
                 onClick={onLocateTerminalDirectory}
@@ -1421,11 +1424,11 @@ function FilePanelShell({
                 <Crosshair className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label={showHidden ? "隐藏点文件" : "显示点文件"}>
+            <Tooltip label={showHidden ? t("隐藏点文件", "Hide dotfiles") : t("显示点文件", "Show dotfiles")}>
               <button
                 className={`mini-action ${showHidden ? "active" : ""}`}
                 type="button"
-                aria-label={showHidden ? "隐藏点文件" : "显示点文件"}
+                aria-label={showHidden ? t("隐藏点文件", "Hide dotfiles") : t("显示点文件", "Show dotfiles")}
                 disabled={disabled}
                 aria-pressed={showHidden}
                 onClick={onToggleHidden}
@@ -1437,11 +1440,11 @@ function FilePanelShell({
                 )}
               </button>
             </Tooltip>
-            <Tooltip label={hasExpandedDirectories ? "收起已展开目录" : "没有可收起的目录"}>
+            <Tooltip label={hasExpandedDirectories ? t("收起已展开目录", "Collapse all folders") : t("没有可收起的目录", "No expanded folders")}>
               <button
                 className="mini-action"
                 type="button"
-                aria-label="收起已展开目录"
+                aria-label={t("收起已展开目录", "Collapse all folders")}
                 disabled={disabled || !hasExpandedDirectories}
                 onClick={onCollapseExpandedDirectories}
               >
@@ -1450,44 +1453,44 @@ function FilePanelShell({
             </Tooltip>
           </div>
           <div className="file-panel-action-group">
-            <Tooltip label="复制当前路径">
-              <button className="mini-action" type="button" aria-label="复制当前路径" disabled={disabled} onClick={onCopyCurrentPath}>
+            <Tooltip label={t("复制当前路径", "Copy current path")}>
+              <button className="mini-action" type="button" aria-label={t("复制当前路径", "Copy current path")} disabled={disabled} onClick={onCopyCurrentPath}>
                 <Clipboard className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="新建文件">
+            <Tooltip label={t("新建文件", "New file")}>
               <button
                 className="mini-action"
                 type="button"
-                aria-label="新建文件"
+                aria-label={t("新建文件", "New file")}
                 disabled={disabled || !onCreateFile}
                 onClick={() => onCreateFile?.(path)}
               >
                 <FilePlus className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="新建文件夹">
+            <Tooltip label={t("新建文件夹", "New folder")}>
               <button
                 className="mini-action"
                 type="button"
-                aria-label="新建文件夹"
+                aria-label={t("新建文件夹", "New folder")}
                 disabled={disabled || !onCreateDirectory}
                 onClick={() => onCreateDirectory?.(path)}
               >
                 <FolderPlus className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="刷新目录">
-              <button className="mini-action" type="button" aria-label="刷新目录" disabled={disabled} onClick={onRefresh}>
+            <Tooltip label={t("刷新目录", "Refresh directory")}>
+              <button className="mini-action" type="button" aria-label={t("刷新目录", "Refresh directory")} disabled={disabled} onClick={onRefresh}>
                 <RefreshCw className={`ui-icon ${loading ? "spin" : ""}`} aria-hidden="true" />
               </button>
             </Tooltip>
             <div className="upload-action-wrap">
-              <Tooltip label="上传">
+              <Tooltip label={t("上传", "Upload")}>
                 <button
                   className={`mini-action upload-trigger ${uploadMenuOpen ? "active" : ""}`}
                   type="button"
-                  aria-label="上传"
+                  aria-label={t("上传", "Upload")}
                   aria-expanded={uploadMenuOpen}
                   disabled={disabled}
                   onClick={onToggleUploadMenu}
@@ -1497,7 +1500,7 @@ function FilePanelShell({
                 </button>
               </Tooltip>
               {uploadMenuOpen ? (
-                <div className="upload-menu" role="menu" aria-label="上传选项">
+                <div className="upload-menu" role="menu" aria-label={t("上传选项", "Upload options")}>
                   <button
                     className="upload-menu-item"
                     type="button"
@@ -1508,7 +1511,7 @@ function FilePanelShell({
                       onToggleUploadMenu();
                     }}
                   >
-                    上传文件
+                    {t("上传文件", "Upload files")}
                   </button>
                   <button
                     className="upload-menu-item"
@@ -1520,7 +1523,7 @@ function FilePanelShell({
                       onToggleUploadMenu();
                     }}
                   >
-                    上传文件夹
+                    {t("上传文件夹", "Upload folder")}
                   </button>
                 </div>
               ) : null}
@@ -1535,12 +1538,12 @@ function FilePanelShell({
 
 function locateTooltipLabel(terminalPath: string | null, canLocateTerminalDirectory: boolean) {
   if (terminalPath) {
-    return `定位到: ${terminalPath}`;
+    return t("定位到: {0}", "Go to {0}", terminalPath);
   }
   if (canLocateTerminalDirectory) {
-    return "读取当前终端提示符并定位";
+    return t("读取当前终端提示符并定位", "Read the terminal prompt and go to its directory");
   }
-  return "当前终端目录未记录";
+  return t("当前终端目录未记录", "Terminal directory unknown");
 }
 
 async function extractUploadItems(dataTransfer: DataTransfer): Promise<RemoteFileUploadItem[]> {

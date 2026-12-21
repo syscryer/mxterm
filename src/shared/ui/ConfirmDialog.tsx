@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle } from "lucide-react";
 import { useState } from "react";
@@ -13,8 +14,8 @@ interface ConfirmDialogProps {
 }
 
 export function ConfirmDialog({
-  cancelLabel = "取消",
-  confirmLabel = "确认",
+  cancelLabel = t("取消", "Cancel"),
+  confirmLabel = t("确认", "Confirm"),
   description,
   open,
   title,

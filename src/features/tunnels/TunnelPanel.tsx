@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   CheckCircle2,
@@ -74,14 +75,14 @@ interface HostKeyPromptState {
 }
 
 const authKindOptions: Array<{ label: string; value: ConnectionAuthKind }> = [
-  { label: "密码", value: "password" },
-  { label: "私钥", value: "private_key" },
+  { get label() { return t("密码", "Password"); }, value: "password" },
+  { get label() { return t("私钥", "Private key"); }, value: "private_key" },
 ];
 
 const tunnelKindOptions: Array<{ label: string; value: TunnelKind }> = [
-  { label: "本地转发", value: "local" },
-  { label: "动态 SOCKS", value: "dynamic" },
-  { label: "远程转发", value: "remote" },
+  { get label() { return t("本地转发", "Local"); }, value: "local" },
+  { get label() { return t("动态 SOCKS", "Dynamic SOCKS"); }, value: "dynamic" },
+  { get label() { return t("远程转发", "Remote"); }, value: "remote" },
 ];
 
 export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPanelProps) {
@@ -108,8 +109,8 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
             label: connection.name || `${connection.host}:${connection.port.toString()}`,
             value: connection.id,
           }))
-        : [{ disabled: true, label: "暂无连接", value: "" }],
-    [connections],
+        : [{ disabled: true, label: t("暂无连接", "No connections"), value: "" }],
+    [getLanguage(), connections],
   );
   const sortedItems = useMemo(() => [...items].sort(compareTunnelItems), [items]);
   const runningCount = items.filter((item) => item.state.status === "running").length;
@@ -135,7 +136,7 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
     } catch (nextError) {
       if (isTauriCommandMissingError(nextError, "tunnel_list")) {
         setItems([]);
-        setUnavailableReason("刚更新隧道功能后需要重启应用，重启后这里会加载隧道规则。");
+        setUnavailableReason(t("刚更新隧道功能后需要重启应用，重启后这里会加载隧道规则。", "Restart MXterm to load rules after the tunnel update."));
         return;
       }
       setError(formatError(nextError));
@@ -286,7 +287,7 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
     }
     const credential = credentialPromptToInput(credentialPrompt);
     if (!credential) {
-      setCredentialPrompt({ ...credentialPrompt, error: "请填写密码或私钥路径。" });
+      setCredentialPrompt({ ...credentialPrompt, error: t("请填写密码或私钥路径。", "Enter a password or private key path.") });
       return;
     }
     setCredentialPrompt({ ...credentialPrompt, error: null, submitting: true });
@@ -324,18 +325,18 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
 
   return (
     <div className="tunnel-tool-body">
-      <section className="tunnel-panel" aria-label="SSH 隧道">
+      <section className="tunnel-panel" aria-label={t("SSH 隧道", "SSH tunnels")}>
         <header className="tunnel-panel-head">
           <span>
-            <strong>隧道</strong>
+            <strong>{t("隧道", "Tunnels")}</strong>
             <small>
-              运行 {runningCount.toString()} 个
-              {credentialRequiredCount > 0 ? ` · ${credentialRequiredCount.toString()} 个需要凭据` : ""}
+              {t("运行", "Running")} {runningCount.toString()} {t("个", " total")}
+              {credentialRequiredCount > 0 ? t(" · {0} 个需要凭据", " · {0} need credentials", credentialRequiredCount.toString()) : ""}
             </small>
           </span>
           <div className="tunnel-head-actions">
-            <Tooltip label="刷新隧道">
-              <button className="mini-action" type="button" aria-label="刷新隧道" onClick={() => void loadTunnels()}>
+            <Tooltip label={t("刷新隧道", "Refresh tunnels")}>
+              <button className="mini-action" type="button" aria-label={t("刷新隧道", "Refresh tunnels")} onClick={() => void loadTunnels()}>
                 <RefreshCw className={`ui-icon ${loading ? "spin" : ""}`} aria-hidden="true" />
               </button>
             </Tooltip>
@@ -346,7 +347,7 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
               onClick={openCreateForm}
             >
               <Plus className="ui-icon" aria-hidden="true" />
-              新建
+              {t("新建", "New")}
             </button>
           </div>
         </header>
@@ -357,12 +358,12 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
           {sortedItems.length === 0 ? (
             <div className="tunnel-empty">
               <Network className="ui-icon" aria-hidden="true" />
-              <strong>{unavailableReason ? "隧道功能需要重启后启用" : connections.length ? "还没有隧道规则" : "暂无可用 SSH 连接"}</strong>
-              <small>{unavailableReason || (connections.length ? "可创建本地转发、动态 SOCKS 或远程转发规则。" : "先创建 SSH 连接后再配置端口转发。")}</small>
+              <strong>{unavailableReason ? t("隧道功能需要重启后启用", "Restart to enable tunnels") : connections.length ? t("还没有隧道规则", "No tunnel rules") : t("暂无可用 SSH 连接", "No SSH connections")}</strong>
+              <small>{unavailableReason || (connections.length ? t("可创建本地转发、动态 SOCKS 或远程转发规则。", "Create local, dynamic SOCKS or remote forwarding rules.") : t("先创建 SSH 连接后再配置端口转发。", "Create an SSH connection before setting up forwarding."))}</small>
               {connections.length && !unavailableReason ? (
                 <button type="button" onClick={openCreateForm}>
                   <Plus className="ui-icon" aria-hidden="true" />
-                  新建规则
+                  {t("新建规则", "New rule")}
                 </button>
               ) : null}
             </div>
@@ -392,31 +393,31 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
                     )}
                   </div>
                   <div className="tunnel-meta">
-                    <span>{connection?.name || "连接不存在"}</span>
+                    <span>{connection?.name || t("连接不存在", "Missing connection")}</span>
                     <em>{tunnelKindLabel(rule.kind)}</em>
-                    {rule.auto_start ? <em>自动启动</em> : null}
-                    {state.active_connections > 0 ? <em>{state.active_connections.toString()} 路连接</em> : null}
+                    {rule.auto_start ? <em>{t("自动启动", "Auto-start")}</em> : null}
+                    {state.active_connections > 0 ? <em>{state.active_connections.toString()} {t("路连接", " connections")}</em> : null}
                   </div>
                   {state.last_error ? <p className="tunnel-item-error">{state.last_error}</p> : null}
                   <footer>
                     {running ? (
                       <button type="button" disabled={busy} onClick={() => void stopRule(rule)}>
                         <Square className="ui-icon" aria-hidden="true" />
-                        停止
+                        {t("停止", "Stop")}
                       </button>
                     ) : (
                       <button type="button" disabled={busy} onClick={() => void startRule(rule)}>
                         {busy ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : <Play className="ui-icon" aria-hidden="true" />}
-                        启动
+                        {t("启动", "Start")}
                       </button>
                     )}
-                    <Tooltip label={running ? "请先停止隧道" : "编辑规则"}>
-                      <button className="tunnel-icon-button" type="button" disabled={running || busy} aria-label="编辑规则" onClick={() => openEditForm(rule)}>
+                    <Tooltip label={running ? t("请先停止隧道", "Stop the tunnel first") : t("编辑规则", "Edit rule")}>
+                      <button className="tunnel-icon-button" type="button" disabled={running || busy} aria-label={t("编辑规则", "Edit rule")} onClick={() => openEditForm(rule)}>
                         <Pencil className="ui-icon" aria-hidden="true" />
                       </button>
                     </Tooltip>
-                    <Tooltip label="删除规则">
-                      <button className="tunnel-icon-button danger" type="button" disabled={busy} aria-label="删除规则" onClick={() => setDeleteTarget(rule)}>
+                    <Tooltip label={t("删除规则", "Delete rule")}>
+                      <button className="tunnel-icon-button danger" type="button" disabled={busy} aria-label={t("删除规则", "Delete rule")} onClick={() => setDeleteTarget(rule)}>
                         <Trash2 className="ui-icon" aria-hidden="true" />
                       </button>
                     </Tooltip>
@@ -451,9 +452,9 @@ export function TunnelPanel({ activeConnectionId = null, connections }: TunnelPa
       />
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="删除隧道规则"
-        description={deleteTarget ? `确认删除“${deleteTarget.name}”吗？运行中的隧道会先停止。` : ""}
-        confirmLabel="删除"
+        title={t("删除隧道规则", "Delete tunnel rule")}
+        description={deleteTarget ? t("确认删除“{0}”吗？运行中的隧道会先停止。", "Delete “{0}”? Running tunnels will stop first.", deleteTarget.name) : ""}
+        confirmLabel={t("删除", "Delete")}
         onConfirm={confirmDeleteRule}
         onOpenChange={(open) => {
           if (!open) {
@@ -525,27 +526,27 @@ function TunnelRuleDialog({
             <form onSubmit={onSubmit}>
               <header className="dialog-head">
                 <span className="dialog-title-group">
-                  <Dialog.Title>{form.id ? "编辑隧道" : "新建隧道"}</Dialog.Title>
+                  <Dialog.Title>{form.id ? t("编辑隧道", "Edit tunnel") : t("新建隧道", "New tunnel")}</Dialog.Title>
                   <Dialog.Description className="dialog-subtitle">{copy.description}</Dialog.Description>
                 </span>
                 <Dialog.Close asChild>
-                  <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                  <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                     <X className="ui-icon" aria-hidden="true" />
                   </button>
                 </Dialog.Close>
               </header>
               <div className="dialog-body tunnel-dialog-body">
                 <label>
-                  <span>名称</span>
-                  <input value={form.name} placeholder="例如：远端 PostgreSQL" onChange={(event) => onChange({ ...form, name: event.currentTarget.value })} />
+                  <span>{t("名称", "Name")}</span>
+                  <input value={form.name} placeholder={t("例如：远端 PostgreSQL", "e.g. Remote PostgreSQL")} onChange={(event) => onChange({ ...form, name: event.currentTarget.value })} />
                 </label>
                 <label>
-                  <span>类型</span>
-                  <AppSelect ariaLabel="隧道类型" value={form.kind} options={tunnelKindOptions} onChange={changeKind} />
+                  <span>{t("类型", "Type")}</span>
+                  <AppSelect ariaLabel={t("隧道类型", "Tunnel type")} value={form.kind} options={tunnelKindOptions} onChange={changeKind} />
                 </label>
                 <label>
-                  <span>SSH 连接</span>
-                  <AppSelect ariaLabel="SSH 连接" value={form.connectionId} options={connectionOptions} onChange={(connectionId) => onChange({ ...form, connectionId })} />
+                  <span>{t("SSH 连接", "SSH connection")}</span>
+                  <AppSelect ariaLabel={t("SSH 连接", "SSH connection")} value={form.connectionId} options={connectionOptions} onChange={(connectionId) => onChange({ ...form, connectionId })} />
                 </label>
                 <div className="tunnel-form-grid">
                   <label>
@@ -558,7 +559,7 @@ function TunnelRuleDialog({
                   </label>
                 </div>
                 {form.kind === "dynamic" ? (
-                  <p className="tunnel-helper-note">无认证 SOCKS5，仅支持 TCP CONNECT。</p>
+                  <p className="tunnel-helper-note">{t("无认证 SOCKS5，仅支持 TCP CONNECT。", "SOCKS5 without authentication. TCP CONNECT only.")}</p>
                 ) : (
                   <div className="tunnel-form-grid">
                     <label>
@@ -574,8 +575,8 @@ function TunnelRuleDialog({
                 <label className="tunnel-check-row">
                   <input type="checkbox" checked={form.autoStart} onChange={(event) => onChange({ ...form, autoStart: event.currentTarget.checked })} />
                   <span>
-                    <strong>应用启动后自动启动</strong>
-                    <small>prompt 凭据连接会标记为需要手动输入。</small>
+                    <strong>{t("应用启动后自动启动", "Start on launch")}</strong>
+                    <small>{t("prompt 凭据连接会标记为需要手动输入。", "Connections set to prompt require manual credentials.")}</small>
                   </span>
                 </label>
                 {formError ? <p className="remote-file-dialog-error">{formError}</p> : null}
@@ -583,11 +584,11 @@ function TunnelRuleDialog({
               <footer className="dialog-actions tunnel-dialog-actions">
                 <span />
                 <Dialog.Close asChild>
-                  <button type="button" disabled={saving}>取消</button>
+                  <button type="button" disabled={saving}>{t("取消", "Cancel")}</button>
                 </Dialog.Close>
                 <button className="primary-button" type="submit" disabled={saving}>
                   {saving ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : null}
-                  保存
+                  {t("保存", "Save")}
                 </button>
               </footer>
             </form>
@@ -620,11 +621,11 @@ function CredentialPromptDialog({
             <form onSubmit={onSubmit}>
               <header className="dialog-head">
                 <span className="dialog-title-group">
-                  <Dialog.Title>输入本次凭据</Dialog.Title>
-                  <Dialog.Description className="dialog-subtitle">{prompt.rule.name} 不会保存这些内容</Dialog.Description>
+                  <Dialog.Title>{t("输入本次凭据", "Enter credentials")}</Dialog.Title>
+                  <Dialog.Description className="dialog-subtitle">{prompt.rule.name} {t("不会保存这些内容", "Credentials will not be saved")}</Dialog.Description>
                 </span>
                 <Dialog.Close asChild>
-                  <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                  <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                     <X className="ui-icon" aria-hidden="true" />
                   </button>
                 </Dialog.Close>
@@ -632,25 +633,25 @@ function CredentialPromptDialog({
               <div className="dialog-body tunnel-dialog-body">
                 <div className="tunnel-dialog-icon-head">
                   <KeyRound className="ui-icon" aria-hidden="true" />
-                  <span>该连接使用 prompt 凭据模式。</span>
+                  <span>{t("该连接使用 prompt 凭据模式。", "This connection prompts for credentials.")}</span>
                 </div>
                 <label>
-                  <span>认证方式</span>
-                  <AppSelect ariaLabel="认证方式" value={prompt.authKind} options={authKindOptions} onChange={onAuthKindChange} />
+                  <span>{t("认证方式", "Authentication")}</span>
+                  <AppSelect ariaLabel={t("认证方式", "Authentication")} value={prompt.authKind} options={authKindOptions} onChange={onAuthKindChange} />
                 </label>
                 {prompt.authKind === "password" ? (
                   <label>
-                    <span>密码</span>
+                    <span>{t("密码", "Password")}</span>
                     <input type="password" value={prompt.password} onChange={(event) => onChange({ ...prompt, password: event.currentTarget.value })} />
                   </label>
                 ) : (
                   <>
                     <label>
-                      <span>私钥路径</span>
+                      <span>{t("私钥路径", "Private key path")}</span>
                       <input value={prompt.privateKeyPath} placeholder="~/.ssh/id_ed25519" onChange={(event) => onChange({ ...prompt, privateKeyPath: event.currentTarget.value })} />
                     </label>
                     <label>
-                      <span>私钥口令</span>
+                      <span>{t("私钥口令", "Key passphrase")}</span>
                       <input type="password" value={prompt.privateKeyPassphrase} onChange={(event) => onChange({ ...prompt, privateKeyPassphrase: event.currentTarget.value })} />
                     </label>
                   </>
@@ -660,11 +661,11 @@ function CredentialPromptDialog({
               <footer className="dialog-actions tunnel-dialog-actions">
                 <span />
                 <Dialog.Close asChild>
-                  <button type="button" disabled={prompt.submitting}>取消</button>
+                  <button type="button" disabled={prompt.submitting}>{t("取消", "Cancel")}</button>
                 </Dialog.Close>
                 <button className="primary-button" type="submit" disabled={prompt.submitting}>
                   {prompt.submitting ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : null}
-                  继续启动
+                  {t("继续启动", "Continue")}
                 </button>
               </footer>
             </form>
@@ -692,11 +693,11 @@ function HostKeyPromptDialog({
           <Dialog.Content className="tunnel-dialog tunnel-host-key-dialog">
             <header className="dialog-head">
               <span className="dialog-title-group">
-                <Dialog.Title>确认主机密钥</Dialog.Title>
-                <Dialog.Description className="dialog-subtitle">{prompt.parsed.decision === "changed" ? "主机密钥已变化" : prompt.parsed.hostKey.key_algorithm}</Dialog.Description>
+                <Dialog.Title>{t("确认主机密钥", "Confirm host key")}</Dialog.Title>
+                <Dialog.Description className="dialog-subtitle">{prompt.parsed.decision === "changed" ? t("主机密钥已变化", "Host key changed") : prompt.parsed.hostKey.key_algorithm}</Dialog.Description>
               </span>
               <Dialog.Close asChild>
-                <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                   <X className="ui-icon" aria-hidden="true" />
                 </button>
               </Dialog.Close>
@@ -704,20 +705,20 @@ function HostKeyPromptDialog({
             <div className="dialog-body tunnel-dialog-body">
               <div className="tunnel-dialog-icon-head warning">
                 <LockKeyhole className="ui-icon" aria-hidden="true" />
-                <span>信任后会重试启动该隧道。</span>
+                <span>{t("信任后会重试启动该隧道。", "Trust and retry starting this tunnel.")}</span>
               </div>
-              {prompt.parsed.oldFingerprint ? <code>旧指纹：{prompt.parsed.oldFingerprint}</code> : null}
+              {prompt.parsed.oldFingerprint ? <code>{t("旧指纹：", "Previous fingerprint: ")}{prompt.parsed.oldFingerprint}</code> : null}
               <code>{prompt.parsed.hostKey.fingerprint_sha256}</code>
               {prompt.error ? <p className="remote-file-dialog-error">{prompt.error}</p> : null}
             </div>
             <footer className="dialog-actions tunnel-dialog-actions">
               <span />
               <Dialog.Close asChild>
-                <button type="button" disabled={prompt.submitting}>取消</button>
+                <button type="button" disabled={prompt.submitting}>{t("取消", "Cancel")}</button>
               </Dialog.Close>
               <button className="primary-button" type="button" disabled={prompt.submitting} onClick={onTrust}>
                 {prompt.submitting ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : <CheckCircle2 className="ui-icon" aria-hidden="true" />}
-                信任并继续
+                {t("信任并继续", "Trust and continue")}
               </button>
             </footer>
           </Dialog.Content>
@@ -729,16 +730,16 @@ function HostKeyPromptDialog({
 
 function formToInput(form: TunnelFormState): TunnelRuleInput {
   const copy = tunnelFormCopy(form.kind);
-  const localPort = parsePort(form.localPort, `${copy.localPortLabel}无效。`);
-  const remotePort = form.kind === "dynamic" ? 1 : parsePort(form.remotePort, `${copy.remotePortLabel}无效。`);
+  const localPort = parsePort(form.localPort, t("{0}无效。", "Invalid {0}.", copy.localPortLabel));
+  const remotePort = form.kind === "dynamic" ? 1 : parsePort(form.remotePort, t("{0}无效。", "Invalid {0}.", copy.remotePortLabel));
   if (!form.connectionId.trim()) {
-    throw new Error("请选择 SSH 连接。");
+    throw new Error(t("请选择 SSH 连接。", "Select an SSH connection."));
   }
   if (!form.localHost.trim()) {
-    throw new Error(`请填写${copy.localHostLabel}。`);
+    throw new Error(t("请填写{0}。", "Enter {0}.", copy.localHostLabel));
   }
   if (form.kind !== "dynamic" && !form.remoteHost.trim()) {
-    throw new Error(`请填写${copy.remoteHostLabel}。`);
+    throw new Error(t("请填写{0}。", "Enter {0}.", copy.remoteHostLabel));
   }
   return {
     auto_start: form.autoStart,
@@ -800,20 +801,20 @@ function statusPriority(status: TunnelStatus) {
 
 function tunnelStatusLabel(status: TunnelStatus) {
   const labels: Record<TunnelStatus, string> = {
-    credential_required: "需要凭据",
-    failed: "失败",
-    running: "运行中",
-    starting: "启动中",
-    stopped: "已停止",
+    credential_required: t("需要凭据", "Credentials required"),
+    failed: t("失败", "Failed"),
+    running: t("运行中", "Running"),
+    starting: t("启动中", "Starting"),
+    stopped: t("已停止", "Stopped"),
   };
   return labels[status];
 }
 
 function tunnelKindLabel(kind: TunnelKind) {
   const labels: Record<TunnelKind, string> = {
-    dynamic: "动态 SOCKS",
-    local: "本地转发",
-    remote: "远程转发",
+    dynamic: t("动态 SOCKS", "Dynamic SOCKS"),
+    local: t("本地转发", "Local"),
+    remote: t("远程转发", "Remote"),
   };
   return labels[kind];
 }
@@ -845,28 +846,28 @@ function formatDefaultTunnelName(input: TunnelRuleInput) {
 function tunnelFormCopy(kind: TunnelKind) {
   if (kind === "dynamic") {
     return {
-      description: "本机 SOCKS5 代理通过 SSH 访问远端网络",
-      localHostLabel: "本地 SOCKS 地址",
-      localPortLabel: "本地 SOCKS 端口",
-      remoteHostLabel: "远端目标地址",
-      remotePortLabel: "远端目标端口",
+      description: t("本机 SOCKS5 代理通过 SSH 访问远端网络", "Access a remote network via a local SOCKS5 proxy over SSH"),
+      localHostLabel: t("本地 SOCKS 地址", "SOCKS address"),
+      localPortLabel: t("本地 SOCKS 端口", "SOCKS port"),
+      remoteHostLabel: t("远端目标地址", "Remote destination"),
+      remotePortLabel: t("远端目标端口", "Destination port"),
     };
   }
   if (kind === "remote") {
     return {
-      description: "远端监听端口转发到本机服务",
-      localHostLabel: "本机目标地址",
-      localPortLabel: "本机目标端口",
-      remoteHostLabel: "远端监听地址",
-      remotePortLabel: "远端监听端口",
+      description: t("远端监听端口转发到本机服务", "Forward a remote port to a local service"),
+      localHostLabel: t("本机目标地址", "Local target"),
+      localPortLabel: t("本机目标端口", "Local target port"),
+      remoteHostLabel: t("远端监听地址", "Remote bind address"),
+      remotePortLabel: t("远端监听端口", "Remote bind port"),
     };
   }
   return {
-    description: "本地端口转发到远端网络目标",
-    localHostLabel: "本地监听地址",
-    localPortLabel: "本地监听端口",
-    remoteHostLabel: "远端目标地址",
-    remotePortLabel: "远端目标端口",
+    description: t("本地端口转发到远端网络目标", "Forward a local port to a remote destination"),
+    localHostLabel: t("本地监听地址", "Local bind address"),
+    localPortLabel: t("本地监听端口", "Local bind port"),
+    remoteHostLabel: t("远端目标地址", "Remote destination"),
+    remotePortLabel: t("远端目标端口", "Destination port"),
   };
 }
 
@@ -906,7 +907,7 @@ function previewTunnelItems(connectionId: string): TunnelRuleWithState[] {
     kind: "local",
     local_host: "127.0.0.1",
     local_port: 15432,
-    name: "预览数据库隧道",
+    name: t("预览数据库隧道", "Preview database tunnel"),
     remote_host: "127.0.0.1",
     remote_port: 5432,
     updated_at: "preview",

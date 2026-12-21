@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language.ts";
 import type { RemoteFileEditorTab } from "../editor/remoteFileEditorTypes";
 import { normalizeRemotePath, remotePathAncestors, remotePathParent } from "./remoteFilePaths.ts";
 import type { RemoteFileEntry } from "./remoteFileTypes";
@@ -69,13 +70,13 @@ export function uniqueRemoteParentPaths(entries: RemoteFileEntry[]) {
 export function remoteFileDeleteDescription(entries: RemoteFileEntry[], affectedTabs: number, dirtyTabs: number) {
   const base =
     entries.length === 1
-      ? `确认删除“${entries[0].path}”吗？这个操作无法撤销。`
-      : `确认删除选中的 ${entries.length.toString()} 个远程条目吗？这个操作无法撤销。`;
+      ? t("确认删除“{0}”吗？这个操作无法撤销。", "Delete “{0}”? This cannot be undone.", entries[0].path)
+      : t("确认删除选中的 {0} 个远程条目吗？这个操作无法撤销。", "Delete {0} selected remote items? This cannot be undone.", entries.length.toString());
   if (dirtyTabs > 0) {
-    return `${base} 将同时关闭 ${affectedTabs.toString()} 个已打开文件，其中 ${dirtyTabs.toString()} 个有未保存修改。`;
+    return t("{0} 将同时关闭 {1} 个已打开文件，其中 {2} 个有未保存修改。", "{0} This also closes {1} files, including {2} with unsaved edits.", base, affectedTabs.toString(), dirtyTabs.toString());
   }
   if (affectedTabs > 0) {
-    return `${base} 将同时关闭 ${affectedTabs.toString()} 个已打开文件。`;
+    return t("{0} 将同时关闭 {1} 个已打开文件。", "{0} This also closes {1} files.", base, affectedTabs.toString());
   }
   return base;
 }
@@ -112,13 +113,13 @@ export function isValidRemoteBaseName(name: string) {
 export function remoteFileNameValidationMessage(name: string) {
   const trimmed = name.trim();
   if (!trimmed) {
-    return "请输入名称。";
+    return t("请输入名称。", "Enter a name.");
   }
   if (trimmed === "." || trimmed === "..") {
-    return "名称不能是 . 或 ..。";
+    return t("名称不能是 . 或 ..。", "Names cannot be . or ..");
   }
   if (/[\\/]/.test(trimmed)) {
-    return "这里只能填写名称，不能包含路径。";
+    return t("这里只能填写名称，不能包含路径。", "Enter a name without a path.");
   }
-  return "请输入有效名称。";
+  return t("请输入有效名称。", "Enter a valid name.");
 }

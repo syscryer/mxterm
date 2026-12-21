@@ -1,3 +1,5 @@
+import { t } from "../../shared/i18n/language";
+import { useLanguage } from "../../shared/i18n/useLanguage";
 import { Brain } from "lucide-react";
 import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { StreamTextDisclosure } from "../../shared/ui/StreamTextDisclosure";
@@ -25,6 +27,7 @@ const TimelineText = memo(function TimelineText({ text, render }: {
   text: string;
   render: AiMessageFlowProps["renderText"];
 }) {
+  useLanguage();
   return <div className="ai-message-content">{render(text)}</div>;
 });
 
@@ -33,6 +36,7 @@ const TimelineTool = memo(function TimelineTool({ call, flowing, render }: {
   flowing: boolean;
   render: AiMessageFlowProps["renderTool"];
 }) {
+  useLanguage();
   return <div>{render(call, flowing)}</div>;
 });
 
@@ -43,6 +47,7 @@ export const AiMessageTimeline = memo(function AiMessageTimeline({
   renderText,
   renderTool,
 }: AiMessageFlowProps) {
+  useLanguage();
   const streaming = isStreaming ?? message.status === "streaming";
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -69,17 +74,17 @@ export const AiMessageTimeline = memo(function AiMessageTimeline({
     <div className="ai-message-flow">
       {(streaming || message.thinking || message.tool_calls.length > 0) ? (
         <span className="ai-turn-duration">
-          {streaming ? "工作中" : message.status === "stopped" ? "已停止" : message.status === "error" ? "已结束" : "已工作"}
-          {` ${elapsed} 秒`}
+          {streaming ? t("工作中", "Working") : message.status === "stopped" ? t("已停止", "Stopped") : message.status === "error" ? t("已结束", "Finished") : t("已工作", "Worked for")}
+          {t(" {0} 秒", " {0}s", elapsed)}
         </span>
       ) : null}
       {streaming && !hasThinking ? (
         <StreamTextDisclosure
-          label="思考"
+          label={t("思考", "Reasoning")}
           icon={thinkingIcon}
-          text="正在思考"
+          text={t("正在思考", "Thinking")}
           streaming
-          caption="持续生成中"
+          caption={t("持续生成中", "Generating…")}
         />
       ) : null}
       {items.map((item) => {
@@ -99,16 +104,16 @@ export const AiMessageTimeline = memo(function AiMessageTimeline({
         return (
           <StreamTextDisclosure
             key={item.id}
-            label="思考"
+            label={t("思考", "Reasoning")}
             icon={thinkingIcon}
             text={item.block.content}
             streaming={active}
-            caption={active ? "持续生成中" : blockElapsed > 0 ? `持续了 ${blockElapsed} 秒` : "刚刚完成"}
+            caption={active ? t("持续生成中", "Generating…") : blockElapsed > 0 ? t("持续了 {0} 秒", "Took {0}s", blockElapsed) : t("刚刚完成", "Just finished")}
           />
         );
       })}
       {streaming ? (
-        <span className="ai-streaming-tail" role="status" aria-label="正在生成">
+        <span className="ai-streaming-tail" role="status" aria-label={t("正在生成", "Generating")}>
           <span className="ai-streaming-spinner" aria-hidden="true">
             {Array.from({ length: 8 }, (_, index) => (
               <span key={index} />

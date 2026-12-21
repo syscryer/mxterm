@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import type { RefObject } from "react";
 
 import { AnchoredSurfacePortal } from "../../shared/ui/AnchoredSurfacePortal";
@@ -60,35 +61,35 @@ export function RemoteFileInfoTooltip({
         <strong>{entry.name}</strong>
       </header>
       <dl className="remote-file-info-list">
-        <RemoteFileInfoRow label="类型" value={remoteFileKindLabel(kind)} />
+        <RemoteFileInfoRow label={t("类型", "Type")} value={remoteFileKindLabel(kind)} />
         {metadata && shouldShowRemoteFileSize(kind) ? (
-          <RemoteFileInfoRow label="大小" value={formatFileSize(metadata.size)} />
+          <RemoteFileInfoRow label={t("大小", "Size")} value={formatFileSize(metadata.size)} />
         ) : null}
         {metadata ? (
           <>
             <RemoteFileInfoRow
-              label="用户"
+              label={t("用户", "User")}
               value={formatRemoteFileIdentity(metadata.owner, metadata.uid, "UID")}
             />
             <RemoteFileInfoRow
-              label="用户组"
+              label={t("用户组", "Group")}
               value={formatRemoteFileIdentity(metadata.group, metadata.gid, "GID")}
             />
-            <RemoteFileInfoRow label="权限" value={metadata.mode || "未知"} />
+            <RemoteFileInfoRow label={t("权限", "Permissions")} value={metadata.mode || t("未知", "Unknown")} />
             <RemoteFileInfoRow
-              label="修改时间"
-              value={formatRemoteFileTimestamp(metadata.mtime, "未知")}
+              label={t("修改时间", "Modified")}
+              value={formatRemoteFileTimestamp(metadata.mtime, t("未知", "Unknown"))}
             />
             <RemoteFileInfoRow
-              label="创建时间"
-              value={formatRemoteFileTimestamp(metadata.birthtime, "系统不支持")}
+              label={t("创建时间", "Created")}
+              value={formatRemoteFileTimestamp(metadata.birthtime, t("系统不支持", "Unsupported"))}
             />
           </>
         ) : null}
-        <RemoteFileInfoRow label="路径" value={entry.path} wrap />
+        <RemoteFileInfoRow label={t("路径", "Path")} value={entry.path} wrap />
       </dl>
       {state?.status === "loading" ? (
-        <p className="remote-file-info-status" aria-live="polite">正在读取属性...</p>
+        <p className="remote-file-info-status" aria-live="polite">{t("正在读取属性...", "Reading properties…")}</p>
       ) : state?.status === "error" ? (
         <p className="remote-file-info-status is-error" aria-live="polite">{state.error}</p>
       ) : null}

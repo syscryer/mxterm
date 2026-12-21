@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import { Eraser, Plus, Search, X } from "lucide-react";
 import {
   type CSSProperties,
@@ -87,7 +88,7 @@ export function TerminalSplitLayout({
   const resizers = useMemo(() => collectTerminalSplitResizers(layout), [layout]);
   const sessionOptionByValue = useMemo(
     () => new Map(sessionOptions.map((option) => [option.value, option])),
-    [sessionOptions],
+    [getLanguage(), sessionOptions],
   );
   const occupiedBindingKeys = useMemo(
     () =>
@@ -172,12 +173,12 @@ export function TerminalSplitLayout({
               </span>
               {pane.binding ? (
                 <AppSelect
-                  ariaLabel={`切换分屏终端 ${index + 1}`}
+                  ariaLabel={t("切换分屏终端 {0}", "Switch pane {0}", index + 1)}
                   className="terminal-split-session-select"
                   menuMinWidth={248}
                   options={options}
                   searchable
-                  searchPlaceholder="搜索会话或 SSH 连接"
+                  searchPlaceholder={t("搜索会话或 SSH 连接", "Search sessions or SSH connections")}
                   value={bindingKey || emptyPaneValue(pane.id)}
                   onChange={(nextValue) => {
                     const option = options.find((item) => item.value === nextValue);
@@ -188,16 +189,16 @@ export function TerminalSplitLayout({
                 />
               ) : (
                 <AppSelect
-                  ariaLabel={`为 pane ${index + 1} 选择终端`}
+                  ariaLabel={t("为 pane {0} 选择终端", "Select terminal for pane {0}", index + 1)}
                   className="terminal-split-session-select terminal-split-empty-header-select"
                   menuMinWidth={248}
                   openRequestKey={
                     pickerOpenRequest?.paneId === pane.id ? pickerOpenRequest.key : 0
                   }
                   options={options}
-                  placeholder="选择终端"
+                  placeholder={t("选择终端", "Select terminal")}
                   searchable
-                  searchPlaceholder="搜索会话或 SSH 连接"
+                  searchPlaceholder={t("搜索会话或 SSH 连接", "Search sessions or SSH connections")}
                   value={emptyPaneValue(pane.id)}
                   onChange={(nextValue) => {
                     const option = options.find((item) => item.value === nextValue);
@@ -209,19 +210,19 @@ export function TerminalSplitLayout({
                 />
               )}
               <span className="terminal-split-pane-meta">
-                {syncRole ? <span className="terminal-split-sync-role">{syncRole}</span> : null}
+                {syncRole ? <span className="terminal-split-sync-role">{syncRole === "主输入" ? t("主输入", "Source") : t("接收", "Target")}</span> : null}
                 {selectedOption?.status ? (
                   <span className="terminal-split-session-status">{selectedOption.status}</span>
                 ) : null}
               </span>
               <div className="terminal-split-pane-actions">
-                <Tooltip label="搜索当前终端">
+                <Tooltip label={t("搜索当前终端", "Search terminal")}>
                   <button
                     className={`terminal-split-pane-action ${
                       selectedOption?.searchOpen ? "active" : ""
                     }`}
                     type="button"
-                    aria-label={`搜索终端 ${index + 1}`}
+                    aria-label={t("搜索终端 {0}", "Search terminal {0}", index + 1)}
                     aria-pressed={Boolean(selectedOption?.searchOpen)}
                     disabled={!pane.binding}
                     onClick={() => pane.binding && onToggleSearch(pane.binding)}
@@ -229,22 +230,22 @@ export function TerminalSplitLayout({
                     <Search className="ui-icon" aria-hidden="true" />
                   </button>
                 </Tooltip>
-                <Tooltip label="清屏">
+                <Tooltip label={t("清屏", "Clear screen")}>
                   <button
                     className="terminal-split-pane-action"
                     type="button"
-                    aria-label={`清屏终端 ${index + 1}`}
+                    aria-label={t("清屏终端 {0}", "Clear terminal {0}", index + 1)}
                     disabled={!pane.binding}
                     onClick={() => pane.binding && onClearPane(pane.binding)}
                   >
                     <Eraser className="ui-icon" aria-hidden="true" />
                   </button>
                 </Tooltip>
-                <Tooltip label="关闭当前 pane">
+                <Tooltip label={t("关闭当前 pane", "Close current pane")}>
                   <button
                     className="terminal-split-pane-action terminal-split-pane-close"
                     type="button"
-                    aria-label={`关闭终端 pane ${index + 1}`}
+                    aria-label={t("关闭终端 pane {0}", "Close terminal pane {0}", index + 1)}
                     onClick={() => onClosePane(pane.id)}
                   >
                     <X className="ui-icon" aria-hidden="true" />
@@ -263,8 +264,8 @@ export function TerminalSplitLayout({
           role="separator"
           aria-label={
             resizer.direction === "row"
-              ? "调整左右终端分屏宽度，双击恢复均分"
-              : "调整上下终端分屏高度，双击恢复均分"
+              ? t("调整左右终端分屏宽度，双击恢复均分", "Drag to resize columns. Double-click to equalize.")
+              : t("调整上下终端分屏高度，双击恢复均分", "Drag to resize rows. Double-click to equalize.")
           }
           aria-orientation={resizer.direction === "row" ? "vertical" : "horizontal"}
           aria-valuemin={20}
@@ -325,8 +326,8 @@ function buildPaneOptions(
   return [
     {
       disabled: true,
-      group: "会话",
-      label: "选择终端",
+      group: t("会话", "Session"),
+      label: t("选择终端", "Select terminal"),
       value: emptyPaneValue(pane.id),
     },
     ...sessionOptions

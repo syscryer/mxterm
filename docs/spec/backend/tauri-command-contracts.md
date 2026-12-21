@@ -3250,6 +3250,7 @@ Import revalidates the exact file before any persistent mutation.
 
 ### 2. Signatures
 
+- `set_tray_language(language: "zh-CN" | "en") -> Result<(), AppError>` updates the existing Show and Quit menu items after startup and on a resolved language change. The main window resolves the system preference.
 - `set_close_to_tray_enabled(enabled: boolean) -> Result<(), AppError>` synchronizes the persisted frontend setting to the native runtime state.
 - `initialize(app: &AppHandle) -> Result<(), AppError>` creates the retained tray handle during Tauri setup.
 

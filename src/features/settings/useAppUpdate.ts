@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 
@@ -86,7 +87,7 @@ export function useAppUpdate({
       } catch (error) {
         if (!disposed) {
           setStatus("failed");
-          setMessage(formatError(error, "运行时信息读取失败。"));
+          setMessage(formatError(error, t("运行时信息读取失败。", "Could not read runtime information.")));
         }
       }
     }
@@ -117,7 +118,7 @@ export function useAppUpdate({
   const runCheck = useCallback(
     async (silent: boolean) => {
       setStatus("checking");
-      setMessage(silent ? null : "正在检查 GitHub Release...");
+      setMessage(silent ? null : t("正在检查 GitHub Release...", "Checking GitHub Releases…"));
       setInstallProgress(null);
 
       const result = await checkForAppUpdate({ silent });
@@ -128,7 +129,7 @@ export function useAppUpdate({
 
       if (!silent) {
         setStatus("failed");
-        setMessage("检查更新失败，请稍后重试。");
+        setMessage(t("检查更新失败，请稍后重试。", "Update check failed. Try again later."));
       } else if (runtimeInfo) {
         const unsupportedMessage = getUnsupportedUpdateMessage(runtimeInfo);
         setStatus(unsupportedMessage ? "unsupported" : "idle");
@@ -160,17 +161,17 @@ export function useAppUpdate({
   const performInstall = useCallback(async (stopMcpProcesses: boolean) => {
     if (!update) {
       setStatus("failed");
-      setMessage("没有可安装的更新，请先检查更新。");
+      setMessage(t("没有可安装的更新，请先检查更新。", "Check for updates before installing."));
       return;
     }
 
     setStatus("installing");
-    setInstallProgress("正在准备更新...");
+    setInstallProgress(t("正在准备更新...", "Preparing update…"));
     setMessage(null);
     let mcpStopped = false;
     try {
       if (stopMcpProcesses) {
-        setInstallProgress("正在关闭 MCP 服务...");
+        setInstallProgress(t("正在关闭 MCP 服务...", "Stopping MCP…"));
         await mcpPrepareForUpdate();
         mcpStopped = true;
       }
@@ -180,14 +181,14 @@ export function useAppUpdate({
         await mcpRemoteServiceStart().catch(() => undefined);
       }
       setStatus("failed");
-      setMessage(formatError(error, "安装更新失败，请到 GitHub Release 手动下载。"));
+      setMessage(formatError(error, t("安装更新失败，请到 GitHub Release 手动下载。", "Update failed. Download the release from GitHub.")));
     }
   }, [update]);
 
   const installNow = useCallback(async () => {
     if (!update) {
       setStatus("failed");
-      setMessage("没有可安装的更新，请先检查更新。");
+      setMessage(t("没有可安装的更新，请先检查更新。", "Check for updates before installing."));
       return;
     }
     try {
@@ -200,7 +201,7 @@ export function useAppUpdate({
       await performInstall(false);
     } catch (error) {
       setStatus("failed");
-      setMessage(formatError(error, "MCP 进程检查失败，暂时无法安装更新。"));
+      setMessage(formatError(error, t("MCP 进程检查失败，暂时无法安装更新。", "Could not check MCP processes. Installation paused.")));
     }
   }, [performInstall, update]);
 
@@ -223,14 +224,14 @@ export function useAppUpdate({
     status === "available" && Boolean(updateVersion) && dismissedVersion !== updateVersion;
 
   const statusLabel = useMemo(() => {
-    if (status === "checking") return "检查中";
-    if (status === "latest") return "已是最新";
-    if (status === "available") return updateVersion ? `发现 ${updateVersion}` : "发现新版本";
-    if (status === "installing") return "安装中";
-    if (status === "failed") return "检查失败";
-    if (status === "unsupported") return "不支持自动更新";
-    return autoCheckEnabled ? "自动检查已开启" : "自动检查已关闭";
-  }, [autoCheckEnabled, status, updateVersion]);
+    if (status === "checking") return t("检查中", "Checking");
+    if (status === "latest") return t("已是最新", "Up to date");
+    if (status === "available") return updateVersion ? t("发现 {0}", "{0} available", updateVersion) : t("发现新版本", "Update available");
+    if (status === "installing") return t("安装中", "Installing");
+    if (status === "failed") return t("检查失败", "Check failed");
+    if (status === "unsupported") return t("不支持自动更新", "Automatic updates unavailable");
+    return autoCheckEnabled ? t("自动检查已开启", "Automatic checks enabled") : t("自动检查已关闭", "Automatic checks disabled");
+  }, [getLanguage(), autoCheckEnabled, status, updateVersion]);
 
   return {
     canInstall: status === "available" && Boolean(update),
@@ -240,7 +241,7 @@ export function useAppUpdate({
     dismissWorkspaceNotice,
     distributionLabel: runtimeInfo
       ? formatAppDistributionMode(runtimeInfo.distributionMode)
-      : "读取中",
+      : t("读取中", "Reading"),
     installNow,
     confirmInstallAfterMcpStop,
     cancelInstallAfterMcpStop,
@@ -248,14 +249,17 @@ export function useAppUpdate({
     installing: status === "installing",
     mcpStopConfirmationOpen,
     mcpStopProcessCount,
-    message: status === "installing" ? installProgress : message,
+    message: status === "unsupported" && runtimeInfo
+      ? getUnsupportedUpdateMessage(runtimeInfo)
+      : status === "latest" ? t("当前已是最新版本。", "You’re up to date.")
+      : status === "installing" ? installProgress : message,
     repositoryUrl: runtimeInfo?.repositoryUrl || "https://github.com/syscryer/mxterm",
     runtimeInfo,
     status,
     statusLabel,
     updateVersion,
     workspaceNoticeLabel:
-      status === "available" ? (updateVersion ? `发现新版本 ${updateVersion}` : "有可用更新") : null,
+      status === "available" ? (updateVersion ? t("发现新版本 {0}", "Version {0} available", updateVersion) : t("有可用更新", "Update available")) : null,
     workspaceNoticeVisible,
   };
 }

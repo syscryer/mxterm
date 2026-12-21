@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import { formatShortcutBinding, normalizeShortcutBinding } from "../../features/shortcuts/shortcutKeys";
 
 interface KeybindingProps {
@@ -10,7 +11,7 @@ interface KeybindingProps {
 export function Keybinding({
   className,
   compact = false,
-  emptyLabel = "未设置",
+  emptyLabel = t("未设置", "Not set"),
   value,
 }: KeybindingProps) {
   const normalized = normalizeShortcutBinding(value);

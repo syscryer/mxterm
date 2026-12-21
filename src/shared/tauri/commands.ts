@@ -1,3 +1,4 @@
+import type { Language } from "../i18n/language";
 import { invoke } from "@tauri-apps/api/core";
 import type {
   ConnectionRuntimeCredentialRequest,
@@ -634,6 +635,10 @@ export function setWindowMaterialCommand(material: number) {
   return invoke<NativeWindowMaterial>("set_window_material", {
     material,
   });
+}
+
+export function setTrayLanguageCommand(language: Language) {
+  return invoke<void>("set_tray_language", { language });
 }
 
 export function setCloseToTrayEnabledCommand(enabled: boolean) {

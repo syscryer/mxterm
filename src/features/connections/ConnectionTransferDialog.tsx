@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   AlertTriangle,
@@ -40,8 +41,8 @@ interface ConnectionTransferDialogProps {
 }
 
 const conflictOptions = [
-  { label: "跳过本地已有项", value: "skip" },
-  { label: "使用导入内容覆盖", value: "overwrite" },
+  { get label() { return t("跳过本地已有项", "Skip existing items"); }, value: "skip" },
+  { get label() { return t("使用导入内容覆盖", "Overwrite with imported data"); }, value: "overwrite" },
 ] satisfies Array<{ label: string; value: ConnectionTransferConflictStrategy }>;
 
 export function ConnectionTransferDialog({
@@ -95,22 +96,22 @@ export function ConnectionTransferDialog({
         setPreview(null);
       }
     } catch (selectionError) {
-      setError(formatError(selectionError, "无法打开文件选择器。"));
+      setError(formatError(selectionError, t("无法打开文件选择器。", "Could not open the file picker.")));
     }
   }
 
   async function exportConnections(event: FormEvent) {
     event.preventDefault();
     if (!path) {
-      setError("请先选择导出位置。");
+      setError(t("请先选择导出位置。", "Choose a destination first."));
       return;
     }
     if (!password) {
-      setError("请输入导出密码。");
+      setError(t("请输入导出密码。", "Enter an export password."));
       return;
     }
     if (password !== passwordConfirmation) {
-      setError("两次输入的密码不一致。");
+      setError(t("两次输入的密码不一致。", "Passwords do not match."));
       return;
     }
     setBusy(true);
@@ -120,7 +121,7 @@ export function ConnectionTransferDialog({
       setPassword("");
       setPasswordConfirmation("");
     } catch (exportError) {
-      setError(formatError(exportError, "连接导出失败。"));
+      setError(formatError(exportError, t("连接导出失败。", "Connection export failed.")));
     } finally {
       setBusy(false);
     }
@@ -129,11 +130,11 @@ export function ConnectionTransferDialog({
   async function runPreview(event: FormEvent) {
     event.preventDefault();
     if (!path) {
-      setError("请先选择连接迁移文件。");
+      setError(t("请先选择连接迁移文件。", "Select a connection archive."));
       return;
     }
     if (!password) {
-      setError("请输入文件密码。");
+      setError(t("请输入文件密码。", "Enter the file password."));
       return;
     }
     setBusy(true);
@@ -142,7 +143,7 @@ export function ConnectionTransferDialog({
       setPreview(await connectionTransferPreview(path, password));
     } catch (previewError) {
       setPreview(null);
-      setError(formatError(previewError, "连接迁移文件预检失败。"));
+      setError(formatError(previewError, t("连接迁移文件预检失败。", "Archive validation failed.")));
     } finally {
       setBusy(false);
     }
@@ -164,21 +165,21 @@ export function ConnectionTransferDialog({
       setImportResult(result);
       setPassword("");
     } catch (importError) {
-      setError(formatError(importError, "连接导入失败。"));
+      setError(formatError(importError, t("连接导入失败。", "Connection import failed.")));
       setBusy(false);
       return;
     }
     try {
       await onImported();
     } catch (refreshError) {
-      setError(formatError(refreshError, "导入已完成，但连接列表刷新失败，请手动刷新。"));
+      setError(formatError(refreshError, t("导入已完成，但连接列表刷新失败，请手动刷新。", "Import completed. Refresh the connection list manually.")));
     } finally {
       setBusy(false);
     }
   }
 
   const complete = Boolean(exportResult || importResult);
-  const title = mode === "import" ? "导入连接" : "导出连接";
+  const title = mode === "import" ? t("导入连接", "Import connections") : t("导出连接", "Export connections");
 
   return (
     <Dialog.Root
@@ -204,12 +205,12 @@ export function ConnectionTransferDialog({
               <Dialog.Title>{title}</Dialog.Title>
               <Dialog.Description>
                 {mode === "import"
-                  ? "预检后再写入连接、分组、账号和加密凭据。"
-                  : "导出全部连接、分组、账号和保存凭据。"}
+                  ? t("预检后再写入连接、分组、账号和加密凭据。", "Review connections, groups, accounts and encrypted credentials before importing.")
+                  : t("导出全部连接、分组、账号和保存凭据。", "Export all connections, groups, accounts and saved credentials.")}
               </Dialog.Description>
             </span>
             <Dialog.Close asChild>
-              <button className="connection-transfer-close" disabled={busy} type="button" aria-label="关闭">
+              <button className="connection-transfer-close" disabled={busy} type="button" aria-label={t("关闭", "Close")}>
                 <X className="ui-icon" aria-hidden="true" />
               </button>
             </Dialog.Close>
@@ -223,10 +224,10 @@ export function ConnectionTransferDialog({
               </>
             ) : mode === "export" ? (
               <form className="connection-transfer-form" onSubmit={(event) => void exportConnections(event)}>
-                <FilePicker path={path} busy={busy} label="导出位置" onChoose={() => void choosePath()} />
+                <FilePicker path={path} busy={busy} label={t("导出位置", "Destination")} onChoose={() => void choosePath()} />
                 <PasswordField
                   id="connection-transfer-export-password"
-                  label="导出密码"
+                  label={t("导出密码", "Export password")}
                   value={password}
                   visible={showPassword}
                   busy={busy}
@@ -234,7 +235,7 @@ export function ConnectionTransferDialog({
                   onToggle={() => setShowPassword((visible) => !visible)}
                 />
                 <label className="connection-transfer-field" htmlFor="connection-transfer-export-confirmation">
-                  <span>确认密码</span>
+                  <span>{t("确认密码", "Confirm password")}</span>
                   <input
                     id="connection-transfer-export-confirmation"
                     autoComplete="new-password"
@@ -249,23 +250,23 @@ export function ConnectionTransferDialog({
                 </label>
                 <p className="connection-transfer-note">
                   <ShieldCheck className="ui-icon" aria-hidden="true" />
-                  私钥文件不会打包；密码和私钥口令仅以 AES-256-GCM 密文保存。
+                  {t("私钥文件不会打包；密码和私钥口令仅以 AES-256-GCM 密文保存。", "Private key files are excluded. Passwords and passphrases use AES-256-GCM encryption.")}
                 </p>
                 {error ? <p className="connection-transfer-error" role="alert">{error}</p> : null}
                 <footer className="connection-transfer-actions">
-                  <Dialog.Close asChild><button disabled={busy} type="button">取消</button></Dialog.Close>
+                  <Dialog.Close asChild><button disabled={busy} type="button">{t("取消", "Cancel")}</button></Dialog.Close>
                   <button className="primary-button" disabled={busy} type="submit">
                     {busy ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : <Download className="ui-icon" aria-hidden="true" />}
-                    导出
+                    {t("导出", "Export")}
                   </button>
                 </footer>
               </form>
             ) : (
               <form className="connection-transfer-form" onSubmit={(event) => void runPreview(event)}>
-                <FilePicker path={path} busy={busy} label="迁移文件" onChoose={() => void choosePath()} />
+                <FilePicker path={path} busy={busy} label={t("迁移文件", "Archive")} onChoose={() => void choosePath()} />
                 <PasswordField
                   id="connection-transfer-import-password"
-                  label="文件密码"
+                  label={t("文件密码", "File password")}
                   value={password}
                   visible={showPassword}
                   busy={busy}
@@ -282,16 +283,16 @@ export function ConnectionTransferDialog({
                 ) : null}
                 {error ? <p className="connection-transfer-error" role="alert">{error}</p> : null}
                 <footer className="connection-transfer-actions">
-                  <Dialog.Close asChild><button disabled={busy} type="button">取消</button></Dialog.Close>
+                  <Dialog.Close asChild><button disabled={busy} type="button">{t("取消", "Cancel")}</button></Dialog.Close>
                   {preview ? (
                     <button className="primary-button" disabled={busy} type="button" onClick={() => void importConnections()}>
                       {busy ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : <Upload className="ui-icon" aria-hidden="true" />}
-                      确认导入
+                      {t("确认导入", "Confirm import")}
                     </button>
                   ) : (
                     <button className="primary-button" disabled={busy} type="submit">
                       {busy ? <Loader2 className="ui-icon spin" aria-hidden="true" /> : <ShieldCheck className="ui-icon" aria-hidden="true" />}
-                      预检
+                      {t("预检", "Validate")}
                     </button>
                   )}
                 </footer>
@@ -310,7 +311,7 @@ function FilePicker({ path, busy, label, onChoose }: { path: string; busy: boole
       <span>{label}</span>
       <button className="connection-transfer-file" disabled={busy} type="button" title={path || undefined} onClick={onChoose}>
         <FileJson className="ui-icon" aria-hidden="true" />
-        <span>{path ? fileName(path) : "尚未选择文件"}</span>
+        <span>{path ? fileName(path) : t("尚未选择文件", "No file selected")}</span>
         <FolderOpen className="ui-icon" aria-hidden="true" />
       </button>
     </div>
@@ -323,7 +324,7 @@ function PasswordField({ id, label, value, visible, busy, onChange, onToggle }: 
       <span>{label}</span>
       <span className="connection-transfer-password">
         <input id={id} autoComplete="new-password" disabled={busy} type={visible ? "text" : "password"} value={value} onChange={(event) => onChange(event.target.value)} />
-        <button disabled={busy} type="button" aria-label={visible ? "隐藏密码" : "显示密码"} onClick={onToggle}>
+        <button disabled={busy} type="button" aria-label={visible ? t("隐藏密码", "Hide password") : t("显示密码", "Show password")} onClick={onToggle}>
           {visible ? <EyeOff className="ui-icon" aria-hidden="true" /> : <Eye className="ui-icon" aria-hidden="true" />}
         </button>
       </span>
@@ -334,21 +335,21 @@ function PasswordField({ id, label, value, visible, busy, onChange, onToggle }: 
 function PreviewPanel({ preview, strategy, busy, onStrategyChange }: { preview: ConnectionTransferPreviewResult; strategy: ConnectionTransferConflictStrategy; busy: boolean; onStrategyChange: (value: ConnectionTransferConflictStrategy) => void }) {
   const { summary } = preview;
   return (
-    <section className="connection-transfer-preview" aria-label="预检结果">
+    <section className="connection-transfer-preview" aria-label={t("预检结果", "Validation results")}>
       <div className="connection-transfer-stats">
-        <TransferStat label="连接" value={summary.connections} />
-        <TransferStat label="账号" value={summary.credentials} />
-        <TransferStat label="分组" value={summary.groups} />
+        <TransferStat label={t("连接", "Connections")} value={summary.connections} />
+        <TransferStat label={t("账号", "Accounts")} value={summary.credentials} />
+        <TransferStat label={t("分组", "Groups")} value={summary.groups} />
       </div>
       <label className="connection-transfer-field">
-        <span>冲突处理</span>
-        <AppSelect ariaLabel="冲突处理" disabled={busy} options={conflictOptions} value={strategy} onChange={onStrategyChange} />
+        <span>{t("冲突处理", "Conflicts")}</span>
+        <AppSelect ariaLabel={t("冲突处理", "Conflicts")} disabled={busy} options={conflictOptions} value={strategy} onChange={onStrategyChange} />
       </label>
       {summary.private_key_warnings.length ? (
         <div className="connection-transfer-warning">
           <AlertTriangle className="ui-icon" aria-hidden="true" />
           <span>
-            <strong>{summary.private_key_warnings.length.toString()} 个私钥路径当前不可访问</strong>
+            <strong>{summary.private_key_warnings.length.toString()} {t("个私钥路径当前不可访问", " inaccessible private key paths")}</strong>
             <ul>
               {summary.private_key_warnings.map((path) => <li key={path} title={path}>{path}</li>)}
             </ul>
@@ -360,7 +361,7 @@ function PreviewPanel({ preview, strategy, busy, onStrategyChange }: { preview: 
 }
 
 function TransferStat({ label, value }: { label: string; value: { total: number; new: number; conflicts: number } }) {
-  return <div><strong>{value.total.toString()}</strong><span>{label}</span><small>新增 {value.new.toString()} · 冲突 {value.conflicts.toString()}</small></div>;
+  return <div><strong>{value.total.toString()}</strong><span>{label}</span><small>{t("新增", "New")} {value.new.toString()} {t("· 冲突", "· Conflicts")} {value.conflicts.toString()}</small></div>;
 }
 
 function TransferComplete({ mode, exportResult, importResult }: { mode: ConnectionTransferMode; exportResult: ConnectionTransferExportResult | null; importResult: ConnectionTransferImportResult | null }) {
@@ -368,10 +369,10 @@ function TransferComplete({ mode, exportResult, importResult }: { mode: Connecti
   return (
     <div className="connection-transfer-complete">
       <CheckCircle2 className="ui-icon" aria-hidden="true" />
-      <strong>{mode === "import" ? "连接已导入" : "连接已导出"}</strong>
-      <span>{connectionCount.toString()} 个连接，{(exportResult?.credentials ?? (importResult ? importResult.credentials.created + importResult.credentials.updated : 0)).toString()} 个账号</span>
+      <strong>{mode === "import" ? t("连接已导入", "Connections imported") : t("连接已导出", "Connections exported")}</strong>
+      <span>{connectionCount.toString()} {t("个连接，", " connections, ")}{(exportResult?.credentials ?? (importResult ? importResult.credentials.created + importResult.credentials.updated : 0)).toString()} {t("个账号", " accounts")}</span>
       {exportResult ? <small>{exportResult.file_name}</small> : null}
-      <Dialog.Close asChild><button className="primary-button" type="button">完成</button></Dialog.Close>
+      <Dialog.Close asChild><button className="primary-button" type="button">{t("完成", "Done")}</button></Dialog.Close>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { aiChatSessionGet, aiChatStreamEnqueue, aiChatStreamStart, aiChatStreamStop } from "../../shared/tauri/commands";
 import { emitAiScopeEffect, readAiScopeState, updateAiScopeState, type AiQueuedMessage } from "./aiAssistantScopeStore";
 import type { AiChatMessage, AiChatStreamStartRequest } from "./aiTypes";
@@ -219,7 +220,7 @@ function reconcileAiMessageQueue(scopeKey: string, sessionId: string): Promise<b
       updateAiScopeState(scopeKey, (state) => ({ ...state,
         queueAutoRun: state.activeSessionId === sessionId ? false : state.queueAutoRun,
         queuedMessages: state.queuedMessages.map((item) => item.sessionId === sessionId && item.insertionStreamId
-          ? { ...item, status: "failed", immediate: false, error: `无法确认插入结果，请重试：${messageError(error)}` } : item),
+          ? { ...item, status: "failed", immediate: false, error: t("无法确认插入结果，请重试：{0}", "Could not confirm the result. Retry: {0}", messageError(error)) } : item),
       }));
       return false;
     } finally {

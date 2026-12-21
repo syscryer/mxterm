@@ -17,6 +17,8 @@ try {
       "src/features/shortcuts/shortcutKeys.ts",
       "src/features/shortcuts/shortcutRegistry.ts",
       "src/features/shortcuts/shortcutValidation.ts",
+      "--rootDir", "src",
+      "--rewriteRelativeImportExtensions",
       "--outDir",
       outDir,
       "--module",
@@ -41,9 +43,9 @@ try {
   }
 
   const require = createRequire(import.meta.url);
-  const keys = require(join(outDir, "shortcutKeys.js"));
-  const registry = require(join(outDir, "shortcutRegistry.js"));
-  const validation = require(join(outDir, "shortcutValidation.js"));
+  const keys = require(join(outDir, "features", "shortcuts", "shortcutKeys.js"));
+  const registry = require(join(outDir, "features", "shortcuts", "shortcutRegistry.js"));
+  const validation = require(join(outDir, "features", "shortcuts", "shortcutValidation.js"));
 
   assert.equal(keys.normalizeShortcutBinding("ctrl + shift + f"), "Ctrl+Shift+F");
   assert.equal(keys.normalizeShortcutBinding("Control+,"), "Ctrl+,");

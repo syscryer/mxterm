@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { AlertTriangle, FolderOpen, Loader2, RefreshCw, RotateCcw, Save, Search, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as monaco from "monaco-editor";
@@ -141,7 +142,7 @@ export function RemoteFileEditor({
     editorRef.current = editor;
     const saveAction = editor.addAction({
       id: "mxterm.save",
-      label: "保存",
+      label: t("保存", "Save"),
       keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS],
       run: () => onSaveRef.current(tab.id),
     });
@@ -214,7 +215,7 @@ export function RemoteFileEditor({
   return (
     <section
       className={`remote-file-editor ${active ? "" : "is-hidden"}`}
-      aria-label={`${tab.name} 文件编辑器`}
+      aria-label={t("{0} 文件编辑器", "{0} file editor", tab.name)}
     >
       <header className="remote-file-editor-compactbar" data-state={readFailed ? "error" : tab.saveState}>
         <div className="remote-file-editor-path" title={tab.path}>
@@ -229,22 +230,22 @@ export function RemoteFileEditor({
             <span>{remoteFileStatusLabel(tab)}</span>
           </span>
         </div>
-        <div className="remote-file-editor-toolbar" aria-label="文件编辑器工具栏">
-          <Tooltip label="定位所在文件夹">
+        <div className="remote-file-editor-toolbar" aria-label={t("文件编辑器工具栏", "Editor toolbar")}>
+          <Tooltip label={t("定位所在文件夹", "Reveal in folder")}>
             <button
               className="mini-action"
               type="button"
-              aria-label="定位所在文件夹"
+              aria-label={t("定位所在文件夹", "Reveal in folder")}
               onClick={() => onLocateFolder(tab.id)}
             >
               <FolderOpen className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="保存">
+          <Tooltip label={t("保存", "Save")}>
             <button
               className="mini-action"
               type="button"
-              aria-label="保存"
+              aria-label={t("保存", "Save")}
               disabled={readOnly || tab.saveState === "saving" || !tab.dirty}
               onClick={() => onSave(tab.id)}
             >
@@ -255,41 +256,41 @@ export function RemoteFileEditor({
               )}
             </button>
           </Tooltip>
-          <Tooltip label="重新加载">
+          <Tooltip label={t("重新加载", "Reload")}>
             <button
               className="mini-action"
               type="button"
-              aria-label="重新加载"
+              aria-label={t("重新加载", "Reload")}
               disabled={tab.saveState === "loading" || tab.saveState === "saving"}
               onClick={() => onReload(tab.id)}
             >
               <RefreshCw className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="放弃更改">
+          <Tooltip label={t("放弃更改", "Discard changes")}>
             <button
               className="mini-action"
               type="button"
-              aria-label="放弃更改"
+              aria-label={t("放弃更改", "Discard changes")}
               disabled={readOnly || !tab.dirty || tab.saveState === "saving"}
               onClick={() => onDiscard(tab.id)}
             >
               <RotateCcw className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="查找">
+          <Tooltip label={t("查找", "Find")}>
             <button
               className="mini-action"
               type="button"
-              aria-label="查找"
+              aria-label={t("查找", "Find")}
               disabled={!hasDocument}
               onClick={() => void editorRef.current?.getAction("actions.find")?.run()}
             >
               <Search className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="关闭文件">
-            <button className="mini-action" type="button" aria-label="关闭文件" onClick={() => onClose(tab.id)}>
+          <Tooltip label={t("关闭文件", "Close file")}>
+            <button className="mini-action" type="button" aria-label={t("关闭文件", "Close file")} onClick={() => onClose(tab.id)}>
               <X className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
@@ -299,7 +300,7 @@ export function RemoteFileEditor({
         <div className="remote-file-monaco" ref={hostRef} />
       ) : (
         <p className="file-panel-empty" role="status">
-          {readFailed ? `${tab.error} 可点击“重新加载”重试或关闭文件。` : "读取中…"}
+          {readFailed ? t("{0} 可点击“重新加载”重试或关闭文件。", "{0} Reload to retry or close the file.", tab.error) : t("读取中…", "Reading…")}
         </p>
       )}
     </section>
@@ -310,13 +311,13 @@ function remoteFileStatusLabel(tab: RemoteFileEditorTab) {
   if (tab.statusMessage) {
     return tab.statusMessage;
   }
-  if (tab.saveState === "loading") return "读取中";
-  if (tab.saveState === "saving") return "保存中";
-  if (tab.saveState === "saved") return "已保存";
-  if (tab.saveState === "dirty" || tab.dirty) return "已修改";
-  if (tab.saveState === "conflict") return "远端已变化";
-  if (tab.saveState === "error") return tab.error || "操作失败";
-  return "就绪";
+  if (tab.saveState === "loading") return t("读取中", "Reading");
+  if (tab.saveState === "saving") return t("保存中", "Saving");
+  if (tab.saveState === "saved") return t("已保存", "Saved");
+  if (tab.saveState === "dirty" || tab.dirty) return t("已修改", "Modified");
+  if (tab.saveState === "conflict") return t("远端已变化", "Changed remotely");
+  if (tab.saveState === "error") return tab.error || t("操作失败", "Operation failed");
+  return t("就绪", "Ready");
 }
 
 function readSystemPrefersDark() {

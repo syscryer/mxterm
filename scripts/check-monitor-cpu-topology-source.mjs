@@ -14,6 +14,8 @@ try {
     [
       resolve("node_modules", "typescript", "bin", "tsc"),
       "src/features/monitor/monitorFormatters.ts",
+      "--rootDir", "src",
+      "--rewriteRelativeImportExtensions",
       "--outDir",
       outDir,
       "--module",
@@ -37,7 +39,7 @@ try {
     process.exit(compile.status || 1);
   }
 
-  const formatters = await import(pathToFileURL(join(outDir, "monitorFormatters.js")).href);
+  const formatters = await import(pathToFileURL(join(outDir, "features", "monitor", "monitorFormatters.js")).href);
   const { formatCoreShape, formatCpuTopologyBadge, formatLogicalCpuCount } = formatters;
 
   const abnormalGuestTopology = {

@@ -41,11 +41,11 @@ const requiredSnippets = [
   },
   {
     message: "Connection host fields should use direct input guidance.",
-    snippet: 'placeholder="请输入主机地址"',
+    snippet: 'placeholder={t("请输入主机地址", "Enter host address")}',
   },
   {
     message: "Connection username fields should use direct input guidance.",
-    snippet: 'placeholder="请输入用户名"',
+    snippet: 'placeholder={t("请输入用户名", "Enter username")}',
   },
 ];
 
@@ -55,9 +55,9 @@ for (const { message, snippet } of requiredSnippets) {
   }
 }
 
-const optionalNameLabel = "<span>名称（可以为空）</span>";
+const optionalNameLabel = '<span>{t("名称（可以为空）", "Name (optional)")}</span>';
 const optionalNameLabelCount = dialogSource.split(optionalNameLabel).length - 1;
-if (optionalNameLabelCount !== 4 || dialogSource.includes("<span>名称</span>")) {
+if (optionalNameLabelCount !== 4 || /\<span\>(?:名称|\{t\("名称",)/.test(dialogSource)) {
   throw new Error("Every connection protocol name field should visibly explain that it may be blank.");
 }
 

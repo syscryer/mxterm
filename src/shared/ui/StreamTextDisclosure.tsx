@@ -1,3 +1,5 @@
+import { t } from "../i18n/language";
+import { useLanguage } from "../i18n/useLanguage";
 import { ChevronDown } from "lucide-react";
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { latestStreamTextLine } from "./streamText";
@@ -18,6 +20,7 @@ export const StreamTextDisclosure = memo(function StreamTextDisclosure({
   streaming,
   caption,
 }: StreamTextDisclosureProps) {
+  useLanguage();
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
   const viewportRef = useRef<HTMLSpanElement>(null);
@@ -95,7 +98,7 @@ export const StreamTextDisclosure = memo(function StreamTextDisclosure({
         type="button"
         aria-expanded={expanded}
         aria-controls={contentId}
-        aria-label={`${expanded ? "收起" : "展开"}${label}`}
+        aria-label={`${expanded ? t("收起", "Collapse") : t("展开", "Expand")}${label}`}
         onClick={handleToggle}
       >
         {icon}

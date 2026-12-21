@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DismissableLayerBranch } from "@radix-ui/react-dismissable-layer";
 import { siDocker } from "simple-icons";
@@ -153,9 +154,9 @@ interface DockerToolPanelProps {
 
 const toolboxViews: Array<{ icon: LucideIcon; label: string; value: ToolboxView }> = [
   { icon: Box, label: "Docker", value: "docker" },
-  { icon: Route, label: "隧道", value: "tunnels" },
-  { icon: Network, label: "网络诊断", value: "network" },
-  { icon: Timer, label: "定时任务", value: "schedule" },
+  { icon: Route, get label() { return t("隧道", "Tunnels"); }, value: "tunnels" },
+  { icon: Network, get label() { return t("网络诊断", "Diagnostics"); }, value: "network" },
+  { icon: Timer, get label() { return t("定时任务", "Cron jobs"); }, value: "schedule" },
 ];
 
 const containerAutoRefreshMs = 10_000;
@@ -169,7 +170,7 @@ const networkDiagnosticOptions: Array<{
   { icon: RadioTower, label: "Ping", value: "ping" },
   { icon: Network, label: "TCP", value: "tcp" },
   { icon: Globe2, label: "DNS", value: "dns" },
-  { icon: Route, label: "路由", value: "trace" },
+  { icon: Route, get label() { return t("路由", "Route"); }, value: "trace" },
   { icon: ScrollText, label: "HTTP", value: "http" },
 ];
 const dockerRestartPolicyOptions: Array<{ label: string; value: DockerRestartPolicyKind }> = [
@@ -917,7 +918,7 @@ export function DockerToolPanel({
     try {
       const result = hasTauriRuntime()
         ? await dockerImageRemove(connectionId, target.id)
-        : { ok: true, message: "镜像已删除。", output: null };
+        : { ok: true, message: t("镜像已删除。", "Image deleted."), output: null };
       setNotice(result.message);
       await refreshImages();
     } catch (nextError) {
@@ -959,7 +960,7 @@ export function DockerToolPanel({
     try {
       normalized = `${JSON.stringify(JSON.parse(engineConfigDraft), null, 2)}\n`;
     } catch {
-      setError("Docker 配置不是合法 JSON。");
+      setError(t("Docker 配置不是合法 JSON。", "Invalid Docker JSON."));
       return;
     }
 
@@ -969,7 +970,7 @@ export function DockerToolPanel({
     try {
       const result = hasTauriRuntime()
         ? await dockerEngineSaveConfig(connectionId, normalized)
-        : { ok: true, message: "Docker 配置已保存。", output: null };
+        : { ok: true, message: t("Docker 配置已保存。", "Docker settings saved."), output: null };
       setEngineConfigDraft(normalized);
       setEngineConfig((current) => ({
         content: normalized,
@@ -1059,7 +1060,7 @@ export function DockerToolPanel({
             detailTarget.id,
             restartPolicyDraft,
           )
-        : { ok: true, message: "容器重启策略已更新。", output: null };
+        : { ok: true, message: t("容器重启策略已更新。", "Restart policy updated."), output: null };
       setNotice(result.message);
       await loadContainerDetail(detailTarget);
       await refreshContainers({ silent: true });
@@ -1072,7 +1073,7 @@ export function DockerToolPanel({
 
   async function connectContainerNetwork(networkId = networkDraft) {
     if (!connectionId || !detailTarget || !networkId) {
-      setDetailError("请选择要加入的 Docker 网络。");
+      setDetailError(t("请选择要加入的 Docker 网络。", "Select a Docker network."));
       return;
     }
     setDetailBusyKey("network-connect");
@@ -1080,7 +1081,7 @@ export function DockerToolPanel({
     try {
       const result = hasTauriRuntime()
         ? await dockerContainerConnectNetwork(connectionId, detailTarget.id, networkId)
-        : { ok: true, message: "容器已加入网络。", output: null };
+        : { ok: true, message: t("容器已加入网络。", "Container joined the network."), output: null };
       setNotice(result.message);
       await loadContainerDetail(detailTarget);
       await refreshContainers({ silent: true });
@@ -1202,7 +1203,7 @@ export function DockerToolPanel({
     }
     const image = pullImage.trim();
     if (!image) {
-      setPullError("请输入镜像名称。");
+      setPullError(t("请输入镜像名称。", "Enter an image name."));
       return;
     }
     const pullId = createDockerPullId();
@@ -1211,7 +1212,7 @@ export function DockerToolPanel({
       connectionId,
       image,
       status: "running",
-      message: "等待 Docker 返回拉取进度。",
+      message: t("等待 Docker 返回拉取进度。", "Waiting for pull progress."),
       percent: null,
       currentLayer: null,
     };
@@ -1302,7 +1303,7 @@ export function DockerToolPanel({
     try {
       const result = hasTauriRuntime()
         ? await dockerImageRun(connectionId, normalized)
-        : { ok: true, message: "容器已启动。", output: "preview-container" };
+        : { ok: true, message: t("容器已启动。", "Container started."), output: "preview-container" };
       setNotice(result.message);
       setImageRunTarget(null);
       setImageRunDraft(createImageRunDraft(""));
@@ -1361,7 +1362,7 @@ export function DockerToolPanel({
     setLogsLoading(false);
     setLogsStreaming(false);
     if (event.kind === "error") {
-      setLogsError(event.message || "Docker 容器日志读取失败。");
+      setLogsError(event.message || t("Docker 容器日志读取失败。", "Could not read container logs."));
     }
   }
 
@@ -1402,12 +1403,12 @@ export function DockerToolPanel({
   async function runNetworkDiagnostic(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
     if (!connectionId) {
-      setDiagnosticError("请先打开一个 SSH 会话。");
+      setDiagnosticError(t("请先打开一个 SSH 会话。", "Open an SSH session first."));
       return;
     }
     const target = diagnosticTarget.trim();
     if (!target) {
-      setDiagnosticError("请输入诊断目标。");
+      setDiagnosticError(t("请输入诊断目标。", "Enter a target."));
       return;
     }
     const portValue = Number(diagnosticPort);
@@ -1415,7 +1416,7 @@ export function DockerToolPanel({
       diagnosticKind === "tcp" &&
       (!Number.isInteger(portValue) || portValue < 1 || portValue > 65535)
     ) {
-      setDiagnosticError("请输入 1-65535 之间的 TCP 端口。");
+      setDiagnosticError(t("请输入 1-65535 之间的 TCP 端口。", "Enter a TCP port from 1 to 65535."));
       return;
     }
 
@@ -1504,15 +1505,15 @@ export function DockerToolPanel({
       command: scheduledTaskDraft.command.trim(),
     };
     if (!draft.name) {
-      setScheduledTaskError("请输入任务名称。");
+      setScheduledTaskError(t("请输入任务名称。", "Enter a job name."));
       return;
     }
     if (!draft.cron) {
-      setScheduledTaskError("请输入 cron 表达式。");
+      setScheduledTaskError(t("请输入 cron 表达式。", "Enter a cron expression."));
       return;
     }
     if (!draft.command) {
-      setScheduledTaskError("请输入要执行的命令。");
+      setScheduledTaskError(t("请输入要执行的命令。", "Enter a command."));
       return;
     }
 
@@ -1525,7 +1526,7 @@ export function DockerToolPanel({
         : previewSaveScheduledTask(scheduledTasks, draft);
       setScheduledTasks((items) => upsertScheduledTask(items, saved));
       setScheduledTaskDraft(null);
-      setScheduledTaskNotice(draft.id ? "定时任务已更新。" : "定时任务已创建。");
+      setScheduledTaskNotice(draft.id ? t("定时任务已更新。", "Job updated.") : t("定时任务已创建。", "Job created."));
     } catch (nextError) {
       setScheduledTaskError(formatDockerError(nextError));
     } finally {
@@ -1546,7 +1547,7 @@ export function DockerToolPanel({
         ? await scheduledTaskSetEnabled(connectionId, task.id, enabled)
         : { ...task, enabled, updated_at: previewTimestamp() };
       setScheduledTasks((items) => upsertScheduledTask(items, updated));
-      setScheduledTaskNotice(enabled ? "定时任务已启用。" : "定时任务已停用。");
+      setScheduledTaskNotice(enabled ? t("定时任务已启用。", "Job enabled.") : t("定时任务已停用。", "Job disabled."));
     } catch (nextError) {
       setScheduledTaskError(formatDockerError(nextError));
     } finally {
@@ -1600,7 +1601,7 @@ export function DockerToolPanel({
     try {
       const result = hasTauriRuntime()
         ? await scheduledTaskDelete(connectionId, target.id)
-        : { ok: true, message: "定时任务已删除。", output: null };
+        : { ok: true, message: t("定时任务已删除。", "Job deleted."), output: null };
       setScheduledTasks((items) => items.filter((item) => item.id !== target.id));
       if (scheduledTaskDraft?.id === target.id) {
         setScheduledTaskDraft(null);
@@ -1618,10 +1619,10 @@ export function DockerToolPanel({
   async function copyDiagnosticOutput() {
     const content = formatNetworkDiagnosticOutput(diagnosticResult);
     if (!content) {
-      setDiagnosticError("当前没有可复制的诊断输出。");
+      setDiagnosticError(t("当前没有可复制的诊断输出。", "No diagnostic output to copy."));
       return;
     }
-    await copyValue(content, "诊断输出");
+    await copyValue(content, t("诊断输出", "Diagnostic output"));
   }
 
   async function copyValue(value: string, label: string) {
@@ -1631,23 +1632,23 @@ export function DockerToolPanel({
       } else {
         await navigator.clipboard?.writeText(value);
       }
-      setNotice(`已复制${label}。`);
+      setNotice(t("已复制{0}。", "Copied {0}.", label));
     } catch (nextError) {
-      setError(`复制失败：${formatDockerError(nextError)}`);
+      setError(t("复制失败：{0}", "Copy failed: {0}", formatDockerError(nextError)));
     }
   }
 
   async function copyLogs() {
     if (!logsContent.trim()) {
-      setLogsError("当前没有可复制的日志。");
+      setLogsError(t("当前没有可复制的日志。", "No logs to copy."));
       return;
     }
-    await copyValue(logsContent, "日志");
+    await copyValue(logsContent, t("日志", "Logs"));
   }
 
   async function downloadLogs() {
     if (!logsTarget || !logsContent.trim()) {
-      setLogsError("当前没有可下载的日志。");
+      setLogsError(t("当前没有可下载的日志。", "No logs to download."));
       return;
     }
     const fileName = dockerLogFileName(logsTarget);
@@ -1655,7 +1656,7 @@ export function DockerToolPanel({
       if (!hasTauriRuntime()) {
         downloadBrowserTextFile(fileName, logsContent);
         setLogsError(null);
-        setNotice("日志已下载。");
+        setNotice(t("日志已下载。", "Logs downloaded."));
         return;
       }
       const localPath = await selectDockerLogSavePath(fileName);
@@ -1664,22 +1665,22 @@ export function DockerToolPanel({
       }
       await dockerContainerLogsSave(localPath, logsContent);
       setLogsError(null);
-      setNotice(`日志已保存：${localPath}`);
+      setNotice(t("日志已保存：{0}", "Logs saved to {0}", localPath));
     } catch (nextError) {
       setLogsError(formatDockerError(nextError));
     }
   }
 
   return (
-    <section className="toolbox-tool" aria-label="工具">
+    <section className="toolbox-tool" aria-label={t("工具", "Tools")}>
       <header className="toolbox-head">
         <div className="toolbox-title">
-          <strong>工具</strong>
-          <span>{connection ? `${connection.name} · 远端工具箱` : "打开 SSH 会话后可用"}</span>
+          <strong>{t("工具", "Tools")}</strong>
+          <span>{connection ? t("{0} · 远端工具箱", "{0} · Remote tools", connection.name) : t("打开 SSH 会话后可用", "Open an SSH session")}</span>
         </div>
       </header>
 
-      <nav className="toolbox-mode-tabs" aria-label="工具类型">
+      <nav className="toolbox-mode-tabs" aria-label={t("工具类型", "Tool type")}>
         {toolboxViews.map((item) => {
           const Icon = item.icon;
           return (
@@ -1703,15 +1704,15 @@ export function DockerToolPanel({
               <strong>Docker</strong>
               <span>
                 {connection
-                  ? `容器 ${containers.length.toString()} 个 · 运行 ${runningCount.toString()} 个 · 镜像 ${images.length.toString()} 个`
-                  : "需要当前 SSH 连接"}
+                  ? t("容器 {0} 个 · 运行 {1} 个 · 镜像 {2} 个", "{0} containers · {1} running · {2} images", containers.length.toString(), runningCount.toString(), images.length.toString())
+                  : t("需要当前 SSH 连接", "SSH required")}
               </span>
             </div>
-            <Tooltip label="刷新 Docker 数据">
+            <Tooltip label={t("刷新 Docker 数据", "Refresh Docker")}>
               <button
                 className="toolbox-icon-button"
                 type="button"
-                aria-label="刷新 Docker 数据"
+                aria-label={t("刷新 Docker 数据", "Refresh Docker")}
                 disabled={!connection || loadingContainers || loadingImages}
                 onClick={() => void refreshCurrentDockerView()}
               >
@@ -1723,14 +1724,14 @@ export function DockerToolPanel({
             </Tooltip>
           </header>
 
-          <div className="docker-view-tabs" aria-label="Docker 视图">
+          <div className="docker-view-tabs" aria-label={t("Docker 视图", "Docker view")}>
             <button
               className={dockerView === "containers" ? "active" : ""}
               type="button"
               onClick={() => changeDockerView("containers")}
             >
               <Box className="ui-icon" aria-hidden="true" />
-              容器
+              {t("容器", "Containers")}
             </button>
             <button
               className={dockerView === "images" ? "active" : ""}
@@ -1738,7 +1739,7 @@ export function DockerToolPanel({
               onClick={() => changeDockerView("images")}
             >
               <ImageIcon className="ui-icon" aria-hidden="true" />
-              镜像
+              {t("镜像", "Images")}
             </button>
             <button
               className={dockerView === "engine" ? "active" : ""}
@@ -1746,7 +1747,7 @@ export function DockerToolPanel({
               onClick={() => changeDockerView("engine")}
             >
               <DockerBrandIcon className="ui-icon" aria-hidden="true" />
-              引擎
+              {t("引擎", "Engine")}
             </button>
           </div>
 
@@ -1756,15 +1757,15 @@ export function DockerToolPanel({
           {!connection ? (
             <ToolboxEmptyState
               icon={Box}
-              title="暂无 SSH 会话"
-              description="打开或切换到一个 SSH 会话后，可以查看远端 Docker 容器和镜像。"
+              title={t("暂无 SSH 会话", "No SSH session")}
+              description={t("打开或切换到一个 SSH 会话后，可以查看远端 Docker 容器和镜像。", "Open an SSH session to view remote containers and images.")}
             />
           ) : dockerView === "containers" ? (
             <ContainerList
               busyKey={busyKey}
               containers={containers}
               loading={loadingContainers}
-              onCopy={(container) => void copyValue(container.name || container.id, "容器名称")}
+              onCopy={(container) => void copyValue(container.name || container.id, t("容器名称", "Container name"))}
               onInspect={(container) => void openContainerDetail(container)}
               onLogs={(container) => void openLogs(container)}
               onOpenTerminal={onOpenContainerTerminal}
@@ -1779,8 +1780,8 @@ export function DockerToolPanel({
               pullDisabled={pulling}
               pullTasks={imagePullTasks}
               loading={loadingImages}
-              onCopy={(image) => void copyValue(formatImageReference(image), "镜像名称")}
-              onCopyPullImage={(image) => void copyValue(image, "镜像名称")}
+              onCopy={(image) => void copyValue(formatImageReference(image), t("镜像名称", "Image name"))}
+              onCopyPullImage={(image) => void copyValue(image, t("镜像名称", "Image name"))}
               onDismissPullTask={(pullId) =>
                 setImagePullTasks((items) => items.filter((item) => item.pullId !== pullId))
               }
@@ -1894,7 +1895,7 @@ export function DockerToolPanel({
         onClose={closeContainerDetail}
         onConnectNetwork={(networkId) => void connectContainerNetwork(networkId)}
         onCopyJson={() =>
-          containerDetail ? void copyValue(containerDetail.raw_json, "容器 Inspect JSON") : undefined
+          containerDetail ? void copyValue(containerDetail.raw_json, t("容器 Inspect JSON", "Container inspect JSON")) : undefined
         }
         onRefresh={() => void loadContainerDetail()}
         onUpdateRestartPolicy={() => void updateContainerRestartPolicy()}
@@ -1927,10 +1928,10 @@ export function DockerToolPanel({
         <Dialog.Portal>
           <Dialog.Overlay className="dialog-backdrop" />
           <Dialog.Content className="docker-pull-dialog">
-            <Dialog.Title className="docker-dialog-title">拉取镜像</Dialog.Title>
+            <Dialog.Title className="docker-dialog-title">{t("拉取镜像", "Pull image")}</Dialog.Title>
             <form className="docker-pull-form" onSubmit={submitPullImage}>
               <label>
-                <span>镜像名称</span>
+                <span>{t("镜像名称", "Image name")}</span>
                 <input
                   autoFocus
                   placeholder="nginx:latest"
@@ -1943,7 +1944,7 @@ export function DockerToolPanel({
               <footer className="docker-dialog-actions">
                 <Dialog.Close asChild>
                   <button className="secondary-button" type="button" disabled={pulling}>
-                    取消
+                    {t("取消", "Cancel")}
                   </button>
                 </Dialog.Close>
                 <button className="primary-button" type="submit" disabled={pulling}>
@@ -1952,7 +1953,7 @@ export function DockerToolPanel({
                   ) : (
                     <Download className="ui-icon" aria-hidden="true" />
                   )}
-                  拉取
+                  {t("拉取", "Pull")}
                 </button>
               </footer>
             </form>
@@ -1962,13 +1963,13 @@ export function DockerToolPanel({
 
       <ConfirmDialog
         open={Boolean(containerDeleteTarget)}
-        title="删除容器"
+        title={t("删除容器", "Delete container")}
         description={
           containerDeleteTarget
-            ? `确认删除容器“${containerDeleteTarget.name || containerDeleteTarget.id}”吗？运行中的容器需要先停止。`
+            ? t("确认删除容器“{0}”吗？运行中的容器需要先停止。", "Delete “{0}”? Stop running containers first.", containerDeleteTarget.name || containerDeleteTarget.id)
             : ""
         }
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         onConfirm={confirmRemoveContainer}
         onOpenChange={(open) => {
           if (!open) {
@@ -1979,13 +1980,13 @@ export function DockerToolPanel({
 
       <ConfirmDialog
         open={Boolean(imageDeleteTarget)}
-        title="删除镜像"
+        title={t("删除镜像", "Delete image")}
         description={
           imageDeleteTarget
-            ? `确认删除镜像“${formatImageReference(imageDeleteTarget)}”吗？被容器占用时 Docker 会拒绝删除。`
+            ? t("确认删除镜像“{0}”吗？被容器占用时 Docker 会拒绝删除。", "Delete “{0}”? Docker rejects deletion while an image is in use.", formatImageReference(imageDeleteTarget))
             : ""
         }
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         onConfirm={confirmRemoveImage}
         onOpenChange={(open) => {
           if (!open) {
@@ -1996,13 +1997,13 @@ export function DockerToolPanel({
 
       <ConfirmDialog
         open={Boolean(engineActionTarget)}
-        title={engineActionTarget === "stop" ? "停止 Docker 服务" : "重启 Docker 服务"}
+        title={engineActionTarget === "stop" ? t("停止 Docker 服务", "Stop Docker service") : t("重启 Docker 服务", "Restart Docker service")}
         description={
           engineActionTarget === "stop"
-            ? "停止 Docker 服务会影响该主机上的所有容器，确认继续吗？"
-            : "重启 Docker 服务可能中断正在运行的容器和网络连接，确认继续吗？"
+            ? t("停止 Docker 服务会影响该主机上的所有容器，确认继续吗？", "Stop Docker? All containers on this host will be affected.")
+            : t("重启 Docker 服务可能中断正在运行的容器和网络连接，确认继续吗？", "Restart Docker? Running containers and connections may be interrupted.")
         }
-        confirmLabel={engineActionTarget === "stop" ? "停止" : "重启"}
+        confirmLabel={engineActionTarget === "stop" ? t("停止", "Stop") : t("重启", "Restart")}
         onConfirm={() => (engineActionTarget ? runEngineAction(engineActionTarget) : undefined)}
         onOpenChange={(open) => {
           if (!open) {
@@ -2013,22 +2014,22 @@ export function DockerToolPanel({
 
       <ConfirmDialog
         open={restartAfterSave}
-        title="保存并重启 Docker"
-        description="保存配置后会立即重启 Docker 服务，可能影响该主机上的所有容器。确认继续吗？"
-        confirmLabel="保存并重启"
+        title={t("保存并重启 Docker", "Save and restart Docker")}
+        description={t("保存配置后会立即重启 Docker 服务，可能影响该主机上的所有容器。确认继续吗？", "Saving immediately restarts Docker and may affect all containers on this host. Continue?")}
+        confirmLabel={t("保存并重启", "Save and restart")}
         onConfirm={() => saveEngineConfig(true)}
         onOpenChange={(open) => setRestartAfterSave(open)}
       />
 
       <ConfirmDialog
         open={Boolean(scheduledTaskDeleteTarget)}
-        title="删除定时任务"
+        title={t("删除定时任务", "Delete job")}
         description={
           scheduledTaskDeleteTarget
-            ? `确认删除定时任务“${scheduledTaskDeleteTarget.name}”吗？远端 crontab 中对应的 mXterm 管理项会被移除。`
+            ? t("确认删除定时任务“{0}”吗？远端 crontab 中对应的 mXterm 管理项会被移除。", "Delete “{0}” from the remote crontab?", scheduledTaskDeleteTarget.name)
             : ""
         }
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         onConfirm={confirmDeleteScheduledTask}
         onOpenChange={(open) => {
           if (!open) {
@@ -2070,7 +2071,7 @@ function DockerEngineView({
   const configDirty = Boolean(config && config.content !== configDraft);
   const controlDisabled = !status?.can_control_service || Boolean(busyKey);
   const engineStateClass = status ? (status.running ? "running" : "stopped") : "unknown";
-  const engineStateLabel = status ? (status.running ? "引擎运行中" : "引擎已停止") : "引擎状态未知";
+  const engineStateLabel = status ? (status.running ? t("引擎运行中", "Running") : t("引擎已停止", "Stopped")) : t("引擎状态未知", "Unknown");
   const engineResourceMetrics: Array<{ icon: LucideIcon; label: string; value: string }> = [
     { icon: Cpu, label: "CPU", value: formatPercent(status?.daemon_cpu_percent) },
     { icon: MemoryStick, label: "RAM", value: formatBytes(status?.daemon_memory_bytes) },
@@ -2087,23 +2088,23 @@ function DockerEngineView({
     .map((metric) => `${metric.label} ${metric.value}`)
     .join(" · ");
   const engineFacts: Array<[string, string | null | undefined]> = [
-    ["Docker 版本", status?.version],
-    ["API 版本", status?.api_version],
+    [t("Docker 版本", "Docker version"), status?.version],
+    [t("API 版本", "API version"), status?.api_version],
     ["Server OS", status?.server_os],
     ["Root Dir", status?.root_dir],
     ["Storage", status?.storage_driver],
     ["Cgroup", status?.cgroup_driver],
     [
-      "容器",
+      t("容器", "Containers"),
       status?.containers === undefined || status?.containers === null
         ? null
         : `${status.containers.toString()} / ${formatOptionalNumber(
             status.containers_running,
           )} running`,
     ],
-    ["镜像", formatOptionalNumber(status?.images)],
-    ["网络", formatOptionalNumber(status?.networks)],
-    ["卷", formatOptionalNumber(status?.volumes)],
+    [t("镜像", "Images"), formatOptionalNumber(status?.images)],
+    [t("网络", "Network"), formatOptionalNumber(status?.networks)],
+    [t("卷", "Volumes"), formatOptionalNumber(status?.volumes)],
   ];
 
   return (
@@ -2125,9 +2126,9 @@ function DockerEngineView({
           </div>
         </div>
         <div className="docker-engine-actions">
-          <Tooltip label="刷新引擎状态">
+          <Tooltip label={t("刷新引擎状态", "Refresh engine")}>
             <button
-              aria-label="刷新引擎状态"
+              aria-label={t("刷新引擎状态", "Refresh engine")}
               className="toolbox-icon-button"
               type="button"
               disabled={loading}
@@ -2136,9 +2137,9 @@ function DockerEngineView({
               <RefreshCw className={`ui-icon ${loading ? "spin" : ""}`} aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="启动 Docker">
+          <Tooltip label={t("启动 Docker", "Start Docker")}>
             <button
-              aria-label="启动 Docker"
+              aria-label={t("启动 Docker", "Start Docker")}
               className="toolbox-icon-button"
               type="button"
               disabled={controlDisabled || busyKey === "engine:start"}
@@ -2147,9 +2148,9 @@ function DockerEngineView({
               <Power className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="停止 Docker">
+          <Tooltip label={t("停止 Docker", "Stop Docker")}>
             <button
-              aria-label="停止 Docker"
+              aria-label={t("停止 Docker", "Stop Docker")}
               className="toolbox-icon-button danger"
               type="button"
               disabled={controlDisabled || busyKey === "engine:stop"}
@@ -2158,9 +2159,9 @@ function DockerEngineView({
               <PowerOff className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="重启 Docker">
+          <Tooltip label={t("重启 Docker", "Restart Docker")}>
             <button
-              aria-label="重启 Docker"
+              aria-label={t("重启 Docker", "Restart Docker")}
               className="toolbox-icon-button"
               type="button"
               disabled={controlDisabled || busyKey === "engine:restart"}
@@ -2184,7 +2185,7 @@ function DockerEngineView({
         <header>
           <span>
             <Settings2 className="ui-icon" aria-hidden="true" />
-            基础信息
+            {t("基础信息", "Overview")}
           </span>
         </header>
         <dl className="docker-engine-facts">
@@ -2202,7 +2203,7 @@ function DockerEngineView({
         <header>
           <span>
             <FileJson className="ui-icon" aria-hidden="true" />
-            配置文件
+            {t("配置文件", "Config file")}
           </span>
           <button
             className="toolbox-mini-button"
@@ -2211,7 +2212,7 @@ function DockerEngineView({
             onClick={onRefreshConfig}
           >
             <RefreshCw className={`ui-icon ${loadingConfig ? "spin" : ""}`} aria-hidden="true" />
-            刷新
+            {t("刷新", "Refresh")}
           </button>
         </header>
         <div className="docker-engine-config-toolbar">
@@ -2220,7 +2221,7 @@ function DockerEngineView({
             title={config?.path || "/etc/docker/daemon.json"}
           >
             {config?.path || "/etc/docker/daemon.json"}
-            {config && !config.exists ? <em>未创建</em> : null}
+            {config && !config.exists ? <em>{t("未创建", "Not created")}</em> : null}
           </span>
         </div>
         <textarea
@@ -2237,7 +2238,7 @@ function DockerEngineView({
             onClick={onSave}
           >
             <Save className="ui-icon" aria-hidden="true" />
-            保存配置
+            {t("保存配置", "Save settings")}
           </button>
           <button
             className="toolbox-mini-button primary"
@@ -2246,7 +2247,7 @@ function DockerEngineView({
             onClick={onSaveRestart}
           >
             <RotateCw className="ui-icon" aria-hidden="true" />
-            保存并重启 Docker
+            {t("保存并重启 Docker", "Save and restart Docker")}
           </button>
         </div>
       </section>
@@ -2309,14 +2310,14 @@ function ContainerList({
     return (
       <ToolboxEmptyState
         icon={Box}
-        title={loading ? "正在读取容器..." : "暂无容器"}
-        description={loading ? "正在通过 SSH 执行 docker ps。" : "远端 Docker 当前没有容器。"}
+        title={loading ? t("正在读取容器...", "Loading containers…") : t("暂无容器", "No containers")}
+        description={loading ? t("正在通过 SSH 执行 docker ps。", "Running docker ps over SSH.") : t("远端 Docker 当前没有容器。", "No containers on this host.")}
       />
     );
   }
 
   return (
-    <div className="docker-list docker-list--containers" aria-label="Docker 容器">
+    <div className="docker-list docker-list--containers" aria-label={t("Docker 容器", "Docker containers")}>
       <div
         ref={scrollportRef}
         className="docker-container-scrollport"
@@ -2344,7 +2345,7 @@ function ContainerList({
       </div>
       <button className="toolbox-refresh-row" type="button" onClick={onRefresh}>
         <RefreshCw className={`ui-icon ${loading ? "spin" : ""}`} aria-hidden="true" />
-        刷新容器
+        {t("刷新容器", "Refresh containers")}
       </button>
     </div>
   );
@@ -2378,20 +2379,20 @@ function renderContainerCard({
   const cardTimeText = formatContainerCardTime(container);
   const contextActions: TabContextMenuAction[] = [
     {
-      label: "查看详情",
+      label: t("查看详情", "View details"),
       onSelect: () => onInspect(container),
     },
     {
-      label: "进入终端",
+      label: t("进入终端", "Open terminal"),
       disabled: !running || !onOpenTerminal,
       onSelect: () => onOpenTerminal?.(container),
     },
     {
-      label: "复制名称",
+      label: t("复制名称", "Copy name"),
       onSelect: () => onCopy(container),
     },
     {
-      label: "删除容器",
+      label: t("删除容器", "Delete container"),
       danger: true,
       separatorBefore: true,
       disabled: Boolean(busyKey),
@@ -2411,7 +2412,7 @@ function renderContainerCard({
             <button
               className="docker-row-name-button"
               type="button"
-              title="查看容器详情"
+              title={t("查看容器详情", "Container details")}
               onClick={() => onInspect(container)}
             >
               {container.name || shortDockerId(container.id)}
@@ -2425,11 +2426,11 @@ function renderContainerCard({
           </div>
         </div>
         <div className="docker-row-actions">
-          <Tooltip label={running ? "停止容器" : "启动容器"}>
+          <Tooltip label={running ? t("停止容器", "Stop container") : t("启动容器", "Start container")}>
             <button
               className="toolbox-icon-button"
               type="button"
-              aria-label={running ? "停止容器" : "启动容器"}
+              aria-label={running ? t("停止容器", "Stop container") : t("启动容器", "Start container")}
               disabled={busyKey === `${running ? "stop" : "start"}:${container.id}`}
               onClick={() => onRunAction(container, running ? "stop" : "start")}
             >
@@ -2440,22 +2441,22 @@ function renderContainerCard({
               )}
             </button>
           </Tooltip>
-          <Tooltip label="重启容器">
+          <Tooltip label={t("重启容器", "Restart container")}>
             <button
               className="toolbox-icon-button"
               type="button"
-              aria-label="重启容器"
+              aria-label={t("重启容器", "Restart container")}
               disabled={busyKey === `restart:${container.id}`}
               onClick={() => onRunAction(container, "restart")}
             >
               <RotateCw className="ui-icon" aria-hidden="true" />
             </button>
           </Tooltip>
-          <Tooltip label="查看日志">
+          <Tooltip label={t("查看日志", "View logs")}>
             <button
               className="toolbox-icon-button"
               type="button"
-              aria-label="查看日志"
+              aria-label={t("查看日志", "View logs")}
               onClick={() => onLogs(container)}
             >
               <ScrollText className="ui-icon" aria-hidden="true" />
@@ -2503,7 +2504,7 @@ function ImageList({
   return (
     <div className="docker-image-view">
       <div className="docker-list-head">
-        <span>镜像列表</span>
+        <span>{t("镜像列表", "Image list")}</span>
         <button
           className="toolbox-mini-button primary"
           type="button"
@@ -2511,17 +2512,17 @@ function ImageList({
           onClick={onPull}
         >
           <Download className="ui-icon" aria-hidden="true" />
-          拉取
+          {t("拉取", "Pull")}
         </button>
       </div>
       {!hasRows ? (
         <ToolboxEmptyState
           icon={ImageIcon}
-          title={loading ? "正在读取镜像..." : "暂无镜像"}
-          description={loading ? "正在通过 SSH 执行 docker images。" : "远端 Docker 当前没有镜像。"}
+          title={loading ? t("正在读取镜像...", "Loading images…") : t("暂无镜像", "No images")}
+          description={loading ? t("正在通过 SSH 执行 docker images。", "Running docker images over SSH.") : t("远端 Docker 当前没有镜像。", "No images on this host.")}
         />
       ) : (
-        <div className="docker-list docker-list--images" aria-label="Docker 镜像">
+        <div className="docker-list docker-list--images" aria-label={t("Docker 镜像", "Docker images")}>
           {pullTasks.map((task) => (
             <article
               className={`docker-row docker-pull-row ${task.status}`}
@@ -2551,22 +2552,22 @@ function ImageList({
                 </small>
               </div>
               <div className="docker-row-actions">
-                <Tooltip label="复制镜像名称">
+                <Tooltip label={t("复制镜像名称", "Copy image name")}>
                   <button
                     className="toolbox-icon-button"
                     type="button"
-                    aria-label="复制镜像名称"
+                    aria-label={t("复制镜像名称", "Copy image name")}
                     onClick={() => onCopyPullImage(task.image)}
                   >
                     <Copy className="ui-icon" aria-hidden="true" />
                   </button>
                 </Tooltip>
                 {task.status !== "running" ? (
-                  <Tooltip label="移除拉取记录">
+                  <Tooltip label={t("移除拉取记录", "Remove pull record")}>
                     <button
                       className="toolbox-icon-button"
                       type="button"
-                      aria-label="移除拉取记录"
+                      aria-label={t("移除拉取记录", "Remove pull record")}
                       onClick={() => onDismissPullTask(task.pullId)}
                     >
                       <X className="ui-icon" aria-hidden="true" />
@@ -2602,31 +2603,31 @@ function ImageList({
                   </div>
                 </div>
                 <div className="docker-row-actions">
-                  <Tooltip label="快捷运行">
+                  <Tooltip label={t("快捷运行", "Quick run")}>
                     <button
                       className="toolbox-icon-button"
                       type="button"
-                      aria-label="快捷运行"
+                      aria-label={t("快捷运行", "Quick run")}
                       onClick={() => onRun(image)}
                     >
                       <Play className="ui-icon" aria-hidden="true" />
                     </button>
                   </Tooltip>
-                  <Tooltip label="复制镜像名称">
+                  <Tooltip label={t("复制镜像名称", "Copy image name")}>
                     <button
                       className="toolbox-icon-button"
                       type="button"
-                      aria-label="复制镜像名称"
+                      aria-label={t("复制镜像名称", "Copy image name")}
                       onClick={() => onCopy(image)}
                     >
                       <Copy className="ui-icon" aria-hidden="true" />
                     </button>
                   </Tooltip>
-                  <Tooltip label="删除镜像">
+                  <Tooltip label={t("删除镜像", "Delete image")}>
                     <button
                       className="toolbox-icon-button danger"
                       type="button"
-                      aria-label="删除镜像"
+                      aria-label={t("删除镜像", "Delete image")}
                       disabled={busyKey === `image-remove:${image.id}`}
                       onClick={() => onRemove(image)}
                     >
@@ -2644,7 +2645,7 @@ function ImageList({
           })}
           <button className="toolbox-refresh-row" type="button" onClick={onRefresh}>
             <RefreshCw className={`ui-icon ${loading ? "spin" : ""}`} aria-hidden="true" />
-            刷新镜像
+            {t("刷新镜像", "Refresh images")}
           </button>
         </div>
       )}
@@ -2676,7 +2677,7 @@ function DockerImageRunDialog({
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const networkOptions = [
-    { label: "默认网络", value: dockerRunDefaultNetworkValue },
+    { label: t("默认网络", "Default network"), value: dockerRunDefaultNetworkValue },
     ...networks.map((network) => ({
       label: `${network.name}${network.driver ? ` · ${network.driver}` : ""}`,
       value: network.id || network.name,
@@ -2721,13 +2722,13 @@ function DockerImageRunDialog({
         <Dialog.Overlay className="dialog-backdrop" />
         <Dialog.Content className="docker-run-dialog">
           <Dialog.Title className="docker-dialog-title">
-            快捷运行 {target ? formatImageReference(target) : ""}
+            {t("快捷运行", "Quick run")} {target ? formatImageReference(target) : ""}
           </Dialog.Title>
           <form className="docker-run-form" onSubmit={onSubmit}>
             <div className="docker-run-body">
               <section className="docker-run-section">
                 <label>
-                  <span>容器名称</span>
+                  <span>{t("容器名称", "Container name")}</span>
                   <input
                     autoFocus
                     placeholder="mx-nginx"
@@ -2762,7 +2763,7 @@ function DockerImageRunDialog({
                   <DismissableLayerBranch asChild>
                     <div>
                       <AppSelect
-                        ariaLabel="选择 Docker 网络"
+                        ariaLabel={t("选择 Docker 网络", "Select network")}
                         className="docker-run-select"
                         disabled={loadingNetworks}
                         options={networkOptions}
@@ -2809,13 +2810,13 @@ function DockerImageRunDialog({
                     className={`ui-icon ${loadingNetworks ? "spin" : ""}`}
                     aria-hidden="true"
                   />
-                  网络
+                  {t("网络", "Network")}
                 </button>
               </section>
 
               <DockerRunRows
-                title="端口映射"
-                columns={["主机端口", "容器端口"]}
+                title={t("端口映射", "Port mapping")}
+                columns={[t("主机端口", "Host port"), t("容器端口", "Container port")]}
                 onAdd={() =>
                   patchDraft({
                     ports: [...draft.ports, { host_port: "", container_port: "" }],
@@ -2841,7 +2842,7 @@ function DockerImageRunDialog({
                     <button
                       className="toolbox-icon-button"
                       type="button"
-                      aria-label="删除端口映射"
+                      aria-label={t("删除端口映射", "Remove port mapping")}
                       onClick={() =>
                         patchDraft({
                           ports: draft.ports.filter((_, currentIndex) => currentIndex !== index),
@@ -2855,7 +2856,7 @@ function DockerImageRunDialog({
               </DockerRunRows>
 
               <DockerRunRows
-                title="环境变量"
+                title={t("环境变量", "Environment")}
                 columns={["Key", "Value"]}
                 onAdd={() =>
                   patchDraft({
@@ -2878,7 +2879,7 @@ function DockerImageRunDialog({
                     <button
                       className="toolbox-icon-button"
                       type="button"
-                      aria-label="删除环境变量"
+                      aria-label={t("删除环境变量", "Remove variable")}
                       onClick={() =>
                         patchDraft({
                           env: draft.env.filter((_, currentIndex) => currentIndex !== index),
@@ -2892,8 +2893,8 @@ function DockerImageRunDialog({
               </DockerRunRows>
 
               <DockerRunRows
-                title="数据卷"
-                columns={["主机路径", "容器路径"]}
+                title={t("数据卷", "Volumes")}
+                columns={[t("主机路径", "Host path"), t("容器路径", "Container path")]}
                 onAdd={() =>
                   patchDraft({
                     volumes: [...draft.volumes, { host_path: "", container_path: "" }],
@@ -2919,7 +2920,7 @@ function DockerImageRunDialog({
                     <button
                       className="toolbox-icon-button"
                       type="button"
-                      aria-label="删除数据卷"
+                      aria-label={t("删除数据卷", "Remove volume")}
                       onClick={() =>
                         patchDraft({
                           volumes: draft.volumes.filter(
@@ -2938,7 +2939,7 @@ function DockerImageRunDialog({
             </div>
             <footer className="docker-dialog-actions">
               <button className="secondary-button" type="button" disabled={running} onClick={onClose}>
-                取消
+                {t("取消", "Cancel")}
               </button>
               <button className="primary-button" type="submit" disabled={running}>
                 {running ? (
@@ -2946,7 +2947,7 @@ function DockerImageRunDialog({
                 ) : (
                   <Play className="ui-icon" aria-hidden="true" />
                 )}
-                运行容器
+                {t("运行容器", "Run container")}
               </button>
             </footer>
           </form>
@@ -2973,7 +2974,7 @@ function DockerRunRows({
         <span>{title}</span>
         <button className="toolbox-mini-button" type="button" onClick={onAdd}>
           <Plus className="ui-icon" aria-hidden="true" />
-          添加
+          {t("添加", "Add")}
         </button>
       </header>
       <div className="docker-run-row docker-run-row-head">
@@ -3066,28 +3067,28 @@ function DockerContainerDetailDialog({
               </span>
               <div>
                 <Dialog.Title>
-                  {target ? `${target.name || shortDockerId(target.id)} 详情` : "容器详情"}
+                  {target ? t("{0} 详情", "{0} details", target.name || shortDockerId(target.id)) : t("容器详情", "Container details")}
                 </Dialog.Title>
                 <span>{content?.image || target?.image || "Docker container"}</span>
               </div>
             </div>
             <div className="docker-detail-actions">
-              <Tooltip label="刷新详情">
+              <Tooltip label={t("刷新详情", "Refresh details")}>
                 <button
                   className="toolbox-icon-button"
                   type="button"
-                  aria-label="刷新详情"
+                  aria-label={t("刷新详情", "Refresh details")}
                   disabled={loading}
                   onClick={onRefresh}
                 >
                   <RefreshCw className={`ui-icon ${loading ? "spin" : ""}`} aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="复制 Inspect JSON">
+              <Tooltip label={t("复制 Inspect JSON", "Copy inspect JSON")}>
                 <button
                   className="toolbox-icon-button"
                   type="button"
-                  aria-label="复制 Inspect JSON"
+                  aria-label={t("复制 Inspect JSON", "Copy inspect JSON")}
                   disabled={!content?.raw_json}
                   onClick={onCopyJson}
                 >
@@ -3095,7 +3096,7 @@ function DockerContainerDetailDialog({
                 </button>
               </Tooltip>
               <Dialog.Close asChild>
-                <button className="toolbox-icon-button" type="button" aria-label="关闭详情">
+                <button className="toolbox-icon-button" type="button" aria-label={t("关闭详情", "Close details")}>
                   <X className="ui-icon" aria-hidden="true" />
                 </button>
               </Dialog.Close>
@@ -3106,8 +3107,8 @@ function DockerContainerDetailDialog({
             {loading && !content ? (
               <ToolboxEmptyState
                 icon={LoaderCircle}
-                title="正在读取详情..."
-                description="正在通过 SSH 执行 docker inspect。"
+                title={t("正在读取详情...", "Loading details…")}
+                description={t("正在通过 SSH 执行 docker inspect。", "Running docker inspect over SSH.")}
               />
             ) : content ? (
               <>
@@ -3121,7 +3122,7 @@ function DockerContainerDetailDialog({
                   <DockerPortTable ports={content.ports} />
                 </DockerDetailSection>
                 <DockerDetailSection title="Environment" icon={Settings2}>
-                  <DockerKeyValueTable emptyLabel="没有环境变量。" items={content.env} />
+                  <DockerKeyValueTable emptyLabel={t("没有环境变量。", "No environment variables.")} items={content.env} />
                 </DockerDetailSection>
                 <DockerDetailSection title="Volumes" icon={HardDrive}>
                   <DockerMountTable mounts={content.mounts} />
@@ -3130,7 +3131,7 @@ function DockerContainerDetailDialog({
                   <DockerNetworkTable networks={content.networks} />
                 </DockerDetailSection>
                 <DockerDetailSection title="Labels" icon={FileJson}>
-                  <DockerKeyValueTable emptyLabel="没有标签。" items={content.labels} />
+                  <DockerKeyValueTable emptyLabel={t("没有标签。", "No labels.")} items={content.labels} />
                 </DockerDetailSection>
                 <DockerDetailSection title="Settings" icon={Settings2}>
                   <div className="docker-detail-settings">
@@ -3158,7 +3159,7 @@ function DockerContainerDetailDialog({
                         ) : (
                           <Save className="ui-icon" aria-hidden="true" />
                         )}
-                        更新
+                        {t("更新", "Update")}
                       </button>
                     </label>
                     <label>
@@ -3166,11 +3167,11 @@ function DockerContainerDetailDialog({
                       <DismissableLayerBranch asChild>
                         <div>
                           <AppSelect
-                            ariaLabel="选择 Docker 网络"
+                            ariaLabel={t("选择 Docker 网络", "Select network")}
                             className="docker-detail-select"
                             disabled={networkOptions.length === 0}
                             options={networkOptions}
-                            placeholder="没有可加入的网络"
+                            placeholder={t("没有可加入的网络", "No networks available")}
                             value={effectiveNetworkValue}
                             onChange={onChangeNetwork}
                           />
@@ -3187,7 +3188,7 @@ function DockerContainerDetailDialog({
                         ) : (
                           <Network className="ui-icon" aria-hidden="true" />
                         )}
-                        加入
+                        {t("加入", "Join")}
                       </button>
                     </label>
                   </div>
@@ -3196,8 +3197,8 @@ function DockerContainerDetailDialog({
             ) : (
               <ToolboxEmptyState
                 icon={Box}
-                title="未选择容器"
-                description="点击容器名称可以查看详情。"
+                title={t("未选择容器", "No container selected")}
+                description={t("点击容器名称可以查看详情。", "Select a container name to view details.")}
               />
             )}
           </div>
@@ -3242,7 +3243,7 @@ function DockerDetailRows({ rows }: { rows: Array<[string, string]> }) {
 
 function DockerPortTable({ ports }: { ports: DockerContainerDetail["ports"] }) {
   if (ports.length === 0) {
-    return <p className="docker-detail-empty">没有端口映射。</p>;
+    return <p className="docker-detail-empty">{t("没有端口映射。", "No port mappings.")}</p>;
   }
   return (
     <div className="docker-detail-table">
@@ -3275,7 +3276,7 @@ function DockerKeyValueTable({
       {items.map((item) => (
         <div key={item.key}>
           <code>{item.key}</code>
-          <span title={item.sensitive ? "敏感值已脱敏" : item.value}>{item.value}</span>
+          <span title={item.sensitive ? t("敏感值已脱敏", "Sensitive values hidden") : item.value}>{item.value}</span>
         </div>
       ))}
     </div>
@@ -3284,7 +3285,7 @@ function DockerKeyValueTable({
 
 function DockerMountTable({ mounts }: { mounts: DockerContainerDetail["mounts"] }) {
   if (mounts.length === 0) {
-    return <p className="docker-detail-empty">没有卷挂载。</p>;
+    return <p className="docker-detail-empty">{t("没有卷挂载。", "No mounted volumes.")}</p>;
   }
   return (
     <div className="docker-detail-table docker-detail-table--mounts">
@@ -3310,7 +3311,7 @@ function DockerNetworkTable({
   networks: DockerContainerDetail["networks"];
 }) {
   if (networks.length === 0) {
-    return <p className="docker-detail-empty">没有连接网络。</p>;
+    return <p className="docker-detail-empty">{t("没有连接网络。", "No connected networks.")}</p>;
   }
   return (
     <div className="docker-detail-table docker-detail-table--networks">
@@ -3367,8 +3368,8 @@ function DockerLogsDialog({
   onRefresh: () => void;
   onScroll: () => void;
 }) {
-  const statusLabel = loading ? "连接中" : streaming ? "实时" : paused ? "已暂停" : "已结束";
-  const displayContent = loading && !content ? "正在连接日志流..." : content || "没有日志输出。";
+  const statusLabel = loading ? t("连接中", "Connecting") : streaming ? t("实时", "Live") : paused ? t("已暂停", "Paused") : t("已结束", "Finished");
+  const displayContent = loading && !content ? t("正在连接日志流...", "Connecting to logs…") : content || t("没有日志输出。", "No log output.");
 
   return (
     <Dialog.Root open={Boolean(target)} onOpenChange={(open) => !open && onClose()}>
@@ -3378,7 +3379,7 @@ function DockerLogsDialog({
           <header className="docker-logs-head">
             <div className="docker-logs-title">
               <Dialog.Title>
-                {target ? `${target.name || shortDockerId(target.id)} 日志` : "容器日志"}
+                {target ? t("{0} 日志", "{0} logs", target.name || shortDockerId(target.id)) : t("容器日志", "Container logs")}
               </Dialog.Title>
               <span
                 className={`docker-log-state ${streaming ? "streaming" : paused ? "paused" : ""}`}
@@ -3387,44 +3388,44 @@ function DockerLogsDialog({
               </span>
             </div>
             <div className="docker-logs-actions">
-              <Tooltip label="重连日志流">
+              <Tooltip label={t("重连日志流", "Reconnect logs")}>
                 <button
                   className="toolbox-icon-button"
                   type="button"
-                  aria-label="重连日志流"
+                  aria-label={t("重连日志流", "Reconnect logs")}
                   disabled={loading}
                   onClick={onRefresh}
                 >
                   <ListRestart className={`ui-icon ${loading ? "spin" : ""}`} aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="复制日志">
+              <Tooltip label={t("复制日志", "Copy logs")}>
                 <button
                   className="toolbox-icon-button"
                   type="button"
-                  aria-label="复制日志"
+                  aria-label={t("复制日志", "Copy logs")}
                   disabled={!content.trim()}
                   onClick={onCopy}
                 >
                   <Copy className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="下载日志">
+              <Tooltip label={t("下载日志", "Download logs")}>
                 <button
                   className="toolbox-icon-button"
                   type="button"
-                  aria-label="下载日志"
+                  aria-label={t("下载日志", "Download logs")}
                   disabled={!content.trim()}
                   onClick={onDownload}
                 >
                   <Download className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="清空显示">
+              <Tooltip label={t("清空显示", "Clear view")}>
                 <button
                   className="toolbox-icon-button"
                   type="button"
-                  aria-label="清空显示"
+                  aria-label={t("清空显示", "Clear view")}
                   disabled={!content && !error}
                   onClick={onClear}
                 >
@@ -3432,7 +3433,7 @@ function DockerLogsDialog({
                 </button>
               </Tooltip>
               <Dialog.Close asChild>
-                <button className="toolbox-icon-button" type="button" aria-label="关闭日志">
+                <button className="toolbox-icon-button" type="button" aria-label={t("关闭日志", "Close logs")}>
                   <X className="ui-icon" aria-hidden="true" />
                 </button>
               </Dialog.Close>
@@ -3453,7 +3454,7 @@ function DockerLogsDialog({
                 ) : (
                   <Play className="ui-icon" aria-hidden="true" />
                 )}
-                {streaming ? "暂停实时" : "启用实时"}
+                {streaming ? t("暂停实时", "Pause streaming") : t("启用实时", "Start streaming")}
               </button>
               <button
                 className={`docker-log-follow ${following ? "active" : "paused"}`}
@@ -3462,7 +3463,7 @@ function DockerLogsDialog({
                 onClick={onFollow}
               >
                 <ArrowDownToLine className="ui-icon" aria-hidden="true" />
-                {following ? "跟随尾部" : "恢复跟随"}
+                {following ? t("跟随尾部", "Follow logs") : t("恢复跟随", "Resume following")}
               </button>
             </div>
           </div>
@@ -3522,8 +3523,8 @@ function ScheduledTasksView({
       <div className="scheduled-tasks">
         <ToolboxEmptyState
           icon={Timer}
-          title="暂无 SSH 会话"
-          description="打开或切换到一个 SSH 会话后，可以维护远端当前用户的定时任务。"
+          title={t("暂无 SSH 会话", "No SSH session")}
+          description={t("打开或切换到一个 SSH 会话后，可以维护远端当前用户的定时任务。", "Open an SSH session to manage cron jobs for the remote user.")}
         />
       </div>
     );
@@ -3533,19 +3534,19 @@ function ScheduledTasksView({
     <div className="scheduled-tasks">
       <header className="docker-tool-summary scheduled-task-summary">
         <div>
-          <strong>定时任务</strong>
+          <strong>{t("定时任务", "Cron jobs")}</strong>
           <span>
             {tasks.length > 0
-              ? `共 ${tasks.length.toString()} 个 · 启用 ${enabledCount.toString()} 个`
-              : "当前主机暂无 mXterm 定时任务"}
+              ? t("共 {0} 个 · 启用 {1} 个", "{0} total · {1} enabled", tasks.length.toString(), enabledCount.toString())
+              : t("当前主机暂无 mXterm 定时任务", "No MXterm jobs on this host")}
           </span>
         </div>
         <div className="scheduled-task-summary-actions">
-          <Tooltip label="刷新定时任务">
+          <Tooltip label={t("刷新定时任务", "Refresh jobs")}>
             <button
               className="toolbox-icon-button"
               type="button"
-              aria-label="刷新定时任务"
+              aria-label={t("刷新定时任务", "Refresh jobs")}
               disabled={loading}
               onClick={onRefresh}
             >
@@ -3559,7 +3560,7 @@ function ScheduledTasksView({
             onClick={onNew}
           >
             <Plus className="ui-icon" aria-hidden="true" />
-            新增
+            {t("新增", "New")}
           </button>
         </div>
       </header>
@@ -3570,11 +3571,11 @@ function ScheduledTasksView({
       {draft ? (
         <form className="scheduled-task-form" onSubmit={onSubmit}>
           <header>
-            <strong>{draft.id ? "编辑任务" : "新增任务"}</strong>
+            <strong>{draft.id ? t("编辑任务", "Edit job") : t("新增任务", "Add job")}</strong>
             <button
               className="toolbox-icon-button"
               type="button"
-              aria-label="取消编辑定时任务"
+              aria-label={t("取消编辑定时任务", "Cancel editing")}
               disabled={saving}
               onClick={onCancelEdit}
             >
@@ -3583,11 +3584,11 @@ function ScheduledTasksView({
           </header>
           <div className="scheduled-task-form-grid">
             <label>
-              <span>名称</span>
+              <span>{t("名称", "Name")}</span>
               <input
                 value={draft.name}
                 onChange={(event) => onChangeDraft({ name: event.currentTarget.value })}
-                placeholder="每日巡检"
+                placeholder={t("每日巡检", "Daily check")}
                 disabled={saving}
               />
             </label>
@@ -3602,7 +3603,7 @@ function ScheduledTasksView({
               />
             </label>
             <label className="scheduled-task-command-field">
-              <span>命令</span>
+              <span>{t("命令", "Commands")}</span>
               <textarea
                 value={draft.command}
                 onChange={(event) => onChangeDraft({ command: event.currentTarget.value })}
@@ -3621,7 +3622,7 @@ function ScheduledTasksView({
                 disabled={saving}
                 onChange={(event) => onChangeDraft({ enabled: event.currentTarget.checked })}
               />
-              <span>启用任务</span>
+              <span>{t("启用任务", "Enable job")}</span>
             </label>
             <div className="scheduled-task-form-actions">
               <button
@@ -3630,7 +3631,7 @@ function ScheduledTasksView({
                 disabled={saving}
                 onClick={onCancelEdit}
               >
-                取消
+                {t("取消", "Cancel")}
               </button>
               <button className="toolbox-mini-button primary" type="submit" disabled={saving}>
                 {saving ? (
@@ -3638,7 +3639,7 @@ function ScheduledTasksView({
                 ) : (
                   <Save className="ui-icon" aria-hidden="true" />
                 )}
-                保存
+                {t("保存", "Save")}
               </button>
             </div>
           </footer>
@@ -3649,19 +3650,19 @@ function ScheduledTasksView({
         {loading && tasks.length === 0 ? (
           <ToolboxEmptyState
             icon={LoaderCircle}
-            title="正在读取定时任务"
-            description="正在读取远端当前用户 crontab 中的 mXterm 管理项。"
+            title={t("正在读取定时任务", "Loading jobs")}
+            description={t("正在读取远端当前用户 crontab 中的 mXterm 管理项。", "Reading MXterm entries in the remote user's crontab.")}
           />
         ) : tasks.length === 0 ? (
           <div className="scheduled-task-empty">
             <ToolboxEmptyState
               icon={Timer}
-              title="暂无定时任务"
-              description="创建后会写入远端当前用户 crontab，mXterm 关闭后仍会执行。"
+              title={t("暂无定时任务", "No jobs")}
+              description={t("创建后会写入远端当前用户 crontab，mXterm 关闭后仍会执行。", "Jobs run from the remote crontab even when MXterm is closed.")}
             />
             <button className="toolbox-mini-button primary" type="button" onClick={onNew}>
               <Plus className="ui-icon" aria-hidden="true" />
-              新增任务
+              {t("新增任务", "Add job")}
             </button>
           </div>
         ) : (
@@ -3710,13 +3711,13 @@ function ScheduledTaskRow({
           <span className={`scheduled-task-dot ${task.enabled ? "enabled" : "disabled"}`} />
           <strong title={task.name}>{task.name}</strong>
           <span className={`scheduled-task-state ${task.enabled ? "enabled" : "disabled"}`}>
-            {task.enabled ? "已启用" : "已停用"}
+            {task.enabled ? t("已启用", "Enabled") : t("已停用", "Disabled")}
           </span>
         </div>
         <div className="scheduled-task-meta">
           <code title={task.cron}>{task.cron}</code>
           <span title={formatScheduledTimestamp(task.updated_at)}>
-            更新 {formatScheduledTimestamp(task.updated_at)}
+            {t("更新", "Update")} {formatScheduledTimestamp(task.updated_at)}
           </span>
         </div>
         <code className="scheduled-task-command" title={task.command}>
@@ -3730,20 +3731,20 @@ function ScheduledTaskRow({
               </span>
               <span>{formatScheduledTimestamp(lastRun.started_at)}</span>
               <code title={lastRun.output_preview || undefined}>
-                {lastRun.output_preview || "无输出"}
+                {lastRun.output_preview || t("无输出", "No output")}
               </code>
             </>
           ) : (
-            <span>暂无执行记录</span>
+            <span>{t("暂无执行记录", "No runs yet")}</span>
           )}
         </div>
       </div>
       <div className="scheduled-task-actions">
-        <Tooltip label="手动执行">
+        <Tooltip label={t("手动执行", "Run now")}>
           <button
             className="toolbox-icon-button"
             type="button"
-            aria-label={`手动执行 ${task.name}`}
+            aria-label={t("手动执行 {0}", "Run {0}", task.name)}
             disabled={busy}
             onClick={() => onRunNow(task)}
           >
@@ -3754,11 +3755,11 @@ function ScheduledTaskRow({
             )}
           </button>
         </Tooltip>
-        <Tooltip label={task.enabled ? "停用任务" : "启用任务"}>
+        <Tooltip label={task.enabled ? t("停用任务", "Disable job") : t("启用任务", "Enable job")}>
           <button
             className="toolbox-icon-button"
             type="button"
-            aria-label={`${task.enabled ? "停用" : "启用"} ${task.name}`}
+            aria-label={`${task.enabled ? t("停用", "Disable") : t("启用", "Enabled")} ${task.name}`}
             disabled={busy}
             onClick={() => onToggle(task)}
           >
@@ -3771,22 +3772,22 @@ function ScheduledTaskRow({
             )}
           </button>
         </Tooltip>
-        <Tooltip label="编辑任务">
+        <Tooltip label={t("编辑任务", "Edit job")}>
           <button
             className="toolbox-icon-button"
             type="button"
-            aria-label={`编辑 ${task.name}`}
+            aria-label={t("编辑 {0}", "Edit {0}", task.name)}
             disabled={busy}
             onClick={() => onEdit(task)}
           >
             <Pencil className="ui-icon" aria-hidden="true" />
           </button>
         </Tooltip>
-        <Tooltip label="删除任务">
+        <Tooltip label={t("删除任务", "Delete job")}>
           <button
             className="toolbox-icon-button danger"
             type="button"
-            aria-label={`删除 ${task.name}`}
+            aria-label={t("删除 {0}", "Delete {0}", task.name)}
             disabled={busy}
             onClick={() => onDelete(task)}
           >
@@ -3857,8 +3858,8 @@ function NetworkDiagnosticsView({
       <div className="network-diagnostics">
         <ToolboxEmptyState
           icon={Network}
-          title="暂无 SSH 会话"
-          description="打开或切换到一个 SSH 会话后，可以从远端主机视角执行网络诊断。"
+          title={t("暂无 SSH 会话", "No SSH session")}
+          description={t("打开或切换到一个 SSH 会话后，可以从远端主机视角执行网络诊断。", "Open an SSH session to run diagnostics from the remote host.")}
         />
       </div>
     );
@@ -3868,14 +3869,14 @@ function NetworkDiagnosticsView({
     <div className="network-diagnostics">
       <header className="docker-tool-summary network-diagnostics-summary">
         <div>
-          <strong>网络诊断</strong>
-          <span>{connection.name} · 从当前 SSH 主机执行</span>
+          <strong>{t("网络诊断", "Diagnostics")}</strong>
+          <span>{connection.name} {t("· 从当前 SSH 主机执行", "· From current SSH host")}</span>
         </div>
         <SelectedIcon className="ui-icon" aria-hidden="true" />
       </header>
 
       <form className="network-diagnostic-form" onSubmit={onRun}>
-        <div className="network-diagnostic-kind-grid" aria-label="诊断类型">
+        <div className="network-diagnostic-kind-grid" aria-label={t("诊断类型", "Test type")}>
           {networkDiagnosticOptions.map((option) => {
             const Icon = option.icon;
             return (
@@ -3893,7 +3894,7 @@ function NetworkDiagnosticsView({
         </div>
 
         <label className="network-diagnostic-field">
-          <span>{kind === "http" ? "URL / 域名" : "目标主机"}</span>
+          <span>{kind === "http" ? t("URL / 域名", "URL / domain") : t("目标主机", "Host")}</span>
           <input
             value={target}
             onChange={(event) => onChangeTarget(event.target.value)}
@@ -3904,7 +3905,7 @@ function NetworkDiagnosticsView({
 
         {kind === "tcp" ? (
           <label className="network-diagnostic-field">
-            <span>TCP 端口</span>
+            <span>{t("TCP 端口", "TCP port")}</span>
             <input
               inputMode="numeric"
               min={1}
@@ -3930,7 +3931,7 @@ function NetworkDiagnosticsView({
             ) : (
               <Play className="ui-icon" aria-hidden="true" />
             )}
-            {running ? "运行中" : "运行诊断"}
+            {running ? t("运行中", "Running") : t("运行诊断", "Run test")}
           </button>
           <button
             className="toolbox-mini-button"
@@ -3939,7 +3940,7 @@ function NetworkDiagnosticsView({
             onClick={onReset}
           >
             <Eraser className="ui-icon" aria-hidden="true" />
-            重置
+            {t("重置", "Reset")}
           </button>
         </div>
       </form>
@@ -3960,8 +3961,8 @@ function NetworkDiagnosticResultView({
     return (
       <ToolboxEmptyState
         icon={RadioTower}
-        title="等待诊断"
-        description="选择类型并输入目标后运行，结果会显示摘要和原始输出。"
+        title={t("等待诊断", "Ready to test")}
+        description={t("选择类型并输入目标后运行，结果会显示摘要和原始输出。", "Select a test and enter a target to see the summary and raw output.")}
       />
     );
   }
@@ -3974,14 +3975,14 @@ function NetworkDiagnosticResultView({
       <header className="network-diagnostic-result-head">
         <div>
           <span className={`network-diagnostic-status ${result.ok ? "success" : "failed"}`}>
-            {result.ok ? "成功" : "失败"}
+            {result.ok ? t("成功", "Success") : t("失败", "Failed")}
           </span>
           <strong>{networkDiagnosticLabel(result.kind)}</strong>
         </div>
         <button
           className="toolbox-icon-button"
           type="button"
-          aria-label="复制诊断输出"
+          aria-label={t("复制诊断输出", "Copy output")}
           onClick={onCopyOutput}
         >
           <Copy className="ui-icon" aria-hidden="true" />
@@ -3990,19 +3991,19 @@ function NetworkDiagnosticResultView({
 
       <div className="network-diagnostic-facts">
         <div>
-          <span>目标</span>
+          <span>{t("目标", "Targets")}</span>
           <code>{result.target}</code>
         </div>
         <div>
-          <span>耗时</span>
+          <span>{t("耗时", "Duration")}</span>
           <code>{result.duration_ms.toString()} ms</code>
         </div>
         <div>
-          <span>退出码</span>
+          <span>{t("退出码", "Exit code")}</span>
           <code>{result.exit_status ?? "-"}</code>
         </div>
         <div>
-          <span>命令</span>
+          <span>{t("命令", "Commands")}</span>
           <code>{result.command_label}</code>
         </div>
       </div>
@@ -4215,7 +4216,7 @@ function createPreviewNetworkDiagnosticResult(request: {
     ok: true,
     exit_status: 0,
     duration_ms: 42,
-    summary: "预览诊断完成。",
+    summary: t("预览诊断完成。", "Preview complete."),
     stdout: stdoutByKind[request.kind],
     stderr: "",
   };
@@ -4224,29 +4225,29 @@ function createPreviewNetworkDiagnosticResult(request: {
 function normalizeImageRunDraft(draft: DockerImageRunDraft): DockerImageRunRequest | string {
   const image = draft.image.trim();
   if (!image) {
-    return "请选择镜像。";
+    return t("请选择镜像。", "Select an image.");
   }
   const ports = normalizeImageRunPairs(
     draft.ports,
     "host_port",
     "container_port",
-    "请补全端口映射。",
+    t("请补全端口映射。", "Complete the port mapping."),
   );
   if (typeof ports === "string") {
     return ports;
   }
-  const env = normalizeImageRunPairs(draft.env, "key", "value", "请补全环境变量。");
+  const env = normalizeImageRunPairs(draft.env, "key", "value", t("请补全环境变量。", "Complete the environment variables."));
   if (typeof env === "string") {
     return env;
   }
   if (env.some((item) => item.key.includes("="))) {
-    return "环境变量名不能包含等号。";
+    return t("环境变量名不能包含等号。", "Variable names cannot contain an equals sign.");
   }
   const volumes = normalizeImageRunPairs(
     draft.volumes,
     "host_path",
     "container_path",
-    "请补全数据卷路径。",
+    t("请补全数据卷路径。", "Complete the volume paths."),
   );
   if (typeof volumes === "string") {
     return volumes;
@@ -4381,7 +4382,7 @@ function formatDockerTimestamp(value: string | null | undefined) {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString();
+  return date.toLocaleString(getLanguage());
 }
 
 function formatContainerDetailStatus(detail: DockerContainerDetail) {
@@ -4397,9 +4398,9 @@ function formatPortBinding(port: DockerContainerDetail["ports"][number]) {
 
 function formatPullStatus(status: DockerImagePullStatus) {
   const labels: Record<DockerImagePullStatus, string> = {
-    failed: "失败",
-    running: "拉取中",
-    success: "完成",
+    failed: t("失败", "Failed"),
+    running: t("拉取中", "Pulling"),
+    success: t("完成", "Done"),
   };
   return labels[status];
 }
@@ -4447,10 +4448,10 @@ function normalizeScheduledRunStatus(
 function formatScheduledRunStatus(status: string | null | undefined) {
   const value = normalizeScheduledRunStatus(status);
   const labels: Record<"success" | "failed" | "running" | "unknown", string> = {
-    failed: "失败",
-    running: "运行中",
-    success: "成功",
-    unknown: "未知",
+    failed: t("失败", "Failed"),
+    running: t("运行中", "Running"),
+    success: t("成功", "Success"),
+    unknown: t("未知", "Unknown"),
   };
   return labels[value];
 }
@@ -4466,12 +4467,12 @@ function formatScheduledTimestamp(value: string | null | undefined) {
   if (/^\d+$/.test(trimmed)) {
     const millis = Number(trimmed) * 1000;
     if (Number.isFinite(millis)) {
-      return new Date(millis).toLocaleString();
+      return new Date(millis).toLocaleString(getLanguage());
     }
   }
   const parsed = Date.parse(trimmed);
   if (Number.isFinite(parsed)) {
-    return new Date(parsed).toLocaleString();
+    return new Date(parsed).toLocaleString(getLanguage());
   }
   return trimmed;
 }
@@ -4524,7 +4525,7 @@ function previewScheduledTasks(): ScheduledTaskSummary[] {
   return [
     {
       id: "preview-health-check",
-      name: "每日巡检",
+      name: t("每日巡检", "Daily check"),
       cron: "0 9 * * *",
       command: "uptime && df -h /",
       enabled: true,
@@ -4538,7 +4539,7 @@ function previewScheduledTasks(): ScheduledTaskSummary[] {
     },
     {
       id: "preview-cleanup",
-      name: "清理临时目录",
+      name: t("清理临时目录", "Clean temporary folder"),
       cron: "@daily",
       command: "find /tmp -maxdepth 1 -name 'mxterm-*' -mtime +3 -delete",
       enabled: false,
@@ -4570,7 +4571,7 @@ function previewSaveScheduledTask(
 function previewRunScheduledTask(task: ScheduledTaskSummary) {
   return {
     ok: true,
-    message: "定时任务已手动执行。",
+    message: t("定时任务已手动执行。", "Job started manually."),
     output: `preview: ${task.command}`,
   };
 }
@@ -4672,9 +4673,9 @@ function previewDockerEngineConfig(): DockerEngineConfigResult {
 
 function previewDockerEngineAction(action: DockerEngineAction) {
   const messages: Record<DockerEngineAction, string> = {
-    restart: "Docker 服务已重启。",
-    start: "Docker 服务已启动。",
-    stop: "Docker 服务已停止。",
+    restart: t("Docker 服务已重启。", "Docker restarted."),
+    start: t("Docker 服务已启动。", "Docker started."),
+    stop: t("Docker 服务已停止。", "Docker stopped."),
   };
   return {
     ok: true,
@@ -4685,10 +4686,10 @@ function previewDockerEngineAction(action: DockerEngineAction) {
 
 function previewDockerActionResult(action: DockerContainerAction) {
   const messages: Record<DockerContainerAction, string> = {
-    remove: "容器已删除。",
-    restart: "容器已重启。",
-    start: "容器已启动。",
-    stop: "容器已停止。",
+    remove: t("容器已删除。", "Container deleted."),
+    restart: t("容器已重启。", "Container restarted."),
+    start: t("容器已启动。", "Container started."),
+    stop: t("容器已停止。", "Container stopped."),
   };
   return {
     ok: true,
@@ -4727,12 +4728,12 @@ async function previewDockerPullTask(
     connection_id: connectionId,
     current_layer: null,
     image,
-    message: "镜像拉取完成。",
+    message: t("镜像拉取完成。", "Image pulled."),
     percent: 100,
     pull_id: pullId,
     status: "success",
   });
-  return { ok: true, message: "镜像拉取完成。", output: null };
+  return { ok: true, message: t("镜像拉取完成。", "Image pulled."), output: null };
 }
 
 function delay(ms: number) {

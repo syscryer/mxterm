@@ -18,7 +18,7 @@ function assertExcludes(source, value, message) {
   }
 }
 
-assertIncludes(titlebarSource, "<span>终端</span>", "Titlebar must label the local terminal workspace as 终端.");
+assertIncludes(titlebarSource, '<span>{t("终端", "Terminal")}</span>', "Titlebar must label the local terminal workspace as 终端.");
 assertExcludes(titlebarSource, "<span>本地终端</span>", "Titlebar must not show 本地终端 after the label rename.");
 assertIncludes(shellSource, "className=\"local-terminal-profile-menu dropdown-menu-content\"", "Local terminal profile choices must open from the compact dropdown menu.");
 assertIncludes(shellSource, "role=\"menuitem\"", "Local terminal profile menu items must use menu item semantics.");

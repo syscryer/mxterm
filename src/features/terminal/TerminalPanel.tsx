@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
@@ -352,7 +353,7 @@ export function TerminalPanel({
       maxBatchChars: TERMINAL_OUTPUT_BATCH_MAX_CHARS,
       onBatch: (batch) => onRecentOutput?.(tabId, batch),
       onError: (error) => {
-        console.error("终端写入失败", error);
+        console.error(t("终端写入失败", "Terminal write failed"), error);
         setStatus("终端写入失败");
       },
       schedule: createTerminalOutputSchedule(TERMINAL_OUTPUT_BATCH_MAX_WAIT_MS),
@@ -386,11 +387,11 @@ export function TerminalPanel({
           sessionIdRef.current = null;
           setSessionId(null);
           if (retiring) return;
-          const suffix = event.exit_status === null ? "" : `，退出码 ${event.exit_status.toString()}`;
-          setStatus(`已断开${suffix}`);
+          const suffix = event.exit_status === null ? "" : t("，退出码 {0}", ", exit code {0}", event.exit_status.toString());
+          setStatus(t("已断开{0}", "Disconnected{0}", suffix));
           void terminalOutputQueue.whenParsed().then((parsed) => {
             if (parsed && terminalRef.current === terminal) {
-              terminal.writeln(`\r\n[会话已断开${suffix}${connection ? "，按 Enter 重新连接" : ""}]`);
+              terminal.writeln(t("\r\n[会话已断开{0}{1}]", "\r\n[Session disconnected{0}{1}]", suffix, connection ? t("，按 Enter 重新连接", ", press Enter to reconnect") : ""));
             }
           });
         },
@@ -448,7 +449,7 @@ export function TerminalPanel({
           });
         })
         .catch((error) => {
-          terminal.writeln(`\r\n输入发送失败: ${formatError(error)}`);
+          terminal.writeln(t("\r\n输入发送失败: {0}", "\r\nInput failed: {0}", formatError(error)));
         });
     });
 
@@ -498,7 +499,7 @@ export function TerminalPanel({
           return;
         }
         setStatus("事件监听失败");
-        terminal.writeln(`\r\n事件监听初始化失败: ${formatError(error)}`);
+        terminal.writeln(t("\r\n事件监听初始化失败: {0}", "\r\nEvent listener initialization failed: {0}", formatError(error)));
       });
     }
 
@@ -555,7 +556,7 @@ export function TerminalPanel({
 
     const found = searchAddon.findNext(searchQuery, getTerminalSearchOptions(searchCaseSensitive, true));
     if (!found) {
-      setSearchResultLabel("无匹配");
+      setSearchResultLabel(t("无匹配", "No matches"));
     }
   }, [active, searchCaseSensitive, searchOpen, searchQuery]);
 
@@ -682,7 +683,7 @@ export function TerminalPanel({
     startedRef.current = true;
     if (!hasTauriRuntime()) {
       setStatus("预览");
-      terminal.writeln("\r\n普通浏览器预览中不会发起真实 SSH 连接。");
+      terminal.writeln(t("\r\n普通浏览器预览中不会发起真实 SSH 连接。", "\r\nBrowser preview does not open an SSH connection."));
       return;
     }
 
@@ -693,7 +694,7 @@ export function TerminalPanel({
     });
     fitAndSyncTerminalSize(terminal, fitAddon, sessionIdRef.current, lastSyncedSizeRef);
     terminal.clear();
-    terminal.writeln(`连接 ${connection.username}@${connection.host}:${connection.port} ...`);
+    terminal.writeln(t("连接 {0}@{1}:{2} ...", "Connecting to {0}@{1}:{2}…", connection.username, connection.host, connection.port));
     setStatus("连接中");
 
     void terminalConnect({
@@ -724,7 +725,7 @@ export function TerminalPanel({
         if (terminalRef.current !== terminal) return;
         setSessionId(null);
         setStatus("连接失败");
-        terminal.writeln(`\r\n连接失败: ${formatError(error)}`);
+        terminal.writeln(t("\r\n连接失败: {0}", "\r\nConnection failed: {0}", formatError(error)));
       })
       .finally(() => {
         stopCapture();
@@ -814,7 +815,7 @@ export function TerminalPanel({
       setStatus("重新连接中");
       clearPendingTerminalResizeSync(pendingResizeTimerRef);
       fitAndSyncTerminalSize(terminal, fitAddon, null, lastSyncedSizeRef);
-      terminal.writeln(`\r\n[重新连接 ${connection.username}@${connection.host}:${connection.port} ...]`);
+      terminal.writeln(t("\r\n[重新连接 {0}@{1}:{2} ...]", "\r\n[Reconnecting to {0}@{1}:{2}…]", connection.username, connection.host, connection.port));
 
       const nextSessionId = await terminalConnect({
         cols: terminal.cols,
@@ -867,7 +868,7 @@ export function TerminalPanel({
     } catch (error) {
       if (!(await queue?.whenParsed()) || terminalRef.current !== terminal) return;
       setStatus("重新连接失败");
-      terminal.writeln(`\r\n[重新连接失败: ${formatError(error)}]`);
+      terminal.writeln(t("\r\n[重新连接失败: {0}]", "\r\n[Reconnect failed: {0}]", formatError(error)));
     } finally {
       stopCapture();
       stopProgress();
@@ -883,7 +884,7 @@ export function TerminalPanel({
       className={`terminal-panel ${visible ? "" : "is-hidden"} ${searchOpen ? "terminal-search-open" : ""} ${
         className || ""
       }`}
-      aria-label={`${title} 终端`}
+      aria-label={t("{0} 终端", "{0} terminal", title)}
       aria-hidden={!visible}
       style={style}
       onPointerDown={onPaneFocus}
@@ -894,9 +895,9 @@ export function TerminalPanel({
             <Search className="ui-icon" aria-hidden="true" />
             <input
               ref={searchInputRef}
-              aria-label="搜索终端输出"
+              aria-label={t("搜索终端输出", "Search terminal output")}
               value={searchQuery}
-              placeholder="搜索终端输出"
+              placeholder={t("搜索终端输出", "Search terminal output")}
               spellCheck={false}
               onChange={(event) => onSearchQueryChange?.(tabId, event.currentTarget.value)}
               onKeyDown={(event) => {
@@ -932,21 +933,21 @@ export function TerminalPanel({
             </span>
           ) : null}
           <div className="terminal-search-actions">
-            <Tooltip label={searchCaseSensitive ? "区分大小写" : "不区分大小写"}>
+            <Tooltip label={searchCaseSensitive ? t("区分大小写", "Match case") : t("不区分大小写", "Ignore case")}>
               <button
                 className={searchCaseSensitive ? "active" : ""}
                 type="button"
-                aria-label="切换大小写匹配"
+                aria-label={t("切换大小写匹配", "Toggle case sensitivity")}
                 aria-pressed={searchCaseSensitive}
                 onClick={() => onSearchCaseSensitiveToggle?.(tabId)}
               >
                 <CaseSensitive className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="上一个">
+            <Tooltip label={t("上一个", "Previous")}>
               <button
                 type="button"
-                aria-label="查找上一个"
+                aria-label={t("查找上一个", "Find previous")}
                 disabled={searchQuery.trim().length === 0}
                 onClick={() =>
                   findPreviousTerminalSearch(
@@ -960,10 +961,10 @@ export function TerminalPanel({
                 <ChevronUp className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="下一个">
+            <Tooltip label={t("下一个", "Next")}>
               <button
                 type="button"
-                aria-label="查找下一个"
+                aria-label={t("查找下一个", "Find next")}
                 disabled={searchQuery.trim().length === 0}
                 onClick={() =>
                   findNextTerminalSearch(
@@ -977,8 +978,8 @@ export function TerminalPanel({
                 <ChevronDown className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
-            <Tooltip label="关闭搜索">
-              <button type="button" aria-label="关闭终端搜索" onClick={() => onSearchClose?.(tabId)}>
+            <Tooltip label={t("关闭搜索", "Close search")}>
+              <button type="button" aria-label={t("关闭终端搜索", "Close terminal search")} onClick={() => onSearchClose?.(tabId)}>
                 <X className="ui-icon" aria-hidden="true" />
               </button>
             </Tooltip>
@@ -1003,7 +1004,7 @@ export function TerminalPanel({
               onSelect={copyContextMenuSelection}
             >
               <Copy className="ui-icon" aria-hidden="true" />
-              <span>复制</span>
+              <span>{t("复制", "Copy")}</span>
             </ContextMenu.Item>
             <ContextMenu.Item
               className="context-menu-item"
@@ -1011,14 +1012,14 @@ export function TerminalPanel({
               onSelect={pasteFromContextMenu}
             >
               <ClipboardPaste className="ui-icon" aria-hidden="true" />
-              <span>粘贴</span>
+              <span>{t("粘贴", "Paste")}</span>
             </ContextMenu.Item>
             <ContextMenu.Item
               className="context-menu-item"
               onSelect={selectAllFromContextMenu}
             >
               <ScanText className="ui-icon" aria-hidden="true" />
-              <span>全选</span>
+              <span>{t("全选", "Select all")}</span>
             </ContextMenu.Item>
             {connection ? (
               <>
@@ -1029,7 +1030,7 @@ export function TerminalPanel({
                   onSelect={() => void reconnectCurrentTerminal()}
                 >
                   <RefreshCw className={`ui-icon ${reconnecting ? "spin" : ""}`} aria-hidden="true" />
-                  <span>重新连接</span>
+                  <span>{t("重新连接", "Reconnect")}</span>
                 </ContextMenu.Item>
               </>
             ) : null}
@@ -1040,7 +1041,7 @@ export function TerminalPanel({
               onSelect={sendContextMenuSelectionToAi}
             >
               <Bot className="ui-icon" aria-hidden="true" />
-              <span>发送到 AI 对话</span>
+              <span>{t("发送到 AI 对话", "Send to AI chat")}</span>
             </ContextMenu.Item>
           </ContextMenu.Content>
         </ContextMenu.Portal>
@@ -1155,7 +1156,7 @@ function findNextTerminalSearch(
   }
   const found = searchAddon.findNext(query, getTerminalSearchOptions(caseSensitive));
   if (!found) {
-    setSearchResultLabel("无匹配");
+    setSearchResultLabel(t("无匹配", "No matches"));
   }
 }
 
@@ -1170,16 +1171,16 @@ function findPreviousTerminalSearch(
   }
   const found = searchAddon.findPrevious(query, getTerminalSearchOptions(caseSensitive));
   if (!found) {
-    setSearchResultLabel("无匹配");
+    setSearchResultLabel(t("无匹配", "No matches"));
   }
 }
 
 function formatSearchResultLabel(resultIndex: number, resultCount: number) {
   if (resultCount === 0) {
-    return "无匹配";
+    return t("无匹配", "No matches");
   }
   if (resultIndex < 0) {
-    return `${resultCount.toString()} 项`;
+    return t("{0} 项", "{0} items", resultCount.toString());
   }
   return `${(resultIndex + 1).toString()} / ${resultCount.toString()}`;
 }
@@ -1292,13 +1293,15 @@ function syncTerminalSize(
   rows: number,
   lastSyncedSizeRef: { current: string | null },
 ) {
+  // Browser previews have a synthetic session ID but no native PTY to resize.
+  if (!hasTauriRuntime()) return;
   const sizeKey = `${activeSessionId}:${cols.toString()}x${rows.toString()}`;
   if (lastSyncedSizeRef.current === sizeKey) {
     return;
   }
   lastSyncedSizeRef.current = sizeKey;
   void terminalResize(activeSessionId, cols, rows).catch((error) => {
-    terminal.writeln(`\r\n尺寸同步失败: ${formatError(error)}`);
+    terminal.writeln(t("\r\n尺寸同步失败: {0}", "\r\nResize failed: {0}", formatError(error)));
   });
 }
 

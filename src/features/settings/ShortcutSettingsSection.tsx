@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import { useMemo, useState, type KeyboardEvent } from "react";
 import { Keyboard, Pencil, RotateCcw, Search, X } from "lucide-react";
 
@@ -46,7 +47,7 @@ export function ShortcutSettingsSection({
           .toLowerCase()
           .includes(normalizedQuery);
       }),
-    [currentBindings, normalizedQuery],
+    [getLanguage(), currentBindings, normalizedQuery],
   );
 
   function updateBinding(action: ShortcutAction, binding: string | null) {
@@ -74,7 +75,7 @@ export function ShortcutSettingsSection({
     const normalized = normalizeShortcutBinding(rawBinding);
     const validation = validateShortcutBinding(normalized);
     if (!validation.valid) {
-      setLocalError(validation.message || "快捷键不可用。");
+      setLocalError(validation.message || t("快捷键不可用。", "Shortcut unavailable."));
       return;
     }
 
@@ -91,8 +92,8 @@ export function ShortcutSettingsSection({
       );
       setLocalError(
         conflictAction
-          ? `与“${conflictAction.label}”冲突。`
-          : "与其他快捷键冲突。",
+          ? t("与“{0}”冲突。", "Conflicts with “{0}”.", conflictAction.label)
+          : t("与其他快捷键冲突。", "Conflicts with another shortcut."),
       );
       return;
     }
@@ -128,21 +129,21 @@ export function ShortcutSettingsSection({
     <section className="settings-page-section">
       <header className="settings-section-head settings-section-head-row">
         <div>
-          <h1>快捷键</h1>
-          <p>管理 MXterm 应用内快捷键，不影响系统级热键。</p>
+          <h1>{t("快捷键", "Shortcuts")}</h1>
+          <p>{t("管理 MXterm 应用内快捷键，不影响系统级热键。", "Customize MXterm shortcuts without changing system hotkeys.")}</p>
         </div>
         <button className="settings-action-button" type="button" onClick={resetAll}>
           <RotateCcw className="ui-icon" aria-hidden="true" />
-          <span>恢复默认</span>
+          <span>{t("恢复默认", "Reset defaults")}</span>
         </button>
       </header>
 
       <div className="shortcut-toolbar">
-        <label className="shortcut-search" aria-label="搜索快捷键">
+        <label className="shortcut-search" aria-label={t("搜索快捷键", "Search shortcuts")}>
           <Search className="ui-icon" aria-hidden="true" />
           <input
             value={query}
-            placeholder="搜索动作或快捷键"
+            placeholder={t("搜索动作或快捷键", "Search actions or keys")}
             onChange={(event) => setQuery(event.currentTarget.value)}
           />
         </label>
@@ -182,7 +183,7 @@ export function ShortcutSettingsSection({
                           }}
                           onKeyDown={(event) => handleCaptureKeyDown(action, event)}
                         >
-                          按下新的快捷键
+                          {t("按下新的快捷键", "Press new shortcut")}
                         </button>
                       ) : (
                         <Keybinding value={binding} />
@@ -190,7 +191,7 @@ export function ShortcutSettingsSection({
                       <button
                         className="settings-action-button shortcut-icon-action"
                         type="button"
-                        aria-label={`编辑${action.label}快捷键`}
+                        aria-label={t("编辑{0}快捷键", "Edit shortcut for {0}", action.label)}
                         onClick={() => {
                           setEditingActionId(action.id);
                           setLocalError(null);
@@ -201,7 +202,7 @@ export function ShortcutSettingsSection({
                       <button
                         className="settings-action-button shortcut-icon-action"
                         type="button"
-                        aria-label={`清空${action.label}快捷键`}
+                        aria-label={t("清空{0}快捷键", "Clear shortcut for {0}", action.label)}
                         disabled={!binding}
                         onClick={() => clearBinding(action)}
                       >
@@ -221,12 +222,12 @@ export function ShortcutSettingsSection({
 
       {filteredActions.length === 0 ? (
         <div className="settings-panel shortcut-empty">
-          没有匹配的快捷键。
+          {t("没有匹配的快捷键。", "No matching shortcuts.")}
         </div>
       ) : null}
 
       <p className="settings-note">
-        当前仅管理应用内快捷键。终端聚焦时，普通 Shell 快捷键会继续交给终端处理。
+        {t("当前仅管理应用内快捷键。终端聚焦时，普通 Shell 快捷键会继续交给终端处理。", "These shortcuts apply inside MXterm. Common shell shortcuts still go to the focused terminal.")}
       </p>
     </section>
   );

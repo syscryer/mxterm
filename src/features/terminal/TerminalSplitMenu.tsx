@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import {
   Check,
   Keyboard,
@@ -57,12 +58,12 @@ export function TerminalSplitMenu({
 
   return (
     <div className="terminal-split-menu">
-      <Tooltip label="分屏布局">
+      <Tooltip label={t("分屏布局", "Split layout")}>
         <button
           ref={triggerRef}
           className="add-subtab terminal-split-menu-trigger"
           type="button"
-          aria-label="分屏布局"
+          aria-label={t("分屏布局", "Split layout")}
           aria-expanded={open}
           aria-haspopup="menu"
           disabled={disabled}
@@ -82,7 +83,7 @@ export function TerminalSplitMenu({
       <AnchoredSurfacePortal
         align="end"
         anchorRef={triggerRef}
-        ariaLabel="终端分屏操作"
+        ariaLabel={t("终端分屏操作", "Terminal splits")}
         className="terminal-split-menu-content dropdown-menu-content"
         desiredHeight={172}
         minHeight={160}
@@ -102,7 +103,7 @@ export function TerminalSplitMenu({
             <span className="terminal-split-menu-check" aria-hidden="true">
               {autoCreateSameSession ? <Check className="ui-icon" /> : null}
             </span>
-            <span>同会话</span>
+            <span>{t("同会话", "Same session")}</span>
           </button>
           <div className="terminal-split-menu-separator" role="separator" />
           <button
@@ -113,7 +114,7 @@ export function TerminalSplitMenu({
             onClick={() => select(onSplitRight)}
           >
             <SquareSplitHorizontal className="ui-icon" aria-hidden="true" />
-            <span>向右分屏</span>
+            <span>{t("向右分屏", "Split right")}</span>
           </button>
           <button
             className="terminal-split-menu-item dropdown-menu-item"
@@ -123,7 +124,7 @@ export function TerminalSplitMenu({
             onClick={() => select(onSplitDown)}
           >
             <SquareSplitVertical className="ui-icon" aria-hidden="true" />
-            <span>向下分屏</span>
+            <span>{t("向下分屏", "Split down")}</span>
           </button>
           <button
             className="terminal-split-menu-item dropdown-menu-item"
@@ -133,7 +134,7 @@ export function TerminalSplitMenu({
             onClick={() => select(onSplitFour)}
           >
             <PanelsTopLeft className="ui-icon" aria-hidden="true" />
-            <span>四分屏</span>
+            <span>{t("四分屏", "Four panes")}</span>
           </button>
         </div>
       </AnchoredSurfacePortal>
@@ -157,12 +158,12 @@ export function TerminalSplitSyncMenu({
 
   return (
     <div className="terminal-split-menu">
-      <Tooltip label={enabled ? "同步输入已开启" : "同步输入"}>
+      <Tooltip label={enabled ? t("同步输入已开启", "Input sync enabled") : t("同步输入", "Sync input")}>
         <button
           ref={triggerRef}
           className={`add-subtab terminal-split-sync-trigger ${enabled ? "active" : ""}`}
           type="button"
-          aria-label="同步输入设置"
+          aria-label={t("同步输入设置", "Input sync settings")}
           aria-expanded={open}
           aria-haspopup="menu"
           aria-pressed={enabled}
@@ -183,7 +184,7 @@ export function TerminalSplitSyncMenu({
       <AnchoredSurfacePortal
         align="end"
         anchorRef={triggerRef}
-        ariaLabel="同步输入设置"
+        ariaLabel={t("同步输入设置", "Input sync settings")}
         className="terminal-split-menu-content terminal-split-sync-menu dropdown-menu-content"
         desiredHeight={Math.min(256, 52 + panes.length * 34)}
         minHeight={120}
@@ -204,10 +205,10 @@ export function TerminalSplitSyncMenu({
             <span className="terminal-split-menu-check" aria-hidden="true">
               {enabled ? <Check className="ui-icon" /> : null}
             </span>
-            <span>{enabled ? "关闭同步输入" : "开启同步输入"}</span>
+            <span>{enabled ? t("关闭同步输入", "Disable input sync") : t("开启同步输入", "Enable input sync")}</span>
           </button>
           <div className="terminal-split-menu-separator" role="separator" />
-          <div className="terminal-split-menu-label">参与同步</div>
+          <div className="terminal-split-menu-label">{t("参与同步", "Include in sync")}</div>
           {panes.map((pane) => {
             const checked = participantKeys.has(pane.key);
             return (

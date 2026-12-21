@@ -1,3 +1,5 @@
+import { t } from "../../shared/i18n/language";
+import { useLanguage } from "../../shared/i18n/useLanguage";
 import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { ToolPanelTabs, type ToolPanelTool } from "../../shared/ui/ToolPanelTabs";
@@ -32,14 +34,14 @@ export function AiAssistantPanelHost(props: AiAssistantPanelHostProps) {
   const dispatchCommand = useCallback((key: string, action: CommandAction, command: string) => {
     const current = committedPropsRef.current;
     if (!current.active || current.stateScopeKey !== key) {
-      throw new Error("命令所属的终端已切换，请返回原会话后操作。");
+      throw new Error(t("命令所属的终端已切换，请返回原会话后操作。", "Return to the original terminal to run this command."));
     }
     return current[action](command);
   }, []);
   const openSettings = useCallback(() => committedPropsRef.current.onOpenSettings(), []);
 
   return (
-    <aside className="tool-pane" hidden={!panelProps.active} aria-label="右侧工具面板">
+    <aside className="tool-pane" hidden={!panelProps.active} aria-label={t("右侧工具面板", "Right tool panel")}>
       <ToolPanelTabs activeTool="ai" availableTools={availableTools} onToolChange={onToolChange} />
       {Object.entries(nextViews).map(([key, savedProps]) => (
         <RetainedAiScopeView key={key} scopeKey={key} panelProps={savedProps}
@@ -59,6 +61,7 @@ const RetainedAiScopeView = memo(function RetainedAiScopeView({
   dispatchCommand: (key: string, action: CommandAction, command: string) => void | Promise<void>;
   onOpenSettings: () => void;
 }) {
+  useLanguage();
   const onInsertCommand = useCallback((command: string) => {
     dispatchCommand(scopeKey, "onInsertCommand", command);
   }, [scopeKey, dispatchCommand]);

@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import type { AiChatStreamEvent } from "../../features/ai/aiTypes";
 import type {
@@ -56,7 +57,7 @@ export async function listenTerminalOutput(
   requestId: string | undefined,
   handler: (event: TerminalOutputEvent) => void,
 ) {
-  if (!requestId) throw new Error("终端启动缺少请求标识");
+  if (!requestId) throw new Error(t("终端启动缺少请求标识", "Terminal request ID missing"));
   await ensureTerminalListeners();
   return terminalEvents.capture(requestId, handler);
 }

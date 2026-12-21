@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language.ts";
 export type TerminalOutputSchedule = (callback: () => void) => () => void;
 
 interface TerminalOutputQueueOptions {
@@ -214,7 +215,7 @@ export class TerminalOutputAcks {
     clearTimeout(this.retry);
     this.send(cursor).catch((error: unknown) => {
       if (this.disposed || cursor < this.cursor) return;
-      console.error("终端输出确认失败，正在重试", error);
+      console.error(t("终端输出确认失败，正在重试", "Output acknowledgment failed. Retrying"), error);
       this.retry = setTimeout(() => this.acknowledge(cursor), 500);
     });
   }

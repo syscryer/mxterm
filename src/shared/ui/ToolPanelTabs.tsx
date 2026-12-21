@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import { Activity, Bot, Folder, ListTree, PanelRightClose, Wrench } from "lucide-react";
 import { Tooltip } from "./Tooltip";
 
@@ -16,29 +17,29 @@ export function ToolPanelTabs({
   onToggleRightPane?: () => void;
 }) {
   return (
-    <nav className="tool-tabs" aria-label="工具标签">
+    <nav className="tool-tabs" aria-label={t("工具标签", "Tool tabs")}>
       {availableTools.includes("files") ? (
         <button className={activeTool === "files" ? "active" : ""} type="button" onClick={() => onToolChange?.("files")}>
           <Folder className="ui-icon" aria-hidden="true" />
-          文件
+          {t("文件", "File")}
         </button>
       ) : null}
       {availableTools.includes("monitor") ? (
         <button className={activeTool === "monitor" ? "active" : ""} type="button" onClick={() => onToolChange?.("monitor")}>
           <Activity className="ui-icon" aria-hidden="true" />
-          监控
+          {t("监控", "Monitor")}
         </button>
       ) : null}
       {availableTools.includes("commands") ? (
         <button className={activeTool === "commands" ? "active" : ""} type="button" onClick={() => onToolChange?.("commands")}>
           <ListTree className="ui-icon" aria-hidden="true" />
-          命令
+          {t("命令", "Commands")}
         </button>
       ) : null}
       {availableTools.includes("tools") ? (
         <button className={activeTool === "tools" ? "active" : ""} type="button" onClick={() => onToolChange?.("tools")}>
           <Wrench className="ui-icon" aria-hidden="true" />
-          工具
+          {t("工具", "Tools")}
         </button>
       ) : null}
       {availableTools.includes("ai") ? (
@@ -48,11 +49,11 @@ export function ToolPanelTabs({
         </button>
       ) : null}
       {onToggleRightPane ? (
-        <Tooltip label="收起右侧面板">
+        <Tooltip label={t("收起右侧面板", "Hide right panel")}>
           <button
             className="right-collapse-button"
             type="button"
-            aria-label="收起右侧面板"
+            aria-label={t("收起右侧面板", "Hide right panel")}
             aria-expanded
             onClick={onToggleRightPane}
           >

@@ -19,6 +19,8 @@ try {
     [
       resolve("node_modules", "typescript", "bin", "tsc"),
       "src/features/connections/ConnectionSystemLogo.tsx",
+      "--rootDir", "src",
+      "--rewriteRelativeImportExtensions",
       "--outDir",
       outDir,
       "--jsx",
@@ -45,7 +47,7 @@ try {
   }
 
   const systemLogo = await import(
-    pathToFileURL(join(outDir, "connections", "ConnectionSystemLogo.js")).href
+    pathToFileURL(join(outDir, "features", "connections", "ConnectionSystemLogo.js")).href
   );
   const { getConnectionSystemLabel, inferConnectionSystemKind } = systemLogo;
 

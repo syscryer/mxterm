@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 
 import {
@@ -55,7 +56,7 @@ export async function checkForAppUpdate(
     }
     return {
       status: "failed",
-      message: formatUnknownError(error, "运行时信息读取失败。"),
+      message: formatUnknownError(error, t("运行时信息读取失败。", "Could not read runtime information.")),
       runtimeInfo: webRuntimeInfo(),
     };
   }
@@ -75,7 +76,7 @@ export async function checkForAppUpdate(
     if (!update) {
       return {
         status: "latest",
-        message: "当前已是最新版本。",
+        message: t("当前已是最新版本。", "You have the latest version."),
         runtimeInfo,
       };
     }
@@ -83,7 +84,7 @@ export async function checkForAppUpdate(
     const version = normalizeString(update.version) || undefined;
     return {
       status: "available",
-      message: normalizeString(update.body) || (version ? `发现新版本 ${version}。` : "发现新版本。"),
+      message: normalizeString(update.body) || (version ? t("发现新版本 {0}。", "Version {0} is available.", version) : t("发现新版本。", "New version available.")),
       runtimeInfo,
       update,
       version,
@@ -94,7 +95,7 @@ export async function checkForAppUpdate(
     }
     return {
       status: "failed",
-      message: formatUnknownError(error, "检查更新失败。"),
+      message: formatUnknownError(error, t("检查更新失败。", "Update check failed.")),
       runtimeInfo,
     };
   }
@@ -110,11 +111,11 @@ export async function installAppUpdate(
   };
 
   try {
-    onProgress?.("正在准备更新...");
+    onProgress?.(t("正在准备更新...", "Preparing update…"));
     await update.downloadAndInstall((event) => {
       onProgress?.(formatUpdateDownloadProgress(event, progress));
     });
-    onProgress?.("更新安装完成，正在重启应用...");
+    onProgress?.(t("更新安装完成，正在重启应用...", "Installed. Restarting…"));
     const { relaunch } = await import("@tauri-apps/plugin-process");
     await relaunch();
   } finally {
@@ -134,28 +135,28 @@ export function formatUpdateDownloadProgress(
     state.downloaded += event.data.chunkLength;
   }
   if (event.event === "Finished") {
-    return "更新包下载完成，正在安装...";
+    return t("更新包下载完成，正在安装...", "Download complete. Installing…");
   }
   if (state.total <= 0) {
-    return "正在下载更新包...";
+    return t("正在下载更新包...", "Downloading update…");
   }
 
   const percent = Math.min(100, Math.round((state.downloaded / state.total) * 100));
-  return `正在下载更新包... ${percent.toString()}%`;
+  return t("正在下载更新包... {0}%", "Downloading update… {0}%", percent.toString());
 }
 
 export function getUnsupportedUpdateMessage(runtimeInfo: AppRuntimeInfo) {
   if (!runtimeInfo.isTauri || runtimeInfo.distributionMode === "web") {
-    return "Web 预览不支持应用内更新，请在桌面端使用。";
+    return t("Web 预览不支持应用内更新，请在桌面端使用。", "Use the desktop app for updates.");
   }
   if (import.meta.env.DEV) {
-    return "开发模式不会检查应用更新。";
+    return t("开发模式不会检查应用更新。", "Updates are disabled in development.");
   }
   if (runtimeInfo.distributionMode === "desktop-portable") {
-    return "Windows 绿色版需到 GitHub Release 手动下载新版本。";
+    return t("Windows 绿色版需到 GitHub Release 手动下载新版本。", "Download portable updates from GitHub Releases.");
   }
   if (runtimeInfo.distributionMode === "desktop-package") {
-    return "当前 Linux 安装包需手动下载，AppImage 才支持应用内更新。";
+    return t("当前 Linux 安装包需手动下载，AppImage 才支持应用内更新。", "Download Linux packages manually. In-app updates require AppImage.");
   }
   return null;
 }
@@ -163,10 +164,10 @@ export function getUnsupportedUpdateMessage(runtimeInfo: AppRuntimeInfo) {
 export function formatAppDistributionMode(mode: AppDistributionMode) {
   const labels: Record<AppDistributionMode, string> = {
     "desktop-appimage": "Linux AppImage",
-    "desktop-installer": "桌面安装版",
+    "desktop-installer": t("桌面安装版", "Desktop installer"),
     "desktop-package": "Linux deb/rpm",
-    "desktop-portable": "Windows 绿色版",
-    web: "Web 预览",
+    "desktop-portable": t("Windows 绿色版", "Windows portable"),
+    web: t("Web 预览", "Web preview"),
   };
   return labels[mode];
 }

@@ -14,6 +14,8 @@ try {
     [
       resolve("node_modules", "typescript", "bin", "tsc"),
       "src/features/connections/connectionSearch.ts",
+      "--rootDir", "src",
+      "--rewriteRelativeImportExtensions",
       "--outDir",
       outDir,
       "--module",
@@ -38,7 +40,7 @@ try {
   }
 
   const { buildConnectionSearchEntries } = await import(
-    pathToFileURL(join(outDir, "connectionSearch.js")).href
+    pathToFileURL(join(outDir, "features", "connections", "connectionSearch.js")).href
   );
 
   const connections = [
@@ -139,7 +141,7 @@ try {
 
   const connectionPaneSource = readFileSync("src/features/connections/ConnectionPane.tsx", "utf8");
   assert.match(connectionPaneSource, /onOpenSearch/);
-  assert.match(connectionPaneSource, /aria-label="搜索连接"/);
+  assert.match(connectionPaneSource, /aria-label=\{t\("搜索连接", "Search connections"\)\}/);
 
   const searchDialogSource = readFileSync("src/features/connections/ConnectionSearchDialog.tsx", "utf8");
   assert.match(searchDialogSource, /ConnectionSearchDialog/);

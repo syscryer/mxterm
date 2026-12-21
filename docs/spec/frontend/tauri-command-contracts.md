@@ -1244,6 +1244,15 @@ await setWindowMaterial(normalizeWindowMaterial(settings.appearance.windowMateri
 />
 ```
 
+## Interface language and native tray
+
+- Store `basic.language` under `mxterm.settings.v1`. The accepted choices are `system`, `zh-CN` and `en`. Missing or invalid values use `system`.
+- Resolve the primary WebView language before loading the app. Chinese locales use Simplified Chinese and all other locales use English. Respond to `languagechange` only in system mode.
+- The first row under General uses `SettingsRow` and `AppSelect`. Apply changes in place and preserve session identifiers, user data, editor buffers and terminal output.
+- Keep messages with their lazy feature. Use `t(zh, en, ...values)` for display text and `useLanguage()` for memoized components that need an independent subscription. Translate status labels at display time when the underlying value participates in control flow.
+- The main window sends the resolved language through `set_tray_language`. The VNC window listens for settings changes without writing its local snapshot back.
+- Run `node --test scripts/language.test.mjs` and verify both languages in light and dark themes, including reload and switching with a terminal open.
+
 ## Scenario: Application Update Settings UI
 
 ### 1. Scope / Trigger

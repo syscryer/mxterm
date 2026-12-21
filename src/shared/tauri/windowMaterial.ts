@@ -1,3 +1,4 @@
+import { t } from "../i18n/language";
 import type { WindowMaterialMode } from "../../features/settings/settingsTypes";
 import {
   getPlatformCapabilities,
@@ -31,7 +32,7 @@ const windowMaterialById: Record<number, WindowMaterialMode | undefined> = {
 };
 
 const windowMaterialLabels: Record<WindowMaterialMode, string> = {
-  auto: "默认",
+  get auto() { return t("默认", "Default"); },
   mica: "Mica",
   acrylic: "Acrylic",
   micaAlt: "Mica Alt",

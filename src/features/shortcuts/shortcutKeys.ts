@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import type { ParsedShortcutBinding } from "./shortcutTypes";
 
 const modifierOrder: Array<keyof Omit<ParsedShortcutBinding, "key">> = [
@@ -110,7 +111,7 @@ export function serializeShortcutBinding(binding: ParsedShortcutBinding) {
 
 export function formatShortcutBinding(value: string | null | undefined) {
   const normalized = normalizeShortcutBinding(value);
-  return normalized ? normalized.split("+").join(" + ") : "未设置";
+  return normalized ? normalized.split("+").join(" + ") : t("未设置", "Not set");
 }
 
 export function shortcutBindingFromKeyboardEvent(event: KeyboardEvent) {

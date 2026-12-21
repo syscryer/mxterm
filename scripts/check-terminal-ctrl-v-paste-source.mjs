@@ -31,7 +31,7 @@ assertContains(
 
 assertContains(
   "src/features/settings/SettingsView.tsx",
-  /title="Ctrl\+V 粘贴到终端"/,
+  /title=\{t\("Ctrl\+V 粘贴到终端", "Paste with Ctrl\+V"\)\}/,
   "SettingsView must render the Ctrl+V paste toggle.",
 );
 

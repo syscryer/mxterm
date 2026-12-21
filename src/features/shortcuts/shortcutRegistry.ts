@@ -1,20 +1,21 @@
+import { t } from "../../shared/i18n/language";
 import type { ShortcutAction, ShortcutCategory } from "./shortcutTypes";
 
 export const aiSendMessageShortcutActionId = "ai.sendMessage";
 
 export const shortcutCategories: ShortcutCategory[] = [
-  { id: "general", label: "通用" },
-  { id: "terminal", label: "终端" },
-  { id: "search", label: "搜索" },
-  { id: "tools", label: "工具" },
+  { id: "general", get label() { return t("通用", "General"); } },
+  { id: "terminal", get label() { return t("终端", "Terminal"); } },
+  { id: "search", get label() { return t("搜索", "Search"); } },
+  { id: "tools", get label() { return t("工具", "Tools"); } },
 ];
 
 export const shortcutActions: ShortcutAction[] = [
   {
     id: "connection.quickOpen",
     category: "general",
-    label: "快速打开连接",
-    description: "打开连接搜索面板。",
+    get label() { return t("快速打开连接", "Quick connect"); },
+    get description() { return t("打开连接搜索面板。", "Open the connection search panel."); },
     defaultBinding: "Ctrl+Shift+O",
     scope: "global",
     allowInTerminal: true,
@@ -22,8 +23,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: "settings.open",
     category: "general",
-    label: "打开设置",
-    description: "进入设置页面。",
+    get label() { return t("打开设置", "Open settings"); },
+    get description() { return t("进入设置页面。", "Open Settings."); },
     defaultBinding: "Ctrl+,",
     scope: "global",
     allowInTerminal: true,
@@ -31,8 +32,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: "terminal.newTab",
     category: "terminal",
-    label: "新建终端 Tab",
-    description: "基于当前上下文新建 SSH 或本地终端 Tab。",
+    get label() { return t("新建终端 Tab", "New terminal tab"); },
+    get description() { return t("基于当前上下文新建 SSH 或本地终端 Tab。", "Open an SSH or local tab based on the current session."); },
     defaultBinding: "Ctrl+Shift+T",
     scope: "terminal",
     allowInTerminal: true,
@@ -40,8 +41,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: "terminal.closeTab",
     category: "terminal",
-    label: "关闭当前终端 Tab",
-    description: "关闭当前活动的 SSH 或本地终端 Tab。",
+    get label() { return t("关闭当前终端 Tab", "Close terminal tab"); },
+    get description() { return t("关闭当前活动的 SSH 或本地终端 Tab。", "Close the active SSH or local tab."); },
     defaultBinding: "Ctrl+Shift+W",
     scope: "terminal",
     allowInTerminal: true,
@@ -49,8 +50,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: "terminal.search.toggle",
     category: "search",
-    label: "打开或关闭终端搜索",
-    description: "切换当前终端的搜索条。",
+    get label() { return t("打开或关闭终端搜索", "Toggle terminal search"); },
+    get description() { return t("切换当前终端的搜索条。", "Show or hide the search bar."); },
     defaultBinding: "Ctrl+Shift+F",
     scope: "terminal",
     allowInTerminal: true,
@@ -58,8 +59,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: "terminal.search.next",
     category: "search",
-    label: "搜索下一个",
-    description: "跳转到当前终端搜索的下一个结果。",
+    get label() { return t("搜索下一个", "Find next"); },
+    get description() { return t("跳转到当前终端搜索的下一个结果。", "Go to the next match."); },
     defaultBinding: "F3",
     scope: "terminal-search",
     allowInTerminal: true,
@@ -67,8 +68,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: "terminal.search.previous",
     category: "search",
-    label: "搜索上一个",
-    description: "跳转到当前终端搜索的上一个结果。",
+    get label() { return t("搜索上一个", "Find previous"); },
+    get description() { return t("跳转到当前终端搜索的上一个结果。", "Go to the previous match."); },
     defaultBinding: "Shift+F3",
     scope: "terminal-search",
     allowInTerminal: true,
@@ -76,8 +77,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: aiSendMessageShortcutActionId,
     category: "tools",
-    label: "发送 AI 消息",
-    description: "在 AI 对话输入框中发送当前问题。",
+    get label() { return t("发送 AI 消息", "Send AI message"); },
+    get description() { return t("在 AI 对话输入框中发送当前问题。", "Send the current question in chat."); },
     defaultBinding: "Enter",
     scope: "workspace",
     allowInTerminal: false,
@@ -85,8 +86,8 @@ export const shortcutActions: ShortcutAction[] = [
   {
     id: "commandSender.toggle",
     category: "tools",
-    label: "打开或关闭 Command Sender",
-    description: "切换命令发送面板。",
+    get label() { return t("打开或关闭 Command Sender", "Toggle command sender"); },
+    get description() { return t("切换命令发送面板。", "Show or hide the command sender."); },
     defaultBinding: "Ctrl+Shift+K",
     scope: "workspace",
     allowInTerminal: true,

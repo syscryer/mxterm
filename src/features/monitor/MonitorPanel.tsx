@@ -1,3 +1,4 @@
+import { t, getLanguage } from "../../shared/i18n/language";
 import {
   Activity,
   AlertTriangle,
@@ -73,10 +74,10 @@ const monitorViews: Array<{
   label: string;
   value: MonitorPanelView;
 }> = [
-  { icon: Activity, label: "状态", value: "status" },
-  { icon: Server, label: "硬件", value: "hardware" },
-  { icon: Network, label: "网络", value: "network" },
-  { icon: List, label: "进程", value: "processes" },
+  { icon: Activity, get label() { return t("状态", "Status"); }, value: "status" },
+  { icon: Server, get label() { return t("硬件", "Hardware"); }, value: "hardware" },
+  { icon: Network, get label() { return t("网络", "Network"); }, value: "network" },
+  { icon: List, get label() { return t("进程", "Processes"); }, value: "processes" },
 ];
 
 export function MonitorPanel({ active, connection }: MonitorPanelProps) {
@@ -101,34 +102,34 @@ export function MonitorPanel({ active, connection }: MonitorPanelProps) {
     connectionId: connection?.id || null,
     view,
   });
-  const hostName = snapshot?.host.hostname || connection?.name || "监控";
+  const hostName = snapshot?.host.hostname || connection?.name || t("监控", "Monitor");
   const hostMeta = hostMetaText(snapshot);
   const selectedProcess = selectedProcessPid
     ? snapshot?.processes.items.find((item) => item.pid === selectedProcessPid) || null
     : null;
 
   return (
-    <section className="monitor-shell" aria-label="远程监控">
+    <section className="monitor-shell" aria-label={t("远程监控", "Remote monitor")}>
       <header className="monitor-host">
         <div className="monitor-host-main">
           <div className="monitor-host-title-row">
             <strong className="monitor-host-name">{hostName}</strong>
             <span className="monitor-status-pill">
               <span className="monitor-status-dot" />
-              {connection ? "采集中" : "待连接"}
+              {connection ? t("采集中", "Collecting") : t("待连接", "Waiting to connect")}
             </span>
           </div>
           <div className="monitor-host-meta-row">
             <span>{hostMeta}</span>
-            <span>{snapshot ? formatUptime(snapshot.host.uptime_seconds) : "等待快照"}</span>
+            <span>{snapshot ? formatUptime(snapshot.host.uptime_seconds) : t("等待快照", "Waiting for snapshot")}</span>
           </div>
         </div>
         <div className="monitor-host-actions">
-          <Tooltip label="刷新监控">
+          <Tooltip label={t("刷新监控", "Refresh monitor")}>
             <button
               className="monitor-icon-action"
               type="button"
-              aria-label="刷新监控"
+              aria-label={t("刷新监控", "Refresh monitor")}
               disabled={!connection || refreshing}
               onClick={() => void refresh()}
             >
@@ -138,7 +139,7 @@ export function MonitorPanel({ active, connection }: MonitorPanelProps) {
         </div>
       </header>
 
-      <nav className="monitor-view-switcher" aria-label="监控视图">
+      <nav className="monitor-view-switcher" aria-label={t("监控视图", "Monitor view")}>
         {monitorViews.map((item) => {
           const Icon = item.icon;
           return (
@@ -158,13 +159,13 @@ export function MonitorPanel({ active, connection }: MonitorPanelProps) {
 
       <div className="monitor-scroll">
         {!connection ? (
-          <MonitorEmptyState title="打开一个 SSH 会话后显示监控数据。" />
+          <MonitorEmptyState title={t("打开一个 SSH 会话后显示监控数据。", "Open an SSH session to view metrics.")} />
         ) : error ? (
           <MonitorInlineAlert message={error} onRetry={() => void refresh()} />
         ) : null}
 
         {connection && !snapshot && !error ? (
-          <MonitorEmptyState title={loading ? "正在读取监控快照..." : "等待下一次监控快照。"} />
+          <MonitorEmptyState title={loading ? t("正在读取监控快照...", "Reading snapshot…") : t("等待下一次监控快照。", "Waiting for next snapshot.")} />
         ) : null}
 
         {snapshot ? (
@@ -209,7 +210,7 @@ export function MonitorPanel({ active, connection }: MonitorPanelProps) {
         confirmLabel={processConfirmLabel(pendingProcessAction?.signal)}
         description={processConfirmDescription(pendingProcessAction)}
         open={Boolean(pendingProcessAction)}
-        title="确认进程操作"
+        title={t("确认进程操作", "Confirm process action")}
         onOpenChange={(open) => {
           if (!open) {
             setPendingProcessAction(null);
@@ -266,23 +267,23 @@ function MonitorStatusView({
       <MonitorCard
         badge={formatTime(snapshot.collected_at_ms)}
         icon={<Activity className="ui-icon" aria-hidden="true" />}
-        title="采集状态"
+        title={t("采集状态", "Collection status")}
       >
         <div className="monitor-activity-list">
           <MonitorActivityRow
             icon={<Server className="ui-icon" aria-hidden="true" />}
-            title="主机快照"
-            detail={`${snapshot.host.hostname || "远程主机"} · ${formatUptime(snapshot.host.uptime_seconds)}`}
+            title={t("主机快照", "Host snapshot")}
+            detail={`${snapshot.host.hostname || t("远程主机", "Remote host")} · ${formatUptime(snapshot.host.uptime_seconds)}`}
           />
           <MonitorActivityRow
             icon={<Gauge className="ui-icon" aria-hidden="true" />}
-            title="负载"
+            title={t("负载", "Load")}
             detail={formatLoadAvg(snapshot.cpu.load_avg)}
           />
           <MonitorActivityRow
             icon={<AlertTriangle className="ui-icon" aria-hidden="true" />}
-            title="采集警告"
-            detail={sourceErrorCount(snapshot) > 0 ? `${sourceErrorCount(snapshot).toString()} 项` : "无"}
+            title={t("采集警告", "Collection warnings")}
+            detail={sourceErrorCount(snapshot) > 0 ? t("{0} 项", "{0} items", sourceErrorCount(snapshot).toString()) : t("无", "None")}
             tone={sourceErrorCount(snapshot) > 0 ? "warn" : undefined}
           />
         </div>
@@ -301,34 +302,34 @@ function CpuCard({ cpu }: { cpu: RemoteCpuSummary }) {
       icon={<Cpu className="ui-icon" aria-hidden="true" />}
       title="CPU"
     >
-      <p className="monitor-component-model">{cpu.model || "CPU 型号未识别"}</p>
+      <p className="monitor-component-model">{cpu.model || t("CPU 型号未识别", "Unknown CPU")}</p>
       <div className="monitor-metric-grid">
         <MetricTile
           icon={<Gauge className="ui-icon" aria-hidden="true" />}
-          label="占用"
+          label={t("占用", "Usage")}
           status={pendingStatus(cpu.usage_percent)}
           value={formatPercent(cpu.usage_percent, 1)}
           sub={formatLoadAvg(cpu.load_avg)}
         />
         <MetricTile
           icon={<Zap className="ui-icon" aria-hidden="true" />}
-          label="当前频率"
-          status={pendingPositiveStatus(cpu.current_frequency_mhz, "未获取")}
+          label={t("当前频率", "Current speed")}
+          status={pendingPositiveStatus(cpu.current_frequency_mhz, t("未获取", "Unavailable"))}
           value={formatFrequency(cpu.current_frequency_mhz)}
-          sub={`基准 ${formatFrequency(cpu.base_frequency_mhz)} · 最大 ${formatFrequency(cpu.max_frequency_mhz)}`}
+          sub={t("基准 {0} · 最大 {1}", "Base {0} · Max {1}", formatFrequency(cpu.base_frequency_mhz), formatFrequency(cpu.max_frequency_mhz))}
         />
         {cpu.temperature_celsius != null ? (
           <MetricTile
             icon={<Thermometer className="ui-icon" aria-hidden="true" />}
-            label="温度"
+            label={t("温度", "Temperature")}
             value={`${cpu.temperature_celsius.toFixed(1)}°C`}
-            sub="传感器可读"
+            sub={t("传感器可读", "Sensor available")}
           />
         ) : null}
       </div>
       <div className="monitor-core-list-head">
-        <span>逻辑线程</span>
-        <span>{logicalCount ? `${formatLogicalCpuCount(cpu)} 实时占用` : "实时占用"}</span>
+        <span>{t("逻辑线程", "Threads")}</span>
+        <span>{logicalCount ? t("{0} 实时占用", "{0} live usage", formatLogicalCpuCount(cpu)) : t("实时占用", "Live usage")}</span>
       </div>
       <div className="monitor-core-list-scroll">
         <div className="monitor-core-list">
@@ -353,7 +354,7 @@ function CpuCard({ cpu }: { cpu: RemoteCpuSummary }) {
 function GpuCard({ gpus }: { gpus: RemoteGpuDevice[] }) {
   return (
     <MonitorCard
-      badge={gpus.length === 1 ? "1 张卡" : `${gpus.length.toString()} 张卡`}
+      badge={gpus.length === 1 ? t("1 张卡", "1 card") : t("{0} 张卡", "{0} cards", gpus.length.toString())}
       icon={<Gpu className="ui-icon" aria-hidden="true" />}
       title="GPU"
     >
@@ -369,7 +370,7 @@ function GpuCard({ gpus }: { gpus: RemoteGpuDevice[] }) {
               <p>{gpu.name}</p>
               <ProgressBar value={gpu.usage_percent} />
               <div className="monitor-device-meta">
-                <span>显存 {formatBytePair(gpu.memory_used_bytes, gpu.memory_total_bytes)}</span>
+                <span>{t("显存", "VRAM")} {formatBytePair(gpu.memory_used_bytes, gpu.memory_total_bytes)}</span>
                 {memoryPercent != null ? <span>{memoryPercent.toFixed(0)}%</span> : null}
                 {gpu.temperature_celsius != null ? (
                   <span>{gpu.temperature_celsius.toFixed(0)}°C</span>
@@ -392,18 +393,18 @@ function MemoryCard({ memory }: { memory: RemoteMemorySummary }) {
     <MonitorCard
       errors={memory.errors}
       icon={<MemoryStick className="ui-icon" aria-hidden="true" />}
-      title="内存"
+      title={t("内存", "Memory")}
     >
       <div className="monitor-donut-wrap monitor-memory-usage">
         <Donut percent={usedPercent} label={`${usedPercent.toFixed(0)}%`} />
         <div className="monitor-legend">
-          <LegendRow label="已占用" value={formatBytes(memory.used_bytes)} color="var(--mx-primary)" />
-          <LegendRow label="可用" value={formatBytes(memory.available_bytes)} color="#16a34a" />
-          <LegendRow label="缓存/缓冲" value={formatBytes(memory.cached_bytes)} color="#d97706" />
+          <LegendRow label={t("已占用", "Used")} value={formatBytes(memory.used_bytes)} color="var(--mx-primary)" />
+          <LegendRow label={t("可用", "Available")} value={formatBytes(memory.available_bytes)} color="#16a34a" />
+          <LegendRow label={t("缓存/缓冲", "Cache / buffers")} value={formatBytes(memory.cached_bytes)} color="#d97706" />
         </div>
       </div>
       <div className="monitor-memory-facts">
-        <MemoryFactRow label="总内存" value={formatBytes(memory.total_bytes)} />
+        <MemoryFactRow label={t("总内存", "Total memory")} value={formatBytes(memory.total_bytes)} />
         <MemoryFactRow
           label="Swap"
           value={formatBytePair(memory.swap_used_bytes, memory.swap_total_bytes)}
@@ -428,28 +429,28 @@ function DiskCard({
 
   return (
     <MonitorCard
-      badge={`${disks.mounts.length.toString()} 挂载点`}
+      badge={t("{0} 挂载点", "{0} mount", disks.mounts.length.toString())}
       errors={disks.errors}
       icon={<Database className="ui-icon" aria-hidden="true" />}
-      title="磁盘"
+      title={t("磁盘", "Drives")}
     >
       <div className="monitor-disk-summary">
         <div className="monitor-disk-total">
           <strong>{formatBytePair(summary.used, summary.total)}</strong>
-          <span>{formatPercent(percentOf(summary.used, summary.total), 0)} 已使用</span>
+          <span>{formatPercent(percentOf(summary.used, summary.total), 0)} {t("已使用", "Used")}</span>
         </div>
-        <span className="monitor-disk-count">{disks.devices.length.toString()} 个存储设备</span>
+        <span className="monitor-disk-count">{disks.devices.length.toString()} {t("个存储设备", " drives")}</span>
       </div>
       <div className="monitor-io-grid">
         <MetricTile
           icon={<HardDriveDownload className="ui-icon" aria-hidden="true" />}
-          label="读取"
+          label={t("读取", "Read")}
           status={pendingStatus(summary.read)}
           value={formatByteRate(summary.read)}
         />
         <MetricTile
           icon={<HardDriveUpload className="ui-icon" aria-hidden="true" />}
-          label="写入"
+          label={t("写入", "Write")}
           status={pendingStatus(summary.write)}
           value={formatByteRate(summary.write)}
         />
@@ -479,7 +480,7 @@ function DiskCard({
           aria-expanded={diskExpanded}
           onClick={() => onDiskExpandedChange(!diskExpanded)}
         >
-          {diskExpanded ? "收起更多磁盘" : `展开 ${hiddenCount.toString()} 个更多磁盘`}
+          {diskExpanded ? t("收起更多磁盘", "Show fewer disks") : t("展开 {0} 个更多磁盘", "Show {0} more disks", hiddenCount.toString())}
         </button>
       ) : null}
     </MonitorCard>
@@ -500,20 +501,20 @@ function NetworkCard({
     <MonitorCard
       errors={network.errors}
       icon={<Network className="ui-icon" aria-hidden="true" />}
-      title="网络"
+      title={t("网络", "Network")}
     >
       <NetworkIdentity network={network} />
       <div className="monitor-io-grid">
         <MetricTile
           icon={<Download className="ui-icon" aria-hidden="true" />}
-          label="下行"
+          label={t("下行", "Down")}
           status={pendingStatus(traffic?.rx_bytes_per_sec)}
           value={formatByteRate(traffic?.rx_bytes_per_sec)}
           sub={traffic?.rx_total_bytes != null ? `Total ${formatBytes(traffic.rx_total_bytes)}` : undefined}
         />
         <MetricTile
           icon={<Upload className="ui-icon" aria-hidden="true" />}
-          label="上行"
+          label={t("上行", "Up")}
           status={pendingStatus(traffic?.tx_bytes_per_sec)}
           value={formatByteRate(traffic?.tx_bytes_per_sec)}
           sub={traffic?.tx_total_bytes != null ? `Total ${formatBytes(traffic.tx_total_bytes)}` : undefined}
@@ -538,17 +539,17 @@ function MonitorHardwareView({ snapshot }: { snapshot: RemoteMonitorSnapshot }) 
           <Server className="ui-icon" aria-hidden="true" />
         </div>
         <div className="monitor-hardware-title">
-          <strong>{snapshot.host.hostname || "远程主机"}</strong>
+          <strong>{snapshot.host.hostname || t("远程主机", "Remote host")}</strong>
           <span>{[os?.name, os?.version].filter(Boolean).join(" ") || "Linux"}</span>
         </div>
       </section>
 
-      <MonitorCard icon={<Server className="ui-icon" aria-hidden="true" />} title="系统信息">
+      <MonitorCard icon={<Server className="ui-icon" aria-hidden="true" />} title={t("系统信息", "System info")}>
         <div className="monitor-hardware-kv-list">
-          <HardwareKv label="操作系统" value={[os?.name, os?.version].filter(Boolean).join(" ") || "未识别"} />
-          <HardwareKv label="内核" value={os?.kernel || "未识别"} />
-          <HardwareKv label="架构" value={os?.arch || "未识别"} />
-          <HardwareKv label="运行时间" value={formatUptime(snapshot.host.uptime_seconds)} />
+          <HardwareKv label={t("操作系统", "Operating system")} value={[os?.name, os?.version].filter(Boolean).join(" ") || t("未识别", "Unknown")} />
+          <HardwareKv label={t("内核", "Kernel")} value={os?.kernel || t("未识别", "Unknown")} />
+          <HardwareKv label={t("架构", "Architecture")} value={os?.arch || t("未识别", "Unknown")} />
+          <HardwareKv label={t("运行时间", "Uptime")} value={formatUptime(snapshot.host.uptime_seconds)} />
         </div>
       </MonitorCard>
 
@@ -556,23 +557,23 @@ function MonitorHardwareView({ snapshot }: { snapshot: RemoteMonitorSnapshot }) 
         badge={formatLogicalCpuCount(snapshot.cpu)}
         errors={snapshot.cpu.errors}
         icon={<Cpu className="ui-icon" aria-hidden="true" />}
-        title="处理器"
+        title={t("处理器", "Processor")}
       >
         <div className="monitor-hardware-part-list">
           <HardwarePart
             icon={<Cpu className="ui-icon" aria-hidden="true" />}
-            title={snapshot.cpu.model || "CPU 型号未识别"}
-            detail={`${formatCoreShape(snapshot.cpu)} · 当前 ${formatFrequency(snapshot.cpu.current_frequency_mhz)}`}
-            badge={`最大 ${formatFrequency(snapshot.cpu.max_frequency_mhz)}`}
+            title={snapshot.cpu.model || t("CPU 型号未识别", "Unknown CPU")}
+            detail={t("{0} · 当前 {1}", "{0} · Now {1}", formatCoreShape(snapshot.cpu), formatFrequency(snapshot.cpu.current_frequency_mhz))}
+            badge={t("最大 {0}", "Max {0}", formatFrequency(snapshot.cpu.max_frequency_mhz))}
           />
         </div>
       </MonitorCard>
 
       {snapshot.gpus.length > 0 ? (
         <MonitorCard
-          badge={`${snapshot.gpus.length.toString()} 张卡`}
+          badge={t("{0} 张卡", "{0} cards", snapshot.gpus.length.toString())}
           icon={<Gpu className="ui-icon" aria-hidden="true" />}
-          title="加速卡"
+          title={t("加速卡", "Accelerators")}
         >
           <div className="monitor-hardware-part-list">
             {snapshot.gpus.map((gpu) => (
@@ -596,13 +597,13 @@ function MonitorHardwareView({ snapshot }: { snapshot: RemoteMonitorSnapshot }) 
       <MonitorCard
         badge={formatBytes(totalDiskSize)}
         icon={<Database className="ui-icon" aria-hidden="true" />}
-        title="存储与网络"
+        title={t("存储与网络", "Storage and network")}
       >
         <div className="monitor-hardware-part-list">
           {snapshot.disks.devices.map((device) => (
             <HardwarePart
               badge={device.transport || device.type}
-              detail={(device.mount_points || []).join(", ") || "未挂载"}
+              detail={(device.mount_points || []).join(", ") || t("未挂载", "Unmounted")}
               icon={<Database className="ui-icon" aria-hidden="true" />}
               key={device.name}
               title={`${device.name} · ${device.model || "Storage Device"}`}
@@ -611,7 +612,7 @@ function MonitorHardwareView({ snapshot }: { snapshot: RemoteMonitorSnapshot }) 
           {snapshot.network.primary ? (
             <HardwarePart
               badge={snapshot.network.primary.state || "unknown"}
-              detail={`${snapshot.network.primary.ipv4 || "无 IPv4"} · ${formatNetworkSpeed(snapshot.network.primary.speed_mbps)}`}
+              detail={`${snapshot.network.primary.ipv4 || t("无 IPv4", "No IPv4")} · ${formatNetworkSpeed(snapshot.network.primary.speed_mbps)}`}
               icon={<Network className="ui-icon" aria-hidden="true" />}
               title={snapshot.network.primary.display_name || snapshot.network.primary.name}
             />
@@ -634,22 +635,22 @@ function MonitorNetworkView({
   return (
     <>
       <NetworkCard history={history} network={network} />
-      <MonitorCard badge={`${interfaces.length.toString()} 个接口`} title="接口列表">
+      <MonitorCard badge={t("{0} 个接口", "{0} interfaces", interfaces.length.toString())} title={t("接口列表", "Interfaces")}>
         <div className="monitor-interface-list">
           {interfaces.length ? (
             interfaces.map((item) => (
               <div className="monitor-interface-row" key={item.name}>
                 <span>
                   <strong>{item.display_name || item.name}</strong>
-                  <small>{item.name} · {item.ipv4 || item.ipv6 || "无 IP"}</small>
+                  <small>{item.name} · {item.ipv4 || item.ipv6 || t("无 IP", "No IP")}</small>
                 </span>
                 <em className={item.is_virtual ? "virtual" : undefined}>
-                  {item.is_virtual ? "虚拟" : item.state || "unknown"}
+                  {item.is_virtual ? t("虚拟", "Virtual") : item.state || "unknown"}
                 </em>
               </div>
             ))
           ) : (
-            <p className="monitor-muted-copy">未采集到可展示网卡。</p>
+            <p className="monitor-muted-copy">{t("未采集到可展示网卡。", "No interfaces found.")}</p>
           )}
         </div>
       </MonitorCard>
@@ -699,30 +700,30 @@ function MonitorProcessView({
     });
 
   return (
-    <MonitorCard badge={busyOnly ? "热点进程" : "全部进程"} errors={snapshot.processes.errors} title="进程管理">
+    <MonitorCard badge={busyOnly ? t("热点进程", "Top processes") : t("全部进程", "All processes")} errors={snapshot.processes.errors} title={t("进程管理", "Processes")}>
       <div className="monitor-process-tools">
         <label className="monitor-search-field">
           <Search className="ui-icon" aria-hidden="true" />
           <input
-            aria-label="搜索进程"
-            placeholder="搜索进程..."
+            aria-label={t("搜索进程", "Search processes")}
+            placeholder={t("搜索进程...", "Search processes…")}
             value={query}
             onChange={(event) => onProcessQueryChange(event.target.value)}
           />
         </label>
-        <Tooltip label={busyOnly ? "显示全部进程" : "只看热点进程"}>
+        <Tooltip label={busyOnly ? t("显示全部进程", "Show all processes") : t("只看热点进程", "Show top processes only")}>
           <button
             className={`monitor-icon-action ${busyOnly ? "active" : ""}`}
             type="button"
-            aria-label={busyOnly ? "显示全部进程" : "只看热点进程"}
+            aria-label={busyOnly ? t("显示全部进程", "Show all processes") : t("只看热点进程", "Show top processes only")}
             aria-pressed={busyOnly}
             onClick={() => onBusyOnlyChange(!busyOnly)}
           >
             <Filter className="ui-icon" aria-hidden="true" />
           </button>
         </Tooltip>
-        <Tooltip label="刷新进程">
-          <button className="monitor-icon-action" type="button" aria-label="刷新进程" onClick={onRefresh}>
+        <Tooltip label={t("刷新进程", "Refresh processes")}>
+          <button className="monitor-icon-action" type="button" aria-label={t("刷新进程", "Refresh processes")} onClick={onRefresh}>
             <RefreshCw className="ui-icon" aria-hidden="true" />
           </button>
         </Tooltip>
@@ -735,7 +736,7 @@ function MonitorProcessView({
             <strong>{selectedProcess.command}</strong>
             {selectedProcess.args || `PID ${selectedProcess.pid.toString()}`}
           </span>
-          <button type="button" onClick={() => onProcessSelect(null)}>关闭</button>
+          <button type="button" onClick={() => onProcessSelect(null)}>{t("关闭", "Close")}</button>
         </div>
       ) : null}
 
@@ -772,32 +773,32 @@ function MonitorProcessView({
                   {formatPercent(process.memory_percent, 1)}
                 </span>
                 <span className="monitor-process-actions">
-                  <Tooltip label="查看详情">
+                  <Tooltip label={t("查看详情", "View details")}>
                     <button
                       className="monitor-process-action-button"
                       type="button"
-                      aria-label={`查看 ${process.command} 详情`}
+                      aria-label={t("查看 {0} 详情", "View {0} details", process.command)}
                       onClick={() => onProcessSelect(process.pid)}
                     >
                       <Info className="ui-icon" aria-hidden="true" />
                     </button>
                   </Tooltip>
-                  <Tooltip label="结束进程">
+                  <Tooltip label={t("结束进程", "End process")}>
                     <button
                       className="monitor-process-action-button danger"
                       type="button"
-                      aria-label={`结束 ${process.command}`}
+                      aria-label={t("结束 {0}", "End {0}", process.command)}
                       disabled={!snapshot.processes.can_signal || process.pid <= 1}
                       onClick={() => onProcessSignal(process, "term")}
                     >
                       <CircleStop className="ui-icon" aria-hidden="true" />
                     </button>
                   </Tooltip>
-                  <Tooltip label="强制结束">
+                  <Tooltip label={t("强制结束", "Force quit")}>
                     <button
                       className="monitor-process-action-button danger"
                       type="button"
-                      aria-label={`强制结束 ${process.command}`}
+                      aria-label={t("强制结束 {0}", "Force quit {0}", process.command)}
                       disabled={!snapshot.processes.can_signal || process.pid <= 1}
                       onClick={() => onProcessSignal(process, "kill")}
                     >
@@ -813,7 +814,7 @@ function MonitorProcessView({
           })
         ) : (
           <p className="monitor-muted-copy">
-            {busyOnly ? "没有匹配的热点进程，可关闭筛选查看全部。" : "没有匹配的进程。"}
+            {busyOnly ? t("没有匹配的热点进程，可关闭筛选查看全部。", "No matching top processes. Clear filters to see all.") : t("没有匹配的进程。", "No matching processes.")}
           </p>
         )}
       </div>
@@ -907,7 +908,7 @@ function Donut({ label, percent }: { label: string; percent: number }) {
       </svg>
       <span className="monitor-donut-label">
         <strong>{label}</strong>
-        <small>占用</small>
+        <small>{t("占用", "Usage")}</small>
       </span>
     </div>
   );
@@ -936,7 +937,7 @@ function NetworkIdentity({ network }: { network: RemoteNetworkSummary }) {
   const primary = network.primary;
 
   if (!primary) {
-    return <p className="monitor-muted-copy">未识别到物理主网卡。</p>;
+    return <p className="monitor-muted-copy">{t("未识别到物理主网卡。", "No primary physical interface found.")}</p>;
   }
 
   return (
@@ -946,10 +947,10 @@ function NetworkIdentity({ network }: { network: RemoteNetworkSummary }) {
       </span>
       <span className="monitor-network-main">
         <strong>{primary.display_name || primary.name}</strong>
-        <span>{primary.name} · {primary.ipv4 || primary.ipv6 || "无 IP"}</span>
+        <span>{primary.name} · {primary.ipv4 || primary.ipv6 || t("无 IP", "No IP")}</span>
       </span>
       <span className={`monitor-small-pill ${primary.is_virtual ? "warn" : ""}`}>
-        {primary.is_virtual ? "虚拟" : formatNetworkSpeed(primary.speed_mbps)}
+        {primary.is_virtual ? t("虚拟", "Virtual") : formatNetworkSpeed(primary.speed_mbps)}
       </span>
     </div>
   );
@@ -1017,7 +1018,7 @@ function HardwarePart({
       <span className="monitor-hardware-part-icon">{icon}</span>
       <span className="monitor-hardware-part-main">
         <strong>{title}</strong>
-        <span>{detail || "暂无详细信息"}</span>
+        <span>{detail || t("暂无详细信息", "No details")}</span>
       </span>
       {badge ? <span className="monitor-hardware-badge">{badge}</span> : null}
     </article>
@@ -1051,7 +1052,7 @@ function MonitorInlineAlert({ message, onRetry }: { message: string; onRetry: ()
     <section className="monitor-inline-alert">
       <AlertTriangle className="ui-icon" aria-hidden="true" />
       <span>{message}</span>
-      <button type="button" onClick={onRetry}>重试</button>
+      <button type="button" onClick={onRetry}>{t("重试", "Retry")}</button>
     </section>
   );
 }
@@ -1116,27 +1117,27 @@ function hostMetaText(snapshot: RemoteMonitorSnapshot | null) {
 
 function processConfirmLabel(signal?: RemoteProcessSignal) {
   if (signal === "kill") {
-    return "强制结束";
+    return t("强制结束", "Force quit");
   }
   if (signal === "hup") {
-    return "重新加载";
+    return t("重新加载", "Reload");
   }
-  return "结束进程";
+  return t("结束进程", "End process");
 }
 
 function processConfirmDescription(target: ProcessActionTarget | null) {
   if (!target) {
-    return "确认要操作该进程吗？";
+    return t("确认要操作该进程吗？", "Confirm process action?");
   }
   const signalLabel = target.signal === "kill" ? "SIGKILL" : target.signal === "hup" ? "SIGHUP" : "SIGTERM";
-  return `将向 ${target.command} · PID ${target.pid.toString()} 发送 ${signalLabel}。失败时进程行会保留并显示错误。`;
+  return t("将向 {0} · PID {1} 发送 {2}。失败时进程行会保留并显示错误。", "Send {2} to {0} · PID {1}. On failure, the row will show the error.", target.command, target.pid.toString(), signalLabel);
 }
 
 function formatProcessMeta(process: RemoteProcessSummary) {
   return [
     `PID ${process.pid.toString()}`,
     process.user || "unknown",
-    process.state ? `状态 ${process.state}` : null,
+    process.state ? t("状态 {0}", "Status {0}", process.state) : null,
   ].filter(Boolean).join(" · ");
 }
 
@@ -1211,46 +1212,46 @@ function formatBytePair(used?: number | null, total?: number | null) {
   return `${formatBytes(used || 0)} / ${formatBytes(total)}`;
 }
 
-function pendingStatus(value?: number | null, label = "采样中") {
+function pendingStatus(value?: number | null, label = t("采样中", "Sampling")) {
   return value == null || !Number.isFinite(value) ? label : undefined;
 }
 
-function pendingPositiveStatus(value?: number | null, label = "采样中") {
+function pendingPositiveStatus(value?: number | null, label = t("采样中", "Sampling")) {
   return value == null || !Number.isFinite(value) || value <= 0 ? label : undefined;
 }
 
 function formatNetworkSpeed(value?: number | null) {
   if (value == null || !Number.isFinite(value) || value <= 0) {
-    return "未知速率";
+    return t("未知速率", "Unknown rate");
   }
   return value >= 1000 ? `${(value / 1000).toFixed(1)}GbE` : `${value.toFixed(0)}Mbps`;
 }
 
 function formatUptime(seconds?: number | null) {
   if (seconds == null || !Number.isFinite(seconds)) {
-    return "运行时间未知";
+    return t("运行时间未知", "Unknown uptime");
   }
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
   if (days > 0) {
-    return `${days.toString()} 天 ${hours.toString()} 小时`;
+    return t("{0} 天 {1} 小时", "{0}d {1}h", days.toString(), hours.toString());
   }
   if (hours > 0) {
-    return `${hours.toString()} 小时 ${minutes.toString()} 分`;
+    return t("{0} 小时 {1} 分", "{0}h {1}m", hours.toString(), minutes.toString());
   }
-  return `${minutes.toString()} 分钟`;
+  return t("{0} 分钟", "{0} min", minutes.toString());
 }
 
 function formatLoadAvg(loadAvg?: [number, number, number] | null) {
   if (!loadAvg) {
-    return "负载采样中";
+    return t("负载采样中", "Sampling load");
   }
   return `Load ${loadAvg.map((item) => item.toFixed(2)).join(" / ")}`;
 }
 
 function formatTime(value: number) {
-  return new Date(value).toLocaleTimeString("zh-CN", {
+  return new Date(value).toLocaleTimeString(getLanguage(), {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",

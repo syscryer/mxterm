@@ -1,3 +1,5 @@
+import { t } from "../../shared/i18n/language";
+import { useLanguage } from "../../shared/i18n/useLanguage";
 import * as ContextMenu from "@radix-ui/react-context-menu";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
@@ -98,8 +100,8 @@ type DeleteRequest =
   | { type: "group"; group: CustomGroup };
 
 const systemFolders: SystemFolder[] = [
-  { id: "favorites", color: "#64748b", icon: Star, label: "收藏" },
-  { id: "recent", color: "#64748b", icon: Clock3, label: "最近" },
+  { id: "favorites", color: "#64748b", icon: Star, get label() { return t("收藏", "Favorites"); } },
+  { id: "recent", color: "#64748b", icon: Clock3, get label() { return t("最近", "Recent"); } },
 ];
 
 const customGroupStorageKey = "mxterm.connectionGroups.v2";
@@ -131,6 +133,7 @@ function ConnectionPaneComponent({
   recentConnectionLimit,
   selectedId,
 }: ConnectionPaneProps) {
+  useLanguage();
   const [customGroups, setCustomGroups] = useState<CustomGroup[]>(readStoredGroups);
   const connectionGroups = useMemo(
     () => buildConnectionGroupAssignments(connections, customGroups),
@@ -268,12 +271,12 @@ function ConnectionPaneComponent({
 
   return (
     <>
-      <aside className="connection-pane app-sidebar" aria-label="连接仓库">
-        <section className="pane-scroll connection-tree" aria-label="连接树">
-          {loading ? <p className="pane-note">加载连接中...</p> : null}
+      <aside className="connection-pane app-sidebar" aria-label={t("连接仓库", "Connections")}>
+        <section className="pane-scroll connection-tree" aria-label={t("连接树", "Connection tree")}>
+          {loading ? <p className="pane-note">{t("加载连接中...", "Loading connections…")}</p> : null}
           {error ? <p className="pane-error">{error}</p> : null}
 
-          <div className="tree-block" aria-label="固定分组">
+          <div className="tree-block" aria-label={t("固定分组", "Pinned groups")}>
             {systemFolders.map((folder) => (
               <TreeFolder
                 color={folder.color}
@@ -301,33 +304,33 @@ function ConnectionPaneComponent({
           </div>
 
           <div className="tree-section-head">
-            <span>连接</span>
+            <span>{t("连接", "Connections")}</span>
             <div className="toolbar-actions">
-              <Tooltip label="搜索连接">
-                <button className="mini-action" type="button" aria-label="搜索连接" onClick={onOpenSearch}>
+              <Tooltip label={t("搜索连接", "Search connections")}>
+                <button className="mini-action" type="button" aria-label={t("搜索连接", "Search connections")} onClick={onOpenSearch}>
                   <Search className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="刷新连接">
-                <button className="mini-action" type="button" aria-label="刷新连接" onClick={onRefresh}>
+              <Tooltip label={t("刷新连接", "Refresh connections")}>
+                <button className="mini-action" type="button" aria-label={t("刷新连接", "Refresh connections")} onClick={onRefresh}>
                   <RefreshCw className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="新增分组">
+              <Tooltip label={t("新增分组", "Add group")}>
                 <button
                   className="mini-action"
                   type="button"
-                  aria-label="新增分组"
+                  aria-label={t("新增分组", "Add group")}
                   onClick={() => beginCreateGroup(null)}
                 >
                   <FolderPlus className="ui-icon" aria-hidden="true" />
                 </button>
               </Tooltip>
-              <Tooltip label="新增连接">
+              <Tooltip label={t("新增连接", "Add connection")}>
                 <button
                   className="mini-action"
                   type="button"
-                  aria-label="新增连接"
+                  aria-label={t("新增连接", "Add connection")}
                   onFocus={onPreloadCreate}
                   onClick={() => onCreate()}
                   onPointerDown={onPreloadCreate}
@@ -339,13 +342,13 @@ function ConnectionPaneComponent({
             </div>
           </div>
 
-          <div className="tree-block" aria-label="自定义分组">
+          <div className="tree-block" aria-label={t("自定义分组", "Custom groups")}>
             {topLevelCustomGroups.map((group) => renderCustomGroup(group))}
           </div>
 
           <div
             className={`tree-block root-connections ${dropTargetId === "root" ? "drop-target" : ""}`}
-            aria-label="未分组连接"
+            aria-label={t("未分组连接", "Ungrouped connections")}
             data-drop-target-id="root"
             onDragLeave={clearDropTarget}
             onDragOver={(event) => activateDropTarget(event, "root")}
@@ -370,23 +373,23 @@ function ConnectionPaneComponent({
               />
             ))}
             {ungroupedConnections.length === 0 && draggingConnectionId ? (
-              <div className="drop-empty">拖到这里取消分组</div>
+              <div className="drop-empty">{t("拖到这里取消分组", "Drop here to ungroup")}</div>
             ) : null}
           </div>
         </section>
 
         <footer className="settings-foot">
-          <Tooltip label="设置">
+          <Tooltip label={t("设置", "Settings")}>
             <button
               className="icon-button settings-entry-button"
               type="button"
-              aria-label="设置"
+              aria-label={t("设置", "Settings")}
               onClick={onOpenSettings}
               onFocus={onPreloadSettings}
               onPointerEnter={onPreloadSettings}
             >
               <Settings className="ui-icon" aria-hidden="true" />
-              <span>设置</span>
+              <span>{t("设置", "Settings")}</span>
             </button>
           </Tooltip>
         </footer>
@@ -438,14 +441,14 @@ function ConnectionPaneComponent({
               <header className="dialog-head">
                 <div className="dialog-title-group">
                   <Dialog.Title asChild>
-                    <strong>{editingGroupId ? "编辑分组" : "新增分组"}</strong>
+                    <strong>{editingGroupId ? t("编辑分组", "Edit group") : t("新增分组", "Add group")}</strong>
                   </Dialog.Title>
                   <Dialog.Description className={parentGroup ? "dialog-subtitle" : "sr-only"}>
-                    {parentGroup ? `归入“${parentGroup.name}”` : "创建连接分组"}
+                    {parentGroup ? t("归入“{0}”", "Move to “{0}”", parentGroup.name) : t("创建连接分组", "Create group")}
                   </Dialog.Description>
                 </div>
                 <Dialog.Close asChild>
-                  <button className="icon-button dialog-close-button" type="button" aria-label="关闭">
+                  <button className="icon-button dialog-close-button" type="button" aria-label={t("关闭", "Close")}>
                     <X className="ui-icon" aria-hidden="true" />
                   </button>
                 </Dialog.Close>
@@ -453,25 +456,25 @@ function ConnectionPaneComponent({
 
               <div className="dialog-body group-dialog-body">
                 <label>
-                  <span>名称</span>
+                  <span>{t("名称", "Name")}</span>
                   <input
-                    aria-label="分组名称"
+                    aria-label={t("分组名称", "Group name")}
                     autoFocus
-                    placeholder="分组名称"
+                    placeholder={t("分组名称", "Group name")}
                     value={groupDraft}
                     onChange={(event) => setGroupDraft(event.target.value)}
                   />
                 </label>
                 <div className="group-dialog-colors">
-                  <span>颜色</span>
-                  <div className="group-color-row" aria-label="分组颜色">
+                  <span>{t("颜色", "Color")}</span>
+                  <div className="group-color-row" aria-label={t("分组颜色", "Group color")}>
                     {groupPalette.map((color) => (
                       <button
                         className={`color-swatch ${groupColorDraft === color ? "active" : ""}`}
                         key={color}
                         style={{ "--group-color": color } as CSSProperties}
                         type="button"
-                        aria-label={`选择颜色 ${color}`}
+                        aria-label={t("选择颜色 {0}", "Select color {0}", color)}
                         onClick={() => setGroupColorDraft(color)}
                       />
                     ))}
@@ -484,12 +487,12 @@ function ConnectionPaneComponent({
                 <Dialog.Close asChild>
                   <button type="button">
                     <X className="ui-icon" aria-hidden="true" />
-                    <span>取消</span>
+                    <span>{t("取消", "Cancel")}</span>
                   </button>
                 </Dialog.Close>
                 <button className="primary-button" type="submit">
                   <Check className="ui-icon" aria-hidden="true" />
-                  <span>{editingGroupId ? "更新" : "保存"}</span>
+                  <span>{editingGroupId ? t("更新", "Update") : t("保存", "Save")}</span>
                 </button>
               </footer>
             </form>
@@ -502,7 +505,7 @@ function ConnectionPaneComponent({
   function renderDeleteConfirmDialog() {
     return (
       <ConfirmDialog
-        confirmLabel="删除"
+        confirmLabel={t("删除", "Delete")}
         description={deleteRequestDescription(deleteRequest)}
         open={Boolean(deleteRequest)}
         title={deleteRequestTitle(deleteRequest)}
@@ -892,15 +895,15 @@ function TreeFolder({
           <ContextMenu.Content className="context-menu-content">
             <ContextMenu.Item className="context-menu-item" onSelect={onToggle}>
               <Folder className="ui-icon" aria-hidden="true" />
-              <span>{expanded ? "收起分组" : "展开分组"}</span>
+              <span>{expanded ? t("收起分组", "Collapse group") : t("展开分组", "Expand group")}</span>
             </ContextMenu.Item>
             <ContextMenu.Item className="context-menu-item" onSelect={onCreateConnection}>
               <Plus className="ui-icon" aria-hidden="true" />
-              <span>新建连接</span>
+              <span>{t("新建连接", "New connection")}</span>
             </ContextMenu.Item>
             <ContextMenu.Item className="context-menu-item" onSelect={onCreateGroup}>
               <FolderPlus className="ui-icon" aria-hidden="true" />
-              <span>新建分组</span>
+              <span>{t("新建分组", "New group")}</span>
             </ContextMenu.Item>
             {onEditGroup || onDeleteGroup ? (
               <ContextMenu.Separator className="context-menu-separator" />
@@ -908,13 +911,13 @@ function TreeFolder({
             {onEditGroup ? (
               <ContextMenu.Item className="context-menu-item" onSelect={onEditGroup}>
                 <Pencil className="ui-icon" aria-hidden="true" />
-                <span>编辑分组</span>
+                <span>{t("编辑分组", "Edit group")}</span>
               </ContextMenu.Item>
             ) : null}
             {onDeleteGroup ? (
               <ContextMenu.Item className="context-menu-item danger" onSelect={onDeleteGroup}>
                 <Trash2 className="ui-icon" aria-hidden="true" />
-                <span>删除分组</span>
+                <span>{t("删除分组", "Delete group")}</span>
               </ContextMenu.Item>
             ) : null}
           </ContextMenu.Content>
@@ -1001,7 +1004,8 @@ function ConnectionTreeLeafComponent({
   onToggleFavorite: (connection: ConnectionProfile) => void | Promise<void>;
   selected: boolean;
 }) {
-  const favoriteLabel = connection.is_favorite ? "取消收藏" : "加入收藏";
+  useLanguage();
+  const favoriteLabel = connection.is_favorite ? t("取消收藏", "Remove from favorites") : t("加入收藏", "Add to favorites");
 
   return (
     <ContextMenu.Root>
@@ -1044,23 +1048,23 @@ function ConnectionTreeLeafComponent({
             <Play className="ui-icon" aria-hidden="true" />
             <span>
               {connection.protocol === "rdp"
-                ? "打开 RDP"
+                ? t("打开 RDP", "Open RDP")
                 : connection.protocol === "vnc"
-                  ? "打开 VNC"
+                  ? t("打开 VNC", "Open VNC")
                   : connection.protocol === "telnet"
-                    ? "打开 Telnet"
+                    ? t("打开 Telnet", "Open Telnet")
                     : connection.protocol === "serial"
-                      ? "打开串口"
-                      : "打开终端"}
+                      ? t("打开串口", "Open serial port")
+                      : t("打开终端", "Open terminal")}
             </span>
           </ContextMenu.Item>
           <ContextMenu.Item className="context-menu-item" onSelect={() => onEdit(connection)}>
             <Pencil className="ui-icon" aria-hidden="true" />
-            <span>编辑连接</span>
+            <span>{t("编辑连接", "Edit connection")}</span>
           </ContextMenu.Item>
           <ContextMenu.Item className="context-menu-item" onSelect={() => onDuplicate(connection)}>
             <Copy className="ui-icon" aria-hidden="true" />
-            <span>复制连接</span>
+            <span>{t("复制连接", "Duplicate connection")}</span>
           </ContextMenu.Item>
           <ContextMenu.Item className="context-menu-item" onSelect={() => void onToggleFavorite(connection)}>
             <Star className="ui-icon" aria-hidden="true" />
@@ -1069,7 +1073,7 @@ function ConnectionTreeLeafComponent({
           <ContextMenu.Separator className="context-menu-separator" />
           <ContextMenu.Item className="context-menu-item danger" onSelect={requestDelete}>
             <Trash2 className="ui-icon" aria-hidden="true" />
-            <span>删除连接</span>
+            <span>{t("删除连接", "Delete connection")}</span>
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu.Portal>
@@ -1092,17 +1096,17 @@ function formatAddress(connection: ConnectionProfile) {
     return `Telnet · ${connection.host}:${connection.port.toString()}`;
   }
   if (connection.protocol === "serial") {
-    return `串口 · ${connection.serial?.port_name || connection.host}`;
+    return t("串口 · {0}", "Serial · {0}", connection.serial?.port_name || connection.host);
   }
   return `${connection.username}@${connection.host}:${connection.port.toString()}`;
 }
 
 function deleteRequestTitle(request: DeleteRequest | null) {
   if (!request) {
-    return "确认删除";
+    return t("确认删除", "Confirm deletion");
   }
 
-  return request.type === "group" ? "删除分组" : "删除连接";
+  return request.type === "group" ? t("删除分组", "Delete group") : t("删除连接", "Delete connection");
 }
 
 function deleteRequestDescription(request: DeleteRequest | null) {
@@ -1111,10 +1115,10 @@ function deleteRequestDescription(request: DeleteRequest | null) {
   }
 
   if (request.type === "group") {
-    return `确认删除分组“${request.group.name}”吗？分组内的连接会回到未分组。`;
+    return t("确认删除分组“{0}”吗？分组内的连接会回到未分组。", "Delete “{0}”? Its connections will move to Ungrouped.", request.group.name);
   }
 
-  return `确认删除连接“${request.connection.name}”吗？这个操作无法撤销。`;
+  return t("确认删除连接“{0}”吗？这个操作无法撤销。", "Delete “{0}”? This cannot be undone.", request.connection.name);
 }
 
 function buildCatalog(connections: ConnectionProfile[], recentConnectionLimit: number) {

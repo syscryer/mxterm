@@ -4889,6 +4889,10 @@ button {
   gap: 8px;
 }
 
+.toolbar-left .filter-tabs {
+  flex-shrink: 0;
+}
+
 .filter-tab {
   height: 28px;
   border: 1px solid transparent;
@@ -4922,6 +4926,7 @@ button {
 }
 
 .repository-search {
+  min-width: 0;
   width: min(360px, 36vw);
   height: 30px;
   border: 1px solid var(--mx-line);

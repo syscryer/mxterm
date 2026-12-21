@@ -1,3 +1,4 @@
+import { applyLanguage, refreshSystemLanguage } from "./shared/i18n/language";
 import ReactDOM from "react-dom/client";
 import { applyStartupTheme, readStartupSettings } from "./features/settings/startupSettings";
 import { restoreCurrentWindowState, showCurrentWindow } from "./shared/tauri/windowState";
@@ -5,7 +6,10 @@ import { restoreCurrentWindowState, showCurrentWindow } from "./shared/tauri/win
 const startupWindowRestoreTimeoutMs = 1600;
 
 async function bootstrap() {
-  applyStartupTheme(readStartupSettings());
+  const settings = readStartupSettings();
+  applyLanguage(settings.basic.language);
+  window.addEventListener("languagechange", refreshSystemLanguage);
+  applyStartupTheme(settings);
 
   const windowStateReady = Promise.race([
     restoreCurrentWindowState(),

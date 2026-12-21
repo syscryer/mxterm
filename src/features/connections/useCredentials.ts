@@ -1,3 +1,4 @@
+import { t } from "../../shared/i18n/language";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
@@ -11,22 +12,22 @@ import type { CredentialProfile, CredentialProfileInput } from "./connectionType
 const demoCredentials: CredentialProfile[] = [
   {
     id: "demo-credential-root-password",
-    name: "root 密码账号",
+    name: "Root password",
     username: "root",
     kind: "password",
     password: "",
-    notes: "预览账号",
+    notes: "Preview account",
     created_at: "demo",
     updated_at: "demo",
   },
   {
     id: "demo-credential-cloud-key",
-    name: "云主机私钥账号",
+    name: "Cloud private key",
     username: "deploy",
     kind: "private_key",
     private_key_path: "~/.ssh/cloud.pem",
     private_key_passphrase: "",
-    notes: "预览账号",
+    notes: "Preview account",
     created_at: "demo",
     updated_at: "demo",
   },
@@ -143,7 +144,7 @@ function normalizeCredentialInput(input: CredentialProfileInput): CredentialProf
 }
 
 function defaultCredentialName(input: CredentialProfileInput) {
-  return input.kind === "private_key" ? "SSH 私钥账号" : "SSH 密码账号";
+  return input.kind === "private_key" ? t("SSH 私钥账号", "SSH private key") : t("SSH 密码账号", "SSH password");
 }
 
 function upsertLocal(items: CredentialProfile[], profile: CredentialProfile) {

@@ -435,7 +435,7 @@ for (const directTerminalNeedle of [
     throw new Error(`Same-connection terminal flow should include ${directTerminalNeedle}`);
   }
 }
-if (!/activeConnectedTerminalTab\s*\?\s*\(\s*<Tooltip label="新建同连接终端"/.test(workspaceShell)) {
+if (!/activeConnectedTerminalTab\s*\?\s*\(\s*<Tooltip label=\{t\("新建同连接终端", "New terminal on this connection"\)\}/.test(workspaceShell)) {
   throw new Error("Same-connection terminal add button should only render after a terminal session is connected");
 }
 
