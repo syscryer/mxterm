@@ -167,6 +167,9 @@ impl Surface {
                 None,
             )
             .map_err(|e| activex_error("uulan_window_failed", "无法创建 UULAN 画面。", e))?;
+            // Only the video child forwards physical keys. Leave local dialogs and RDP
+            // on the same thread associated with their own input contexts.
+            let _ = windows::Win32::UI::Input::Ime::ImmAssociateContext(child, Default::default());
             let start_fullscreen = std::cell::Cell::new(options.video.fullscreen);
             let viewer = match Viewer::new(child.0 as isize, (w as u32, h as u32), options) {
                 Ok(v) => Rc::new(RefCell::new(v)),
@@ -742,7 +745,20 @@ mod tests {
                 )
                 .unwrap()
             };
+            let context = |window| {
+                use windows::Win32::UI::Input::Ime::{ImmGetContext, ImmReleaseContext};
+                let ime = ImmGetContext(window);
+                if !ime.is_invalid() {
+                    assert!(ImmReleaseContext(window, ime).as_bool());
+                }
+                ime
+            };
+            let parent_ime = context(parent);
             let tabs = [create(port), create(second_port)];
+            assert_eq!(context(parent), parent_ime);
+            for (child, _) in &tabs {
+                assert!(context(*child).is_invalid(), "local IME on remote surface");
+            }
             let mut active = 0;
             let mut sent = [0, 0];
             let mut reconnecting = [false; 2];
