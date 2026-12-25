@@ -22,6 +22,7 @@ export type SettingsSectionId =
   | "sync"
   | "shortcuts"
   | "appearance"
+  | "remoteDesktop"
   | "terminalTheme"
   | "localTerminal";
 export type ThemeMode = "system" | "light" | "dark";

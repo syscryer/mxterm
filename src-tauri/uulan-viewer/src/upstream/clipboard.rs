@@ -220,8 +220,22 @@ pub(super) mod wic {
 
     /// Any picture Windows reads -> PNG.
     pub unsafe fn encode_png(bytes: &[u8]) -> Result<Vec<u8>> {
+        sized_png(bytes, None)
+    }
+
+    pub unsafe fn sized_png(bytes: &[u8], limit: Option<u32>) -> Result<Vec<u8>> {
         let f = factory()?;
         let (frame, w, h) = first_frame(&f, bytes)?;
+        let scaler;
+        let (source, w, h) = if let Some(max) = limit.filter(|max| *max < w.max(h)) {
+            let scale = |n: u32| ((n as u64 * max as u64 / w.max(h) as u64) as u32).max(1);
+            let (w, h) = (scale(w), scale(h));
+            scaler = f.CreateBitmapScaler()?;
+            scaler.Initialize(&frame, w, h, WICBitmapInterpolationModeFant)?;
+            (&*scaler, w, h)
+        } else {
+            (&*frame, w, h)
+        };
         let out = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
         let enc = f.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
         enc.Initialize(&out, WICBitmapEncoderNoCache)?;
@@ -233,7 +247,7 @@ pub(super) mod wic {
         fe.SetSize(w, h)?;
         let mut format = GUID_WICPixelFormat32bppBGRA;
         fe.SetPixelFormat(&mut format)?;
-        fe.WriteSource(&frame, std::ptr::null())?;
+        fe.WriteSource(source, std::ptr::null())?;
         fe.Commit()?;
         enc.Commit()?;
         let mut end = 0u64;

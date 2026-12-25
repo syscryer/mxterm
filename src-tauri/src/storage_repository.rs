@@ -3445,7 +3445,9 @@ mod tests {
                 custom_mbps: 55,
                 hevc: true,
                 fps: 120,
-                chroma_444: true,
+                chroma_444: Some(true),
+                clipboard: Some(false),
+                fullscreen: Some(true),
                 ..Default::default()
             }),
             ..password_connection_input()
@@ -3468,7 +3470,7 @@ mod tests {
         other.protocol = ConnectionProtocol::Ssh;
         other.username = "user".into();
         assert!(repo.connection_upsert(other, "2026-01-02").is_err());
-        input.uulan.as_mut().unwrap().audio = false;
+        input.uulan.as_mut().unwrap().audio = Some(false);
         let updated = repo.connection_upsert(input.clone(), "2026-01-02").unwrap();
         assert_eq!(updated.uulan, input.uulan);
         input.id = None;

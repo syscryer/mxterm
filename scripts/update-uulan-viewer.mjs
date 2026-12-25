@@ -69,6 +69,24 @@ picture = edit(picture, "fn dib_to_png(", "pub(super) fn dib_to_png(");
 picture = edit(picture, "mod wic {", "pub(super) mod wic {");
 picture = edit(picture, "pub fn set_image(hwnd: HWND, png: &[u8])", "pub fn set_image(hwnd: HWND, png: &[u8], expected: u32)");
 picture = edit(picture, "        let _ = EmptyClipboard();", '        if GetClipboardSequenceNumber() != expected || !super::transfer::still_focused(hwnd) {\n            let _ = CloseClipboard();\n            return Err("clipboard or foreground changed".into());\n        }\n        if EmptyClipboard().is_err() {\n            let _ = CloseClipboard();\n            return Err("cannot clear clipboard".into());\n        }');
+// Share WIC decoding with the local cover preview. Keep clipboard images at full size.
+picture = edit(picture, "pub unsafe fn encode_png(bytes: &[u8]) -> Result<Vec<u8>> {", `pub unsafe fn encode_png(bytes: &[u8]) -> Result<Vec<u8>> {
+        sized_png(bytes, None)
+    }
+
+    pub unsafe fn sized_png(bytes: &[u8], limit: Option<u32>) -> Result<Vec<u8>> {`);
+picture = edit(picture, "        let out = CreateStreamOnHGlobal", `        let scaler;
+        let (source, w, h) = if let Some(max) = limit.filter(|max| *max < w.max(h)) {
+            let scale = |n: u32| ((n as u64 * max as u64 / w.max(h) as u64) as u32).max(1);
+            let (w, h) = (scale(w), scale(h));
+            scaler = f.CreateBitmapScaler()?;
+            scaler.Initialize(&frame, w, h, WICBitmapInterpolationModeFant)?;
+            (&*scaler, w, h)
+        } else {
+            (&*frame, w, h)
+        };
+        let out = CreateStreamOnHGlobal`);
+picture = edit(picture, "fe.WriteSource(&frame,", "fe.WriteSource(source,");
 save("clipboard", picture);
 let shell = edit(native("shell"), /\/\/\/ This user's Desktop[\s\S]*?unsafe fn hdrop_paths/, "unsafe fn hdrop_paths");
 shell = edit(shell, /\/\/\/ Files and folders copied in Explorer \(Ctrl[\s\S]*?\/\/\/ Why/, "/// Why");

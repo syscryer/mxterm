@@ -28,6 +28,7 @@ import {
   Loader2,
   LockKeyhole,
   Monitor,
+  MonitorPlay,
   Moon,
   Palette,
   PanelLeft,
@@ -138,6 +139,9 @@ import type {
   LocalTerminalSettings,
 } from "../terminal/localTerminalTypes";
 import { LocalTerminalIcon } from "../terminal/LocalTerminalIcons";
+import { formatError, formatSettingsError } from "./settingsError";
+import { RemoteDesktopSettings } from "./RemoteDesktopSettings";
+import { resolveDesktopPlatform } from "../../shared/tauri/platformCapabilities";
 import { WebDavSyncSettingsSection } from "./WebDavSyncSettingsSection";
 import { ShortcutSettingsSection } from "./ShortcutSettingsSection";
 import {
@@ -204,6 +208,7 @@ const settingsSections: Array<{
   { id: "appearance", get label() { return t("外观", "Appearance"); }, get description() { return t("主题、密度与强调色", "Theme, density and accent"); }, icon: Palette },
   { id: "localTerminal", get label() { return t("终端设置", "Terminal settings"); }, get description() { return t("终端行为与 profile 管理", "Behavior and profiles"); }, icon: HardDrive },
   { id: "terminalTheme", get label() { return t("终端配色", "Terminal colors"); }, get description() { return t("终端 ANSI 主题方案", "ANSI color schemes"); }, icon: Terminal },
+  { id: "remoteDesktop", get label() { return t("远程桌面", "Remote desktop"); }, get description() { return t("UULAN 控制端与本机被控", "UULAN viewer and host"); }, icon: MonitorPlay },
 ];
 
 const credentialKindOptions: Array<{
@@ -270,6 +275,7 @@ export function SettingsView({
 
         <nav className="settings-nav" aria-label={t("设置导航", "Settings navigation")}>
           {settingsSections.map((section) => {
+            if (section.id === "remoteDesktop" && resolveDesktopPlatform() !== "windows") return null;
             const Icon = section.icon;
             return (
               <button
@@ -355,6 +361,7 @@ export function SettingsView({
             onUpdate={onUpdateShortcuts}
           />
         ) : null}
+        {activeSection === "remoteDesktop" && !hidden ? <RemoteDesktopSettings /> : null}
         {activeSection === "terminalTheme" ? (
           <TerminalThemeSettingsSection
             settings={settings.terminalTheme}
@@ -2727,19 +2734,6 @@ function credentialSummary(total: number, passwordCount: number, privateKeyCount
     return t("0 项账号", "No accounts");
   }
   return t("{0} 项 · {1} 密码 · {2} 私钥", "{0} total · {1} password · {2} key", total.toString(), passwordCount.toString(), privateKeyCount.toString());
-}
-
-function formatError(error: unknown) {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-
-  return String(error);
-}
-
-function formatSettingsError(error: unknown, fallback: string) {
-  const message = formatError(error);
-  return message && message !== "[object Object]" ? message : fallback;
 }
 
 function emptyAiProviderDraft(): AiProviderDraft {

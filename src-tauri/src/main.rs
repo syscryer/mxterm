@@ -2,6 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new(mxterm_uulan_host::WORKER))
+    {
+        mxterm_uulan_host::run();
+        return;
+    }
     // GTK and Tao's device event thread both use Xlib. Older libX11 builds
     // require the application to enable locking before the first Xlib call.
     #[cfg(target_os = "linux")]

@@ -19,6 +19,9 @@ import type {
   RdpSessionRevealResult,
   RdpSessionResizeResult,
   UulanConfig,
+  UulanDefaults,
+  UulanFileChange,
+  UulanLocalFiles,
   UulanDevice,
   UulanEstimate,
   VncLaunchPreview,
@@ -454,6 +457,36 @@ export function connectionTest(request: ConnectionRuntimeCredentialRequest) {
 
 export function connectionTestProfile(request: ConnectionProfileInput) {
   return invoke<ConnectionStepResult>("connection_test_profile", { request });
+}
+
+export type UulanHostAction =
+  | { kind: "start"; port: number; password: string; web: boolean }
+  | { kind: "status" | "stop" | "disconnect" | "reveal" | "inspect" };
+
+export interface UulanHostSystem {
+  name: string;
+  addresses: string[];
+}
+
+export interface UulanHostStatus {
+  running: boolean;
+  peer: string | null;
+  port: number | null;
+  web_port: number | null;
+  password?: string;
+  system?: UulanHostSystem;
+}
+
+export function uulanHost(action: UulanHostAction) {
+  return invoke<UulanHostStatus>("uulan_host", { action });
+}
+
+export function uulanDefaults(value: UulanDefaults | null = null) {
+  return invoke<UulanDefaults>("uulan_defaults", { value });
+}
+
+export function uulanLocalFiles(change: UulanFileChange | null = null) {
+  return invoke<UulanLocalFiles>("uulan_local_files", { change });
 }
 
 export function uulanDiscover(host: string | null, port: number, currentHost: string | null = null) {

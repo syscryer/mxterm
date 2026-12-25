@@ -346,6 +346,8 @@ button {
 }
 
 .settings-nav {
+  min-height: 0;
+  overflow-y: auto;
   display: grid;
   gap: 4px;
 }
@@ -1301,6 +1303,7 @@ button {
   background: var(--mx-panel-soft);
 }
 
+.app-shell .settings-action-button.primary-button:not(:disabled),
 .webdav-sync-actions .primary-button {
   border-color: color-mix(in srgb, var(--mx-primary) 82%, var(--mx-line));
   color: var(--mx-panel);
@@ -1308,6 +1311,7 @@ button {
   box-shadow: 0 4px 10px color-mix(in srgb, var(--mx-primary) 20%, transparent);
 }
 
+.app-shell .settings-row-control .settings-action-button.primary-button:hover:not(:disabled),
 .webdav-sync-actions .primary-button:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--mx-primary) 88%, var(--mx-line-strong));
   color: var(--mx-panel);
@@ -1961,6 +1965,64 @@ button {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Keep the checked track distinct from the muted dark-theme button background. */
+.app-shell[data-theme-mode] .remote-desktop-settings .settings-toggle[aria-checked="true"] {
+  background: var(--mx-primary);
+}
+
+.remote-desktop-settings .settings-row-label .settings-path-error {
+  display: block;
+}
+
+.remote-desktop-settings .settings-row-label small {
+  overflow-wrap: anywhere;
+}
+
+.remote-desktop-settings .settings-row-label strong {
+  white-space: normal;
+}
+
+.remote-desktop-settings .settings-panel > p {
+  margin: 12px 14px;
+  font-size: 12px;
+}
+
+.remote-desktop-settings .settings-row-label .host-address {
+  user-select: text;
+  cursor: text;
+  font-family: var(--font-mono);
+  color: var(--mx-text);
+}
+
+.remote-desktop-settings .host-password {
+  width: 176px;
+  font-family: var(--font-mono);
+}
+
+.remote-desktop-settings .host-port {
+  width: 92px;
+}
+
+.settings-cover-preview {
+  width: 88px;
+  height: 50px;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--mx-line);
+  background: var(--mx-panel-soft);
+}
+
+.uulan-overrides {
+  display: grid;
+  gap: 10px 14px;
+  grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+}
+
+.uulan-overrides > label {
+  min-width: 0;
+  align-content: end;
 }
 
 .settings-segmented,
@@ -17289,6 +17351,10 @@ body[data-platform="macos"] .dialog-backdrop {
   max-height: min(760px, calc(100vh - 40px));
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+.connection-dialog:has(.uulan-overrides) {
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
 }
 
 .group-dialog {

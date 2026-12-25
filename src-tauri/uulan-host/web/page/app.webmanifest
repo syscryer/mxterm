@@ -1,0 +1,10 @@
+{
+  "name": "mXterm 网页控制",
+  "short_name": "mXterm",
+  "start_url": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#101216",
+  "theme_color": "#101216",
+  "icons": [{ "src": "icon.png", "sizes": "128x128", "type": "image/png", "purpose": "any" }]
+}

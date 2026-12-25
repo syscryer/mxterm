@@ -17,6 +17,7 @@ To change the language, open **Settings → General → Interface language** (�
 - **Terminals** — Run local shells, SSH, Telnet, and serial sessions in tabs. Split the workspace horizontally, vertically, or into four panes. Customize xterm.js settings and reconnect after a disconnect.
 - **Remote desktops** — Connect over RDP, UULAN or VNC. For VNC, choose embedded noVNC, a separate runner window, or an external viewer.
 - **UULAN on Windows** — Enable remote control on the host, then create a UULAN connection with its address, port (default 47800) and a dedicated password. Multiple sessions share the native RDP tab window. The UULAN toolbar offers display switching, game mode, privacy controls and file transfers. Paste text, images and files into the focused session or copy them back from the host. Press `Ctrl + Alt + Enter` to toggle full screen. **Passwords, video, audio, input, clipboard contents and files travel unencrypted. Use only on a trusted network.**
+- **Temporary Windows host** — Choose Settings → Remote desktop → Host. Start with a temporary password, optionally enable HTTPS browser access, and disconnect the current viewer or stop hosting. Hosting ends when you quit the app. Both hosting and browser access work without a separate UULAN installation.
 - **SFTP** — Browse directories, drag files to upload them, download files, and rename or delete remote items.
 - **Transfer queue** — Track progress, speed, and status. Cancel transfers, retry failures, and clear completed entries.
 - **Remote editing** — Edit text files in Monaco with find and replace, unsaved-change prompts, and conflict checks before saving.
@@ -40,7 +41,7 @@ Intel Macs are currently unsupported. Update the Windows portable ZIP and Linux 
 
 ## Development
 
-Windows is the recommended environment for development and testing. Install Node.js, pnpm, Rust, and the Tauri system dependencies for your platform. From the repository root, run
+Windows is the recommended environment for development and testing. Install Node.js, pnpm, Rust, and the Tauri system dependencies for your platform. For Windows builds, install the browser target first with `rustup target add wasm32-unknown-unknown`. From the repository root, run
 
 ```powershell
 pnpm install

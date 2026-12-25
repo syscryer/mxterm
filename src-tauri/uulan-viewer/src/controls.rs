@@ -27,6 +27,66 @@ fn picture_bytes(path: &std::path::Path) -> Result<Vec<u8>, String> {
     }
     Ok(data)
 }
+fn preview(data: &[u8]) -> Result<Vec<u8>, String> {
+    let _com = ComGuard::init();
+    unsafe { clipboard::wic::sized_png(data, Some(256)) }
+        .map_err(|_| "隐私屏图片无法解码，请换一张图片".to_owned())
+}
+
+pub fn cover_preview() -> Result<Option<Vec<u8>>, String> {
+    let path = picture_path()?;
+    if !path.try_exists().map_err(|e| e.to_string())? {
+        return Ok(None);
+    }
+    preview(&picture_bytes(&path)?).map(Some)
+}
+
+pub fn store_cover(path: Option<&std::path::Path>) -> Result<Option<Vec<u8>>, String> {
+    save_cover(&picture_path()?, path)
+}
+
+fn save_cover(
+    dst: &std::path::Path,
+    path: Option<&std::path::Path>,
+) -> Result<Option<Vec<u8>>, String> {
+    use std::io::Write;
+    let bytes = path.map(picture_bytes).transpose()?;
+    if let Some(data) = &bytes {
+        preview(data)?;
+        let dir = dst.parent().ok_or("无法定位隐私屏目录")?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+        tmp.write_all(data).map_err(|e| e.to_string())?;
+        tmp.persist(dst).map_err(|e| e.to_string())?;
+    } else if dst.try_exists().map_err(|e| e.to_string())? {
+        std::fs::remove_file(dst).map_err(|e| e.to_string())?;
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_cover_does_not_replace_a_valid_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("image.png");
+        let dst = dir.path().join("cover-image");
+        let data = include_bytes!("../../icons/Square310x310Logo.png");
+        std::fs::write(&src, data).unwrap();
+        save_cover(&dst, Some(&src)).unwrap();
+        let png = preview(&std::fs::read(&dst).unwrap()).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!(u32::from_be_bytes(png[16..20].try_into().unwrap()), 256);
+        std::fs::write(&src, &data[..10]).unwrap();
+        assert!(save_cover(&dst, Some(&src)).is_err());
+        assert_eq!(std::fs::read(&dst).unwrap(), data);
+        save_cover(&dst, None).unwrap();
+        assert!(!dst.exists());
+    }
+}
+
 impl Viewer {
     pub fn take_copy(&mut self) -> Option<String> {
         self.link.as_mut()?.copied.take()
@@ -149,18 +209,7 @@ impl Viewer {
     }
 
     pub fn privacy_picture(&self, path: Option<&std::path::Path>) -> Result<(), String> {
-        use std::io::Write;
-        let dst = picture_path()?;
-        let bytes = path.map(picture_bytes).transpose()?;
-        if let Some(data) = &bytes {
-            let dir = dst.parent().ok_or("无法定位隐私屏目录")?;
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-            tmp.write_all(data).map_err(|e| e.to_string())?;
-            tmp.persist(&dst).map_err(|e| e.to_string())?;
-        } else if dst.exists() {
-            std::fs::remove_file(&dst).map_err(|e| e.to_string())?;
-        }
+        let bytes = store_cover(path)?;
         if self.privacy.cover() {
             if let Some(i) = self.input() {
                 i.send_privacy_image(bytes.as_deref())

@@ -55,6 +55,7 @@ pub fn run() {
         .manage(remote_files::RemoteFileManager::default())
         .manage(terminal::manager::TerminalManager::default())
         .manage(rdp::RdpSessionManager::default())
+        .manage(uulan::host::Manager::default())
         .manage(vnc::VncSessionManager::default())
         .manage(tunnels::TunnelManager::default())
         .manage(webdav_sync::WebDavSyncManager::default())
@@ -126,8 +127,11 @@ pub fn run() {
             commands::connection_test_profile,
             commands::rdp_launch_connection,
             commands::uulan_launch_connection,
+            uulan::host::uulan_host,
             uulan::uulan_discover,
             uulan::uulan_estimate,
+            uulan::preferences::uulan_defaults,
+            uulan::preferences::uulan_local_files,
             commands::rdp_preview_launch,
             commands::rdp_test_runner,
             commands::rdp_close_session,
@@ -260,6 +264,12 @@ pub fn run() {
             ai_assistant::ai_chat_tool_answer,
             ai_assistant::ai_command_assess,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                use tauri::Manager as _;
+                app.state::<uulan::host::Manager>().shutdown();
+            }
+        });
 }

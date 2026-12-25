@@ -16,7 +16,8 @@ mXterm 是一个基于 Tauri v2、React 和 Rust 的本地优先、跨平台终�
 - 连接管理：统一管理 SSH、RDP、UULAN、VNC、Telnet 和串口连接，支持分组、最近连接、收藏、搜索、复制配置和快速启动。
 - 终端工作区：支持 SSH、本地 Shell、Telnet 和串口字符会话，以及多标签、横向/纵向/四分屏、xterm.js 渲染、终端配置和断线重连。
 - 远程桌面支持 RDP、UULAN 与 VNC。VNC 可使用内嵌 noVNC、独立 runner 窗口或外部 viewer。
-- Windows 端可在「新增连接」中选择 UULAN，填写已开启允许被控的设备地址、端口（默认 47800）和专用密码。多个连接与原生 RDP 共用一个多标签窗口。UULAN 工具栏支持切换显示器、游戏模式、隐私屏和文件传输。前台粘贴可发送文本、图片和文件，远端复制可回传本机。按 `Ctrl + Alt + Enter` 切换全屏。**密码、画面、声音、输入、剪贴板和文件均未加密，仅限可信网络。** [集成范围和更新说明](src-tauri/uulan-viewer/README.md)
+- Windows 端可在「新增连接」中选择 UULAN，填写已开启允许被控的设备地址、端口（默认 47800）和专用密码。多个连接与原生 RDP 共用一个多标签窗口。UULAN 工具栏支持切换显示器、游戏模式、隐私屏和文件传输。前台粘贴可发送文本、图片和文件，远端复制可回传本机。按 `Ctrl + Alt + Enter` 切换全屏。**密码、画面、声音、输入、剪贴板和文件均未加密，仅限可信网络。** [控制端说明](src-tauri/uulan-viewer/README.md)
+- Windows「设置 → 远程桌面 → 本机被控」支持临时密码、查看与断开连接、可选的 HTTPS 网页控制。默认关闭，退出应用即停止。临时被控和网页控制均由 mXterm 提供，无需另装 UULAN。[被控端说明](src-tauri/uulan-host/README.md)
 - SFTP 文件：远程目录浏览、上传下载、拖拽上传、重命名、删除和目录操作。
 - 传输队列：上传下载进度、速度、状态、取消、失败重试和完成清理。
 - 远程编辑：面向文本文件的 Monaco 编辑器、未保存提示、保存冲突检查和查找替换。
@@ -45,7 +46,7 @@ mXterm 是一个基于 Tauri v2、React 和 Rust 的本地优先、跨平台终�
 
 ## 开发
 
-推荐在 Windows 上开发和验证。需要提前安装 Node.js、pnpm、Rust 和 Tauri 所需系统依赖。
+推荐在 Windows 上开发和验证。需要提前安装 Node.js、pnpm、Rust 和 Tauri 所需系统依赖。Windows 首次构建前运行 `rustup target add wasm32-unknown-unknown`，用于编译内嵌网页控制端。
 
 ```powershell
 pnpm install

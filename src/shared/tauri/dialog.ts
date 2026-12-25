@@ -35,6 +35,15 @@ export async function selectLocalDownloadDirectory() {
   return normalizeSelectedPaths(selected)[0] || null;
 }
 
+export async function selectUulanCoverImage() {
+  const selected = await open({
+    multiple: false,
+    title: t("选择隐私屏图片", "Choose privacy screen image"),
+    filters: [{ name: t("图片", "Images"), extensions: ["png", "jpg", "jpeg", "bmp", "gif", "tif", "tiff"] }],
+  });
+  return normalizeSelectedPaths(selected)[0] || null;
+}
+
 export async function selectAiWorkspaceDirectory() {
   const selected = await open({ directory: true, multiple: false, title: t("选择 AI 工作目录", "Select AI workspace") });
   return normalizeSelectedPaths(selected)[0] || null;

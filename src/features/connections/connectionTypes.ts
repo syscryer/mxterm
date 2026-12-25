@@ -58,20 +58,40 @@ export interface UulanEstimate {
   bitrate_kbps: number;
 }
 
-export interface UulanConfig {
+export interface UulanDefaults {
+  audio: boolean;
+  chroma_444: boolean;
+  clipboard: boolean;
+  swap_ctrl_cmd: boolean;
+  fullscreen: boolean;
+  vsync: boolean;
+  cursor_in_video: boolean;
+  show_stats: boolean;
+  show_toolbar: boolean;
+}
+
+export interface UulanLocalFiles {
+  directory: string;
+  thumbnail: string | null;
+  cover_error: string | null;
+}
+
+export type UulanFileChange = { kind: "directory" | "cover"; path: string } | { kind: "clear_cover" };
+
+type UulanOverrides = { [K in keyof UulanDefaults]?: boolean | null };
+export interface UulanConfig extends UulanOverrides {
   display_id: number;
   resolution: "native" | "r720" | "r1080" | "r1440" | "r1800" | "r1944" | "r2160";
   quality: "smooth" | "high" | "ultra" | "original" | "custom";
   custom_mbps: number;
   hevc: boolean;
   fps: number;
-  audio: boolean;
-  chroma_444: boolean;
   h264: boolean;
 }
 
 export function uulanCodecLabel(config: UulanConfig) {
   const name = config.h264 ? "H.264" : config.hevc ? "HEVC" : t("自动", "Auto");
+  if (config.chroma_444 == null) return name + t("（色彩跟随全局）", " (global color setting)");
   return config.chroma_444 ? `${name} 4:4:4` : name;
 }
 
@@ -87,7 +107,7 @@ export function uulanQualityLabel(quality: UulanConfig["quality"]) {
 
 export const defaultUulanConfig: UulanConfig = {
   display_id: 0, resolution: "native", quality: "ultra", custom_mbps: 80,
-  fps: 60, audio: true, chroma_444: false, h264: false, hevc: false,
+  fps: 60, h264: false, hevc: false,
 };
 
 export type VncRunnerKind = "novnc" | "vncviewer" | "tigervnc" | "realvnc" | "custom";

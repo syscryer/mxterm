@@ -145,6 +145,7 @@ pub(super) unsafe fn shortcut(
 pub(super) struct Surface {
     viewer: Rc<RefCell<Viewer>>,
     overlays: toolbar::Overlays,
+    start_fullscreen: std::cell::Cell<bool>,
 }
 impl Surface {
     pub fn create(parent: HWND, options: Options) -> Result<(HWND, Self), AppError> {
@@ -166,6 +167,7 @@ impl Surface {
                 None,
             )
             .map_err(|e| activex_error("uulan_window_failed", "无法创建 UULAN 画面。", e))?;
+            let start_fullscreen = std::cell::Cell::new(options.video.fullscreen);
             let viewer = match Viewer::new(child.0 as isize, (w as u32, h as u32), options) {
                 Ok(v) => Rc::new(RefCell::new(v)),
                 Err(e) => {
@@ -196,6 +198,7 @@ impl Surface {
                 Self {
                     viewer,
                     overlays: Default::default(),
+                    start_fullscreen,
                 },
             ))
         }
@@ -447,6 +450,16 @@ pub(super) fn poll(hwnd: HWND, state: &mut ActiveXHostWindowState) {
         match status {
             Status::Connecting => continue,
             Status::Ready(ms) => {
+                // Consume once. Never take over the host after reconnect or a background launch.
+                if surface.start_fullscreen.replace(false)
+                    && idx == state.active_index
+                    && state.menu.is_none()
+                    && state.menu_load.is_none()
+                    && !fullscreen(hwnd)
+                    && unsafe { GetForegroundWindow() == hwnd && !IsIconic(hwnd).as_bool() }
+                {
+                    toolbar::post_start_fullscreen(hwnd, s.control_hwnd);
+                }
                 if !s.connection.display_ready() {
                     s.connection.apply(ConnectionEvent::LoginComplete);
                 }
@@ -499,7 +512,8 @@ pub(super) fn retry(hwnd: HWND, s: &mut ActiveXHostSession) -> Result<(), AppErr
     let DesktopClient::Uulan(old) = &s.client else {
         unreachable!()
     };
-    let options = old.viewer.borrow().options().clone();
+    let mut options = old.viewer.borrow().options().clone();
+    options.video.fullscreen = old.start_fullscreen.get();
     let (child, surface) = Surface::create(hwnd, options)?;
     if let Err(e) = tab_surface::present(hwnd, child, s.control_hwnd) {
         unsafe {
@@ -714,14 +728,16 @@ mod tests {
                         password: "test".into(),
                         display_id: 7,
                         video: crate::connections::UulanConfig {
-                            audio: false,
+                            audio: Some(false),
+                            show_stats: Some(false),
+                            chroma_444: Some(false),
                             h264: true,
                             resolution: crate::connections::UulanResolution::R1440,
                             quality: crate::connections::UulanQuality::Custom,
                             custom_mbps: 42,
                             ..Default::default()
                         }
-                        .video(),
+                        .video(&Default::default()),
                     },
                 )
                 .unwrap()

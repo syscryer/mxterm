@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=overlays-content">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>mXterm 网页控制</title>
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="app.webmanifest">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<main id="home">
+  <header>
+    <img src="icon.png" alt="" width="40" height="40">
+    <div><h1>mXterm 网页控制</h1><p id="via" class="dim">正在准备…</p></div>
+  </header>
+  <p id="trouble" class="note bad" role="alert" hidden></p>
+  <section>
+    <div class="title"><h2>设备</h2></div>
+    <div id="devices" class="group"></div>
+    </section>
+  <section>
+    <div class="title"><h2>设置</h2></div>
+    <div id="settings" class="group"></div>
+  </section>
+  <p id="about" class="dim small"></p>
+</main>
+
+<div id="session" hidden>
+  <header id="bar">
+    <div id="tabs" role="tablist"></div>
+    <strong id="host"></strong>
+    <span id="status" class="dim"></span>
+    <div id="tools" role="toolbar"></div>
+  </header>
+  <div id="stage" tabindex="0" aria-label="对方的屏幕">
+    <canvas id="screen"></canvas>
+    <img id="pointer" alt="" hidden>
+  </div>
+  <div id="stats" hidden></div>
+  <button id="edge" title="菜单" aria-label="菜单" hidden><i></i></button>
+  <button id="fab" title="菜单" aria-label="菜单" hidden><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
+  <div id="keyrow" hidden></div>
+  <div id="mouse" hidden></div>
+  <div id="transfers"></div>
+  <div id="curtain" hidden><div class="spin"></div><p id="curtain-text"></p><button id="curtain-stop" class="quiet">取消</button></div>
+  <textarea id="typing" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="输入文字" tabindex="-1"></textarea>
+</div>
+
+<div id="menus"></div>
+<div id="toasts" aria-live="polite"></div>
+<dialog id="password">
+  <form method="dialog">
+    <h2 id="password-title"></h2>
+    <p id="password-why" class="bad" hidden></p>
+    <input id="password-text" type="password" placeholder="密码" autocomplete="off" aria-label="密码">
+    <div class="ends"><button value="no" type="button" id="password-no">取消</button><button value="yes" class="main">连接</button></div>
+  </form>
+</dialog>
+<dialog id="files">
+  <div class="files">
+    <header><button id="files-up" title="上一层">↑</button><strong id="files-where"></strong><label class="check"><input id="files-hidden" type="checkbox">隐藏文件</label><button id="files-close" aria-label="关闭">✕</button></header>
+    <div id="files-list" tabindex="0"></div>
+    <footer><span id="files-picked" class="dim"></span><button id="files-get" class="main" disabled>下载到本机</button></footer>
+  </div>
+</dialog>
+<input id="pick-files" type="file" multiple hidden>
+<input id="pick-folder" type="file" webkitdirectory hidden>
+<input id="pick-picture" type="file" accept="image/*" hidden>
+</body>
+</html>

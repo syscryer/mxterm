@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "build:mcp-sidecar": "cargo build --manifest-path src-tauri/Cargo.toml --release --bin mxterm-mcp",
     "check": "tsc --noEmit",
+    "update:uulan": "node scripts/update-uulan.mjs",
     "check:connection-transfer": "node scripts/check-connection-transfer-source.mjs",
     "check:duplicate-connection": "node scripts/check-duplicate-connection-source.mjs",
     "check:middle-click-tabs": "node scripts/check-middle-click-close-tabs-source.mjs",

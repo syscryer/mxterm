@@ -13,6 +13,7 @@ use std::{
 };
 pub use uulan_core::{config, discovery, session_ui};
 mod controls;
+pub use controls::{cover_preview, store_cover};
 mod transfer;
 pub use transfer::{
     browser_key, choose, dropped, local_paste, receive_image, set_directory, Download, LocalPaste,

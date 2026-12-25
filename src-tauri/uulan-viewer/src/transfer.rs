@@ -46,6 +46,9 @@ pub fn receive_image(window: isize, png: &[u8], expected: u32) -> Result<(), &'s
 }
 
 pub fn set_directory(path: PathBuf) -> Result<(), String> {
+    if !path.is_absolute() {
+        return Err("请选择绝对路径".into());
+    }
     files::check_save_dir(&path).map_err(|e| format!("无法使用此目录：{e}"))?;
     let name = path.to_str().ok_or("目录名无法保存")?;
     config::Config::update(|c| c.save_dir = name.into());

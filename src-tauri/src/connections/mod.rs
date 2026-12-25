@@ -592,9 +592,26 @@ pub struct UulanConfig {
     pub custom_mbps: u32,
     pub hevc: bool,
     pub fps: u16,
-    pub audio: bool,
-    pub chroma_444: bool,
+    // Preserve explicit values in older profiles. Omit inherited switches for older readers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chroma_444: Option<bool>,
     pub h264: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub clipboard: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swap_ctrl_cmd: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fullscreen: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vsync: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor_in_video: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_stats: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_toolbar: Option<bool>,
 }
 
 impl Default for UulanConfig {
@@ -606,8 +623,15 @@ impl Default for UulanConfig {
             custom_mbps: 80,
             hevc: false,
             fps: 60,
-            audio: true,
-            chroma_444: false,
+            audio: None,
+            chroma_444: None,
+            clipboard: None,
+            swap_ctrl_cmd: None,
+            fullscreen: None,
+            vsync: None,
+            cursor_in_video: None,
+            show_stats: None,
+            show_toolbar: None,
             h264: false,
         }
     }

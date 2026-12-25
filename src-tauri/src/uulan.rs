@@ -1,6 +1,8 @@
-//! Public device metadata and local video estimates. Neither operation resolves credentials.
+//! UULAN device discovery, video estimates, local preferences and temporary hosting.
 use crate::{app_error::AppError, connections::UulanConfig};
 use serde::Serialize;
+pub(crate) mod host;
+pub(crate) mod preferences;
 
 #[cfg(windows)]
 mod tailscale;
@@ -34,7 +36,7 @@ pub struct Estimate {
 
 #[cfg(windows)]
 impl UulanConfig {
-    pub fn video(&self) -> mxterm_uulan_viewer::config::Settings {
+    pub fn video(&self, defaults: &preferences::Defaults) -> mxterm_uulan_viewer::config::Settings {
         use crate::connections::{UulanQuality as Q, UulanResolution as R};
         use mxterm_uulan_viewer::config::{CodecPref, Quality, Resolution, Settings};
         Settings {
@@ -63,11 +65,16 @@ impl UulanConfig {
             } else {
                 CodecPref::Auto
             },
-            chroma_444: self.chroma_444,
             regions: true,
-            audio: self.audio,
-            clipboard: true,
-            show_stats: false,
+            audio: self.audio.unwrap_or(defaults.audio),
+            chroma_444: self.chroma_444.unwrap_or(defaults.chroma_444),
+            clipboard: self.clipboard.unwrap_or(defaults.clipboard),
+            swap_ctrl_cmd: self.swap_ctrl_cmd.unwrap_or(defaults.swap_ctrl_cmd),
+            fullscreen: self.fullscreen.unwrap_or(defaults.fullscreen),
+            vsync: self.vsync.unwrap_or(defaults.vsync),
+            cursor_in_video: self.cursor_in_video.unwrap_or(defaults.cursor_in_video),
+            show_stats: self.show_stats.unwrap_or(defaults.show_stats),
+            show_toolbar: self.show_toolbar.unwrap_or(defaults.show_toolbar),
             ..Default::default()
         }
     }
@@ -96,7 +103,7 @@ pub fn uulan_estimate(
     }
     #[cfg(windows)]
     {
-        let settings = config.video();
+        let settings = config.video(&preferences::Defaults::default());
         let native = native
             .filter(|(w, h)| *w > 0 && *h > 0)
             .map(|(w, h)| (w as u32, h as u32));
@@ -368,7 +375,9 @@ mod tests {
         let mut config: UulanConfig =
             serde_json::from_str(r#"{"fps":60,"h264":false,"audio":true,"chroma_444":false}"#)
                 .unwrap();
-        assert_eq!(config, UulanConfig::default());
+        assert_eq!(config.audio, Some(true));
+        assert_eq!(config.chroma_444, Some(false));
+        assert!(!config.video(&preferences::Defaults::default()).chroma_444);
         config.quality = UulanQuality::Original;
         config.resolution = UulanResolution::R2160;
         let estimate = uulan_estimate(config.clone(), Some((1920, 1080))).unwrap();
@@ -388,10 +397,10 @@ mod tests {
         assert!(config.validate().is_err());
         config.custom_mbps = 2;
         config.h264 = true;
-        config.chroma_444 = true;
+        config.chroma_444 = Some(true);
         assert!(config.validate().is_ok());
-        assert!(config.video().regions);
-        let settings = config.video();
+        assert!(config.video(&preferences::Defaults::default()).regions);
+        let settings = config.video(&preferences::Defaults::default());
         assert!(settings.clipboard);
         assert!(settings.chroma_444_with(false));
         assert!(!settings.for_host(Some(1)).chroma_444_with(false));

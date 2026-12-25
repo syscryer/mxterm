@@ -344,6 +344,23 @@ pub(in crate::rdp) fn post(hwnd: HWND, child: HWND, tool: Tool) {
     }
 }
 
+// A delayed startup request must never toggle an already full-screen tab back.
+const START_FULLSCREEN: usize = usize::MAX;
+pub(super) fn post_start_fullscreen(hwnd: HWND, child: HWND) {
+    if unsafe {
+        PostMessageW(
+            Some(hwnd),
+            OPEN,
+            WPARAM(START_FULLSCREEN),
+            LPARAM(child.0 as isize),
+        )
+    }
+    .is_err()
+    {
+        notice(child, "无法自动进入全屏，请按 Ctrl + Alt + Enter");
+    }
+}
+
 pub(super) fn post_action(hwnd: HWND, child: HWND, action: Action) {
     match action {
         Action::OpenMenu => post(hwnd, child, Tool::More),
@@ -359,7 +376,14 @@ pub(super) fn post_action(hwnd: HWND, child: HWND, action: Action) {
 }
 
 pub(in crate::rdp) unsafe fn open(hwnd: HWND, w: WPARAM, l: LPARAM) {
-    let tool = TOOLS.get(w.0).copied();
+    if w.0 == START_FULLSCREEN && (fullscreen(hwnd) || IsIconic(hwnd).as_bool()) {
+        return;
+    }
+    let tool = if w.0 == START_FULLSCREEN {
+        Some(Tool::Fullscreen)
+    } else {
+        TOOLS.get(w.0).copied()
+    };
     let direct = tool
         .and_then(Tool::cmd)
         .or_else(|| Cmd::from_id(w.0 as u32).filter(|cmd| cmd.hotkey().is_some()));

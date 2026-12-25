@@ -1795,19 +1795,7 @@ pub async fn launch_uulan(
     }
     #[cfg(windows)]
     {
-        let dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| {
-                AppError::new(
-                    "uulan_data_dir",
-                    "无法定位 UULAN 设置目录。",
-                    e.to_string(),
-                    true,
-                )
-            })?
-            .join("uulan-viewer");
-        mxterm_uulan_viewer::config::set_config_dir(dir);
+        let defaults = crate::uulan::preferences::load(app)?;
         let (title, options) = {
             let repo = StorageRepository::open_app(app)?;
             let profile = repo
@@ -1841,7 +1829,7 @@ pub async fn launch_uulan(
                     port: profile.port,
                     password,
                     display_id: config.display_id,
-                    video: config.video(),
+                    video: config.video(&defaults),
                 },
             )
         };

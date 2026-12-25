@@ -5,6 +5,7 @@ import { uulanDiscover, uulanEstimate } from "../../shared/tauri/commands";
 import { hasTauriRuntime } from "../../shared/tauri/runtime";
 import { AppSelect } from "../../shared/ui/AppSelect";
 import { SegmentedControl } from "../../shared/ui/SegmentedControl";
+import { uulanLabels, useUulanDefaults, type UulanSwitch } from "./uulanPreferences";
 import { uulanCodecLabel, uulanQualityLabel, type UulanConfig, type UulanDevice, type UulanDisplay, type UulanEstimate } from "./connectionTypes";
 
 function dimensions(display: Pick<UulanDisplay, "width" | "height">) {
@@ -153,6 +154,11 @@ export function UulanVideoSettings({ config, discovery, onChange }: {
   discovery: Discovery;
   onChange: (config: UulanConfig) => void;
 }) {
+  const { defaults, error, retry } = useUulanDefaults();
+  const labels = uulanLabels();
+  const keys = Object.keys(labels) as UulanSwitch[];
+  const enabled = t("开启", "On");
+  const disabled = t("关闭", "Off");
   const patch = (values: Partial<UulanConfig>) => onChange({ ...config, ...values });
   const { displays, notice } = discovery;
   const primary = displays.find(d => d.main || d.id === 0);
@@ -227,18 +233,30 @@ export function UulanVideoSettings({ config, discovery, onChange }: {
             onChange={event => patch({ custom_mbps: event.target.valueAsNumber })} />
         </label>
       )}
-      <div className="connection-dialog-checks">
-        <label>
-          <input type="checkbox" checked={config.chroma_444}
-            onChange={event => patch({ chroma_444: event.target.checked })} />
-          <span>{t("优先 4:4:4 色彩", "Prefer 4:4:4 color")}</span>
-        </label>
-        <label>
-          <input type="checkbox" checked={config.audio} onChange={event => patch({ audio: event.target.checked })} />
-          <span>{t("播放远程声音", "Play remote audio")}</span>
-        </label>
-      </div>
       <VideoEstimate config={config} display={display} />
+      <div className="dialog-section dialog-section-last">
+        <strong className="dialog-section-title">{t("会话偏好", "Session preferences")}</strong>
+        <p className="connection-dialog-note">
+          {t("仅适用于此连接。全局默认值可在「设置 → 远程桌面」修改。", "Overrides apply only to this profile. Change defaults in Settings → Remote desktop.")}
+        </p>
+        {error && <div className="settings-path-error" role="alert">{error} <button type="button"
+          className="settings-action-button" onClick={retry}>{t("重试", "Retry")}</button></div>}
+        <div className="uulan-overrides">
+          {keys.map(key => {
+            const inherit = defaults
+              ? t("跟随全局（{0}）", "Default ({0})", defaults[key] ? enabled : disabled)
+              : t("跟随全局", "Default");
+            return (
+              <label key={key}>
+                <span>{labels[key]}</span>
+                <AppSelect ariaLabel={labels[key]} value={config[key] == null ? "inherit" : config[key] ? "on" : "off"}
+                  options={[{ value: "inherit", label: inherit }, { value: "on", label: enabled }, { value: "off", label: disabled }]}
+                  onChange={value => patch({ [key]: value === "inherit" ? null : value === "on" })} />
+              </label>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

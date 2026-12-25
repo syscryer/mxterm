@@ -1,0 +1,18 @@
+[package]
+name = "mxterm-uulan-web-viewer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]
+uulan-web-viewer = { git = "https://github.com/jizizr/uulan", rev = "fd9233ad09eea9ae3fba33652e0907859bf31f45" }
