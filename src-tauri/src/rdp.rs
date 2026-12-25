@@ -28,6 +28,37 @@ mod connection_state;
 mod tab_menu;
 #[cfg(windows)]
 mod tab_surface;
+#[cfg(windows)]
+mod uulan;
+
+#[cfg(windows)]
+enum DesktopClient {
+    Rdp(HostedActiveXClient),
+    Uulan(uulan::Surface),
+}
+
+#[cfg(windows)]
+impl DesktopClient {
+    fn disconnect(&self) {
+        match self {
+            Self::Rdp(client) => {
+                let _ = disconnect_activex_client(client);
+            }
+            Self::Uulan(surface) => surface.visible(false),
+        }
+    }
+}
+
+#[cfg(windows)]
+enum DesktopLaunch {
+    Rdp(ActiveXRdpConfig),
+    Uulan {
+        id: String,
+        title: String,
+        appearance: Option<NativeRdpAppearance>,
+        options: mxterm_uulan_viewer::Options,
+    },
+}
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct NativeRdpAppearance {
@@ -209,7 +240,7 @@ type HostReply = tokio::sync::oneshot::Sender<Result<HostedRdpSession, AppError>
 enum NativeRdpHostCommand {
     AddSession {
         session_id: String,
-        config: ActiveXRdpConfig,
+        config: DesktopLaunch,
         response: HostReply,
     },
     CloseSession {
@@ -946,6 +977,12 @@ fn build_launch_plan(
     preview: bool,
 ) -> Result<LaunchPlan, AppError> {
     match selected.runner {
+        RdpRunnerKind::Uulan => Err(AppError::new(
+            "rdp_runner_invalid",
+            "UULAN 需要独立的连接配置。",
+            "invalid runner",
+            true,
+        )),
         RdpRunnerKind::MstscActiveX => Ok(LaunchPlan {
             args: Vec::new(),
             rdp_file_content: None,
@@ -1679,12 +1716,16 @@ impl ActiveXRdpConfig {
 #[cfg(windows)]
 fn native_session_window_bounds(
     owner_hwnd: windows::Win32::Foundation::HWND,
-    config: &ActiveXRdpConfig,
+    config: &DesktopLaunch,
     bounds: Option<&RdpEmbeddedBounds>,
 ) -> RdpEmbeddedBounds {
-    let width = config.width.max(640);
+    let (width, height) = match config {
+        DesktopLaunch::Rdp(c) => (c.width, c.height),
+        DesktopLaunch::Uulan { .. } => (1440, 900),
+    };
+    let width = width.max(640);
     let height = rdp_outer_height_for_content_height_dpi(
-        config.height.max(480) as i32,
+        height.max(480) as i32,
         window_dpi_for_window(owner_hwnd),
     ) as u32;
     if let Some(bounds) = bounds {
@@ -1732,11 +1773,119 @@ async fn host_activex_session(
     bounds: Option<&RdpEmbeddedBounds>,
     appearance: Option<NativeRdpAppearance>,
 ) -> Result<HostedRdpSession, AppError> {
+    let mut config = ActiveXRdpConfig::from_resolved(resolved, bounds)?;
+    config.appearance = appearance;
+    host_desktop(app, manager, session_id, DesktopLaunch::Rdp(config), bounds).await
+}
+
+pub async fn launch_uulan(
+    app: &AppHandle,
+    manager: &RdpSessionManager,
+    request: RdpConnectionRequest,
+) -> Result<RdpLaunchResult, AppError> {
+    #[cfg(not(windows))]
+    {
+        let _ = (app, manager, request);
+        Err(AppError::new(
+            "uulan_platform_unsupported",
+            "UULAN 控制端目前仅支持 Windows。",
+            "Windows only",
+            true,
+        ))
+    }
+    #[cfg(windows)]
+    {
+        let dir = app
+            .path()
+            .app_data_dir()
+            .map_err(|e| {
+                AppError::new(
+                    "uulan_data_dir",
+                    "无法定位 UULAN 设置目录。",
+                    e.to_string(),
+                    true,
+                )
+            })?
+            .join("uulan-viewer");
+        mxterm_uulan_viewer::config::set_config_dir(dir);
+        let (title, options) = {
+            let repo = StorageRepository::open_app(app)?;
+            let profile = repo
+                .connection_get(&request.connection_id)?
+                .filter(|c| c.protocol == ConnectionProtocol::Uulan)
+                .ok_or_else(|| {
+                    AppError::new(
+                        "uulan_profile_missing",
+                        "请选择 UULAN 连接。",
+                        "UULAN profile missing",
+                        true,
+                    )
+                })?;
+            let password = repo
+                .resolve_viewer_password(&profile)?
+                .filter(|p| !p.is_empty() && p.len() <= u16::MAX as usize)
+                .ok_or_else(|| {
+                    AppError::new(
+                        "uulan_password_missing",
+                        "请检查 UULAN 连接密码。",
+                        "invalid password",
+                        true,
+                    )
+                })?;
+            let config = profile.uulan.unwrap_or_default();
+            config.validate()?;
+            (
+                profile.name,
+                mxterm_uulan_viewer::Options {
+                    host: profile.host,
+                    port: profile.port,
+                    password,
+                    display_id: config.display_id,
+                    video: config.video(),
+                },
+            )
+        };
+        let session_id = format!("uulan-{}", uuid::Uuid::new_v4());
+        host_desktop(
+            app,
+            manager,
+            session_id.clone(),
+            DesktopLaunch::Uulan {
+                id: request.connection_id.clone(),
+                title,
+                appearance: request.appearance,
+                options,
+            },
+            None,
+        )
+        .await?;
+        Ok(RdpLaunchResult {
+            session_id,
+            connection_id: request.connection_id,
+            launched: true,
+            embedded: false,
+            runner: RdpRunnerKind::Uulan,
+            executable: None,
+            args: vec![],
+            process_id: None,
+            rdp_file_path: None,
+            fallback_reason: None,
+            setup_hint: None,
+        })
+    }
+}
+
+#[cfg(windows)]
+async fn host_desktop(
+    app: &AppHandle,
+    manager: &RdpSessionManager,
+    session_id: String,
+    config: DesktopLaunch,
+    bounds: Option<&RdpEmbeddedBounds>,
+) -> Result<HostedRdpSession, AppError> {
     // Serialize lookup through publication. The host thread never takes this lock.
     let _start = manager.host_start.lock().await;
     let owner = main_window_hwnd(app)?;
-    let mut config = ActiveXRdpConfig::from_resolved(resolved, bounds)?;
-    config.appearance = appearance;
     let bounds = native_session_window_bounds(owner, &config, bounds);
     let owner_hwnd = owner.0 as isize;
 
@@ -2132,7 +2281,7 @@ struct ActiveXHostSession {
     session_id: String,
     title: String,
     control_hwnd: windows::Win32::Foundation::HWND,
-    client: HostedActiveXClient,
+    client: DesktopClient,
     dynamic_resize: bool,
     last_display: Option<RemoteDisplay>,
 }
@@ -2140,6 +2289,7 @@ struct ActiveXHostSession {
 #[cfg(windows)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RdpHostChromeButton {
+    Uulan(mxterm_uulan_viewer::session_ui::Tool),
     Add,
     Minimize,
     Maximize,
@@ -2157,14 +2307,13 @@ fn process_native_host_commands(
         match command {
             NativeRdpHostCommand::AddSession {
                 session_id,
-                mut config,
+                config,
                 response,
             } => {
                 if response.is_closed() {
                     continue;
                 }
-                config.desktop_scale_factor = desktop_scale_factor_for_window(hwnd);
-                let result = add_activex_host_session(hwnd, state, atl, session_id.clone(), config);
+                let result = add_desktop_session(hwnd, state, atl, session_id.clone(), config);
                 let added = result.is_ok();
                 if response.send(result).is_err() {
                     if added {
@@ -2256,56 +2405,99 @@ fn schedule_activex_login_resize(
 }
 
 #[cfg(windows)]
-fn add_activex_host_session(
+fn add_desktop_session(
     hwnd: windows::Win32::Foundation::HWND,
     state: &mut ActiveXHostWindowState,
     atl: &AtlAxHost,
     session_id: String,
-    mut config: ActiveXRdpConfig,
+    config: DesktopLaunch,
 ) -> Result<HostedRdpSession, AppError> {
     use windows::Win32::UI::WindowsAndMessaging::DestroyWindow;
 
     let (width, height) = rdp_content_size_for_window(hwnd).unwrap_or((800, 600));
-    prepare_activex_config_for_viewport(hwnd, &mut config, width, height);
-    let control = create_configured_activex_control(atl, hwnd, width, height, &config)?;
-    let feedback = (|| {
-        let subscription = connection_events::Subscription::new(&control.client, hwnd)?;
-        let panel = connection_feedback::FeedbackPanel::new(hwnd, config.appearance.clone())?;
-        Ok::<_, windows::core::Error>((subscription, panel))
-    })();
-    let (subscription, feedback) = match feedback {
-        Ok(feedback) => feedback,
-        Err(error) => {
+    let (mut session, control_name) = match config {
+        DesktopLaunch::Rdp(mut config) => {
+            prepare_activex_config_for_viewport(hwnd, &mut config, width, height);
+            let control = create_configured_activex_control(atl, hwnd, width, height, &config)?;
+            let feedback = (|| {
+                let subscription = connection_events::Subscription::new(&control.client, hwnd)?;
+                let panel =
+                    connection_feedback::FeedbackPanel::new(hwnd, config.appearance.clone())?;
+                Ok::<_, windows::core::Error>((subscription, panel))
+            })();
+            let (subscription, feedback) = match feedback {
+                Ok(feedback) => feedback,
+                Err(error) => {
+                    unsafe {
+                        let _ = DestroyWindow(control.hwnd);
+                    }
+                    return Err(activex_error(
+                        "rdp_connection_feedback_failed",
+                        "无法监听远程桌面连接状态。",
+                        error,
+                    ));
+                }
+            };
+            install_activex_resize_subclasses(control.hwnd, hwnd);
+            let session = ActiveXHostSession {
+                subscription: Some(subscription),
+                feedback,
+                connection: connection_state::ConnectionState::new(),
+                session_id: session_id.clone(),
+                title: rdp_tab_title(&config),
+                connection_id: config.connection_id.clone(),
+                control_hwnd: control.hwnd,
+                client: DesktopClient::Rdp(control.client.clone()),
+                dynamic_resize: config.dynamic_resize,
+                last_display: None,
+            };
+            (session, control.name)
+        }
+        DesktopLaunch::Uulan {
+            id,
+            title,
+            appearance,
+            options,
+        } => {
+            let feedback = connection_feedback::FeedbackPanel::new(hwnd, appearance)
+                .map_err(|e| activex_error("uulan_feedback_failed", "无法创建连接状态面板。", e))?;
+            let (control_hwnd, surface) = uulan::Surface::create(hwnd, options)?;
             unsafe {
-                let _ = DestroyWindow(control.hwnd);
+                windows::Win32::UI::WindowsAndMessaging::SetTimer(
+                    Some(hwnd),
+                    uulan::TIMER,
+                    80,
+                    None,
+                );
             }
-            return Err(activex_error(
-                "rdp_connection_feedback_failed",
-                "无法监听远程桌面连接状态。",
-                error,
-            ));
+            (
+                ActiveXHostSession {
+                    subscription: None,
+                    feedback,
+                    connection: connection_state::ConnectionState::viewer(),
+                    session_id: session_id.clone(),
+                    title: format!("UULAN · {title}"),
+                    connection_id: id,
+                    control_hwnd,
+                    client: DesktopClient::Uulan(surface),
+                    dynamic_resize: false,
+                    last_display: None,
+                },
+                "UULAN",
+            )
         }
     };
-    install_activex_resize_subclasses(control.hwnd, hwnd);
-    let mut session = ActiveXHostSession {
-        subscription: Some(subscription),
-        feedback,
-        connection: connection_state::ConnectionState::new(),
-        session_id: session_id.clone(),
-        title: rdp_tab_title(&config),
-        connection_id: config.connection_id.clone(),
-        control_hwnd: control.hwnd,
-        client: control.client.clone(),
-        dynamic_resize: config.dynamic_resize,
-        last_display: None,
-    };
     // Publish the tab on its owner thread, before any close event or launch reply.
-    let connected = connect_activex_client(&session.client).and_then(|_| {
+    let connected = match &session.client {
+        DesktopClient::Rdp(client) => connect_activex_client(client),
+        DesktopClient::Uulan(_) => Ok(()),
+    }
+    .and_then(|_| {
         state.app.state::<RdpSessionManager>().insert(
             session_id.clone(),
             ManagedRdpSession {
                 hwnd: hwnd.0 as isize,
-                session_hwnd: Some(control.hwnd.0 as isize),
+                session_hwnd: Some(session.control_hwnd.0 as isize),
                 parent_hwnd: None,
                 process_id: None,
                 cleanup_path: None,
@@ -2316,10 +2508,10 @@ fn add_activex_host_session(
     if let Err(error) = connected {
         session.subscription.take();
         unsafe {
-            remove_activex_resize_subclasses(control.hwnd);
-            let _ = DestroyWindow(control.hwnd);
+            remove_activex_resize_subclasses(session.control_hwnd);
+            let _ = DestroyWindow(session.control_hwnd);
         }
-        return Err(with_activex_control_context(control.name, "connect", error));
+        return Err(with_activex_control_context(control_name, "connect", error));
     }
 
     let index = state.sessions.len();
@@ -2367,6 +2559,9 @@ fn close_activex_host_session(
         };
         activate_activex_tab(hwnd, state, next);
     }
+    if index == state.active_index {
+        uulan::restore(hwnd);
+    }
     let mut session = state.sessions.remove(index);
     if index < state.first_visible_tab {
         state.first_visible_tab -= 1;
@@ -2383,7 +2578,7 @@ fn close_activex_host_session(
     }
     sync_native_tab_range(hwnd, state);
     session.subscription.take();
-    let _ = disconnect_activex_client(&session.client);
+    session.client.disconnect();
     unsafe {
         remove_activex_resize_subclasses(session.control_hwnd);
         let _ = DestroyWindow(session.control_hwnd);
@@ -2449,6 +2644,9 @@ fn select_activex_tab(
     state: &mut ActiveXHostWindowState,
     index: usize,
 ) -> windows::core::Result<()> {
+    if index != state.active_index {
+        uulan::restore(hwnd);
+    }
     let previous = state.sessions[state.active_index].control_hwnd;
     let target = state.sessions[index].control_hwnd;
     tab_surface::present(hwnd, target, previous)?;
@@ -2463,6 +2661,7 @@ fn select_activex_tab(
         configure_native_host_frame(hwnd, Some(line));
     }
     state.active_index = index;
+    uulan::visibility(hwnd, state);
     sync_native_tab_range(hwnd, state);
     arm_latency_timer(hwnd, state);
     install_activex_resize_subclasses(target, hwnd);
@@ -2668,17 +2867,24 @@ fn retry_activex_connection(
     ) {
         return;
     }
+    let DesktopClient::Rdp(client) = &session.client else {
+        if let Err(error) = uulan::retry(hwnd, session) {
+            session.connection.phase = connection_state::Phase::Stopped(error.message);
+        }
+        emit_native_phase(&state.app, session);
+        uulan::visibility(hwnd, state);
+        refresh_activex_connection_feedback(hwnd, state);
+        return;
+    };
     // A new subscription discards events queued by the previous attempt before reconnecting.
     session.subscription.take();
     let result = (|| {
-        session.subscription = Some(
-            connection_events::Subscription::new(&session.client, hwnd).map_err(|error| {
-                activex_error("rdp_event_subscribe_failed", "无法监听连接状态。", error)
-            })?,
-        );
+        session.subscription = Some(connection_events::Subscription::new(client, hwnd).map_err(
+            |error| activex_error("rdp_event_subscribe_failed", "无法监听连接状态。", error),
+        )?);
         session.connection = connection_state::ConnectionState::new();
         session.last_display = None;
-        connect_activex_client(&session.client)
+        connect_activex_client(client)
     })();
     if let Err(error) = result {
         eprintln!("[rdp] reconnect failed: {}", error.raw_message);
@@ -2729,7 +2935,7 @@ fn run_activex_host(
     owner_hwnd: isize,
     bounds: RdpEmbeddedBounds,
     session_id: String,
-    mut config: ActiveXRdpConfig,
+    config: DesktopLaunch,
     command_rx: Receiver<NativeRdpHostCommand>,
     started: &mut Option<HostReply>,
 ) -> Result<(), AppError> {
@@ -2803,7 +3009,13 @@ fn run_activex_host(
         } else {
             initial_bounds.y
         };
-        let title = to_wide_null(&config.title);
+        let (title, appearance) = match &config {
+            DesktopLaunch::Rdp(c) => (&c.title, &c.appearance),
+            DesktopLaunch::Uulan {
+                title, appearance, ..
+            } => (title, appearance),
+        };
+        let title = to_wide_null(title);
         // 保留完整 WS_OVERLAPPEDWINDOW：所有标准窗口 bit 齐全，最小化/恢复/最大化/任务栏
         // 生命周期与「带系统标题栏的普通窗口」完全一致（该配置下 MSTSC ActiveX 恢复不冻结）。
         // 系统标题栏由 WM_NCCALCSIZE 视觉隐藏，
@@ -2834,14 +3046,13 @@ fn run_activex_host(
                 true,
             )
         })?;
-        configure_native_host_frame(hwnd, config.appearance.as_ref().map(|a| a.line));
+        configure_native_host_frame(hwnd, appearance.as_ref().map(|a| a.line));
         if persisted_state
             .as_ref()
             .is_some_and(|state| state.maximized)
         {
             toggle_native_host_maximize(hwnd);
         }
-        config.desktop_scale_factor = desktop_scale_factor_for_window(hwnd);
         let resize_grips = create_native_host_resize_grips(hwnd);
 
         let mut state = Box::new(ActiveXHostWindowState {
@@ -2869,26 +3080,21 @@ fn run_activex_host(
             );
         }
 
-        let hosted = match add_activex_host_session(
-            hwnd,
-            state.as_mut(),
-            &atl,
-            session_id.clone(),
-            config,
-        ) {
-            Ok(hosted) => hosted,
-            Err(error) => {
-                unsafe {
-                    SetWindowLongPtrW(
-                        hwnd,
-                        windows::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
-                        0,
-                    );
-                    let _ = DestroyWindow(hwnd);
+        let hosted =
+            match add_desktop_session(hwnd, state.as_mut(), &atl, session_id.clone(), config) {
+                Ok(hosted) => hosted,
+                Err(error) => {
+                    unsafe {
+                        SetWindowLongPtrW(
+                            hwnd,
+                            windows::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
+                            0,
+                        );
+                        let _ = DestroyWindow(hwnd);
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
-        };
+            };
         let reply = started.take().expect("initial host reply");
         if reply
             .send(Ok(HostedRdpSession {
@@ -2918,7 +3124,24 @@ fn run_activex_host(
                 windows::Win32::Foundation::LPARAM((&atl as *const AtlAxHost) as isize),
             );
             let mut message = windows::Win32::UI::WindowsAndMessaging::MSG::default();
+            let mut fullscreen_key = false;
             while GetMessageW(&mut message, None, 0, 0).as_bool() {
+                if mxterm_uulan_viewer::browser_key(
+                    message.hwnd.0 as isize,
+                    message.message,
+                    message.wParam.0,
+                    message.lParam.0,
+                ) {
+                    continue;
+                }
+                if uulan::shortcut(
+                    hwnd,
+                    state.sessions.get(state.active_index),
+                    &message,
+                    &mut fullscreen_key,
+                ) {
+                    continue;
+                }
                 if state
                     .sessions
                     .get(state.active_index)
@@ -2938,7 +3161,7 @@ fn run_activex_host(
                 .collect::<Vec<_>>();
             for session in &mut state.sessions {
                 session.subscription.take();
-                let _ = disconnect_activex_client(&session.client);
+                session.client.disconnect();
                 let _ = DestroyWindow(session.control_hwnd);
             }
             for session_id in closing_session_ids {
@@ -2974,6 +3197,10 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
     };
 
+    if message == uulan::toolbar::OPEN {
+        uulan::toolbar::open(hwnd, wparam, lparam);
+        return windows::Win32::Foundation::LRESULT(0);
+    }
     if message == tab_menu::READY {
         show_native_tab_menu(hwnd);
         return windows::Win32::Foundation::LRESULT(0);
@@ -3010,6 +3237,9 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         }
         return windows::Win32::Foundation::LRESULT(0);
     } else if message == WM_NCCALCSIZE {
+        if uulan::fullscreen(hwnd) {
+            return windows::Win32::Foundation::LRESULT(0);
+        }
         // 先让系统按标准 WS_OVERLAPPEDWINDOW 计算非客户区（正确处理最大化、多显示器、
         // 任务栏避让以及最小化→恢复的生命周期），再把客户区顶部复位到窗口顶部，
         // 仅在视觉上抹掉系统标题栏，保留左/右/下的标准 resize 细边框。
@@ -3055,6 +3285,7 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
     } else if message == WM_SIZE || message == WM_DPICHANGED {
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
+            uulan::visibility(hwnd, &*state);
             if message == WM_DPICHANGED || wparam.0 != SIZE_MINIMIZED as usize {
                 refresh_activex_host_window_after_restore(hwnd, &mut *state);
             }
@@ -3134,6 +3365,14 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
             }
         }
         return windows::Win32::Foundation::LRESULT(0);
+    } else if message == WM_TIMER && wparam.0 == uulan::TIMER {
+        if let Some(state) =
+            (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState).as_mut()
+        {
+            uulan::visibility(hwnd, state);
+            uulan::poll(hwnd, state);
+        }
+        return windows::Win32::Foundation::LRESULT(0);
     } else if message == WM_TIMER && wparam.0 == MX_RDP_LATENCY_TIMER_ID {
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const ActiveXHostWindowState;
         if let Some(state) = state.as_ref() {
@@ -3172,6 +3411,7 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
             return windows::Win32::Foundation::LRESULT(0);
         }
     } else if message == windows::Win32::UI::WindowsAndMessaging::WM_CLOSE {
+        uulan::restore(hwnd);
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
             for session in &mut (*state).sessions {
@@ -4255,7 +4495,10 @@ fn sync_activex_session_display(
         return;
     }
 
-    let result = match &session.client {
+    let DesktopClient::Rdp(client) = &session.client else {
+        return;
+    };
+    let result = match client {
         HostedActiveXClient::Modern(client) => {
             unsafe { client.UpdateSessionDisplaySettings(width, height) }.map_err(|error| {
                 AppError::new(
@@ -4378,6 +4621,9 @@ fn rdp_titlebar_height_for_window(hwnd: windows::Win32::Foundation::HWND) -> i32
 
 #[cfg(windows)]
 fn rdp_chrome_height_for_window(hwnd: windows::Win32::Foundation::HWND) -> i32 {
+    if uulan::fullscreen(hwnd) {
+        return 0;
+    }
     scale_dip_value(MX_RDP_CHROME_HEIGHT_DIP, window_dpi_for_window(hwnd))
 }
 
@@ -4498,7 +4744,7 @@ fn update_native_host_title(
     let title = state
         .sessions
         .get(state.active_index)
-        .map(|session| format!("MXterm RDP - {}", session.title))
+        .map(|session| format!("mXterm · {}", session.title))
         .unwrap_or_else(|| "MXterm RDP".to_string());
     let wide = to_wide_null(&title);
     unsafe {
@@ -4586,6 +4832,18 @@ fn native_host_button_rects(
 
 #[cfg(windows)]
 fn saved_native_tab(profile: ConnectionProfile) -> Option<tab_menu::Entry> {
+    if profile.protocol == ConnectionProtocol::Uulan {
+        let name = profile.group.filter(|s| !s.is_empty()).map_or_else(
+            || profile.name.clone(),
+            |g| format!("{g} / {}", profile.name),
+        );
+        return Some(tab_menu::Entry {
+            id: Some(profile.id),
+            label: format!("UULAN · {name}"),
+            open: false,
+            icon: Some(tab_menu::DesktopIcon::Uulan),
+        });
+    }
     if profile.protocol != ConnectionProtocol::Rdp {
         return None;
     }
@@ -4608,6 +4866,7 @@ fn saved_native_tab(profile: ConnectionProfile) -> Option<tab_menu::Entry> {
         id: Some(profile.id),
         label,
         open: false,
+        icon: Some(tab_menu::DesktopIcon::Rdp),
     })
 }
 
@@ -4682,10 +4941,16 @@ unsafe fn show_native_tab_menu(hwnd: windows::Win32::Foundation::HWND) {
     let anchor = native_host_tabs(hwnd, width, state).add;
     tab_menu::mark_open(
         &mut entries,
-        state
-            .sessions
-            .iter()
-            .map(|session| (session.connection_id.as_str(), session.title.as_str())),
+        state.sessions.iter().map(|session| {
+            let icon = match &session.client {
+                DesktopClient::Rdp(_) => tab_menu::DesktopIcon::Rdp,
+                DesktopClient::Uulan(_) => tab_menu::DesktopIcon::Uulan,
+            };
+            (
+                session.connection_id.as_str(),
+                (session.title.as_str(), icon),
+            )
+        }),
     );
     let menu = match tab_menu::Menu::new(
         entries,
@@ -4700,8 +4965,9 @@ unsafe fn show_native_tab_menu(hwnd: windows::Win32::Foundation::HWND) {
     };
     // TrackPopupMenu dispatches nested host messages. Never retain a state borrow across it.
     let handle = menu.handle;
+    let width_dip = menu.width_dip();
     state.menu = Some(menu);
-    let selected = tab_menu::track(hwnd, handle, anchor);
+    let selected = tab_menu::track(hwnd, handle, anchor, width_dip);
     if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != ptr as isize {
         return;
     }
@@ -4743,9 +5009,10 @@ fn native_host_tabs(
     client_width: i32,
     state: &ActiveXHostWindowState,
 ) -> tab_menu::Layout {
+    let dpi = window_dpi_for_window(hwnd);
     tab_menu::layout(
-        client_width,
-        window_dpi_for_window(hwnd),
+        client_width - uulan::toolbar::reserved(state, client_width, dpi),
+        dpi,
         state.sessions.len(),
         state.active_index,
         state.first_visible_tab,
@@ -4772,7 +5039,8 @@ fn native_host_button_for_point(
     if point_in_rect(point, &native_host_tabs(hwnd, client_width, state).add) {
         return Some(RdpHostChromeButton::Add);
     }
-    None
+    uulan::toolbar::hit(state, client_width, window_dpi_for_window(hwnd), point)
+        .map(RdpHostChromeButton::Uulan)
 }
 
 #[cfg(windows)]
@@ -4933,6 +5201,11 @@ fn handle_native_host_left_button_up(
         if hovered == Some(button) {
             match button {
                 RdpHostChromeButton::Add => load_native_tab_menu(hwnd, state),
+                RdpHostChromeButton::Uulan(tool) => {
+                    if let Some(s) = state.sessions.get(state.active_index) {
+                        uulan::toolbar::post(hwnd, s.control_hwnd, tool);
+                    }
+                }
                 RdpHostChromeButton::Minimize => unsafe {
                     let _ = ShowWindow(hwnd, SW_MINIMIZE);
                 },
@@ -5154,7 +5427,7 @@ fn layout_native_host_resize_grips(
         SWP_SHOWWINDOW, SW_HIDE,
     };
 
-    if unsafe { IsZoomed(hwnd).as_bool() } {
+    if uulan::fullscreen(hwnd) || unsafe { IsZoomed(hwnd).as_bool() } {
         for grip in grips {
             unsafe {
                 let _ = ShowWindow(grip.hwnd, SW_HIDE);
@@ -5466,7 +5739,7 @@ fn resize_hit_test_native_host(
         HTTOPRIGHT,
     };
 
-    if unsafe { IsZoomed(hwnd).as_bool() } {
+    if uulan::fullscreen(hwnd) || unsafe { IsZoomed(hwnd).as_bool() } {
         return LRESULT(0);
     }
     let Some(point) = screen_lparam_to_client_point(hwnd, lparam) else {
@@ -5554,23 +5827,34 @@ fn paint_native_host_window(
     hwnd: windows::Win32::Foundation::HWND,
     state: &ActiveXHostWindowState,
 ) {
+    use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
+    let mut ps = PAINTSTRUCT::default();
+    unsafe {
+        let hdc = BeginPaint(hwnd, &mut ps);
+        draw_native_host_window(hwnd, state, hdc, &ps);
+        let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+#[cfg(windows)]
+fn draw_native_host_window(
+    hwnd: windows::Win32::Foundation::HWND,
+    state: &ActiveXHostWindowState,
+    hdc: windows::Win32::Graphics::Gdi::HDC,
+    ps: &windows::Win32::Graphics::Gdi::PAINTSTRUCT,
+) {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
-        BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, EndPaint, FillRect,
-        GetStockObject, LineTo, MoveToEx, SelectObject, SetBkMode, CLEARTYPE_QUALITY,
-        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_GUI_FONT, DEFAULT_PITCH, FF_DONTCARE,
-        FW_MEDIUM, HGDIOBJ, OUT_DEFAULT_PRECIS, PAINTSTRUCT, PS_SOLID, TRANSPARENT,
+        CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, FillRect, GetStockObject, LineTo,
+        MoveToEx, SelectObject, SetBkMode, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
+        DEFAULT_GUI_FONT, DEFAULT_PITCH, FF_DONTCARE, FW_MEDIUM, HGDIOBJ, OUT_DEFAULT_PRECIS,
+        PS_SOLID, TRANSPARENT,
     };
 
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
     let mut client = RECT::default();
     if unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut client) }.is_err()
     {
-        unsafe {
-            let _ = EndPaint(hwnd, &ps);
-        }
         return;
     }
 
@@ -5661,6 +5945,7 @@ fn paint_native_host_window(
     }
     if ps.rcPaint.left < latency.left {
         draw_native_host_tabs(hdc, hwnd, state, dpi, colors);
+        uulan::toolbar::paint(hdc, state, width, dpi, colors);
     }
 
     unsafe {
@@ -5674,7 +5959,6 @@ fn paint_native_host_window(
         if !font.is_invalid() {
             let _ = DeleteObject(HGDIOBJ::from(font));
         }
-        let _ = EndPaint(hwnd, &ps);
     }
 }
 
@@ -5788,6 +6072,7 @@ fn draw_native_host_button_glyph(
 
     unsafe {
         match button {
+            RdpHostChromeButton::Uulan(_) => {}
             RdpHostChromeButton::Add => {
                 let arm = scale_dip_value(6, dpi);
                 let _ = MoveToEx(hdc, center_x - arm, center_y, None);
@@ -5905,7 +6190,12 @@ fn draw_native_host_tabs(
         return;
     };
     let layout = native_host_tabs(hwnd, client_width, state);
-    let busy = state.menu_load.is_some() || state.menu.is_some();
+    let busy = state.menu_load.is_some()
+        || (state.menu.is_some()
+            && !matches!(
+                state.chrome_pressed_button,
+                Some(RdpHostChromeButton::Uulan(_))
+            ));
     draw_native_host_button(
         hdc,
         RdpHostChromeButton::Add,
@@ -6425,6 +6715,7 @@ mod tests {
             advanced: ConnectionAdvancedConfig::default(),
             rdp: None,
             vnc: None,
+            uulan: None,
             telnet: None,
             serial: None,
             notes: None,
@@ -6451,6 +6742,11 @@ mod tests {
         let item = super::saved_native_tab(profile.clone()).unwrap();
         assert_eq!(item.id.as_deref(), Some("rdp-1"));
         assert_eq!(item.label, "Demo / RDP 1");
+        assert_eq!(item.icon, Some(super::tab_menu::DesktopIcon::Rdp));
+        profile.protocol = ConnectionProtocol::Uulan;
+        let item = super::saved_native_tab(profile.clone()).unwrap();
+        assert_eq!(item.label, "UULAN · Demo / RDP 1");
+        assert_eq!(item.icon, Some(super::tab_menu::DesktopIcon::Uulan));
         profile.protocol = ConnectionProtocol::Ssh;
         assert!(super::saved_native_tab(profile.clone()).is_none());
         profile.protocol = ConnectionProtocol::Rdp;

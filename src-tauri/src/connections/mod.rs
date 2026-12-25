@@ -45,6 +45,7 @@ pub enum ConnectionProtocol {
     Ssh,
     Rdp,
     Vnc,
+    Uulan,
     Telnet,
     Serial,
 }
@@ -187,6 +188,7 @@ impl Default for RdpRenderMode {
 pub enum RdpRunnerKind {
     #[serde(rename = "mstsc_activex")]
     MstscActiveX,
+    Uulan,
     Mstsc,
     Freerdp,
     MacosApp,
@@ -559,6 +561,75 @@ impl Default for VncRunnerConfig {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UulanResolution {
+    Native,
+    R720,
+    R1080,
+    R1440,
+    R1800,
+    R1944,
+    R2160,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UulanQuality {
+    Smooth,
+    High,
+    Ultra,
+    Original,
+    Custom,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
+pub struct UulanConfig {
+    pub display_id: u32,
+    pub resolution: UulanResolution,
+    pub quality: UulanQuality,
+    pub custom_mbps: u32,
+    pub hevc: bool,
+    pub fps: u16,
+    pub audio: bool,
+    pub chroma_444: bool,
+    pub h264: bool,
+}
+
+impl Default for UulanConfig {
+    fn default() -> Self {
+        Self {
+            display_id: 0,
+            resolution: UulanResolution::Native,
+            quality: UulanQuality::Ultra,
+            custom_mbps: 80,
+            hevc: false,
+            fps: 60,
+            audio: true,
+            chroma_444: false,
+            h264: false,
+        }
+    }
+}
+
+impl UulanConfig {
+    pub fn validate(&self) -> Result<(), AppError> {
+        if !matches!(self.fps, 30 | 60 | 90 | 120 | 144)
+            || (self.h264 && self.hevc)
+            || !(2..=400).contains(&self.custom_mbps)
+        {
+            return Err(AppError::new(
+                "uulan_video_invalid",
+                "请检查 UULAN 帧率、编码和码率（2–400 Mbit/s）。",
+                "invalid UULAN settings",
+                true,
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct VncConnectionConfig {
     #[serde(default)]
@@ -755,6 +826,8 @@ pub struct ConnectionProfileInput {
     #[serde(default)]
     pub vnc: Option<VncConnectionConfig>,
     #[serde(default)]
+    pub uulan: Option<crate::connections::UulanConfig>,
+    #[serde(default)]
     pub telnet: Option<TelnetConnectionConfig>,
     #[serde(default)]
     pub serial: Option<SerialConnectionConfig>,
@@ -803,6 +876,7 @@ pub struct ValidatedConnectionProfileInput {
     pub advanced: ConnectionAdvancedConfig,
     pub rdp: Option<RdpConnectionConfig>,
     pub vnc: Option<VncConnectionConfig>,
+    pub uulan: Option<crate::connections::UulanConfig>,
     pub telnet: Option<TelnetConnectionConfig>,
     pub serial: Option<SerialConnectionConfig>,
     pub notes: Option<String>,
@@ -843,6 +917,8 @@ pub struct ConnectionProfile {
     pub rdp: Option<RdpConnectionConfig>,
     #[serde(default)]
     pub vnc: Option<VncConnectionConfig>,
+    #[serde(default)]
+    pub uulan: Option<crate::connections::UulanConfig>,
     #[serde(default)]
     pub telnet: Option<TelnetConnectionConfig>,
     #[serde(default)]
@@ -1013,6 +1089,7 @@ impl ConnectionStore {
             advanced: validated.advanced,
             rdp: validated.rdp,
             vnc: validated.vnc,
+            uulan: validated.uulan,
             telnet: validated.telnet,
             serial: validated.serial,
             notes: validated.notes,
@@ -1160,6 +1237,7 @@ pub fn validate_profile_input(
                 ConnectionProtocol::Ssh => "请填写 SSH 主机。",
                 ConnectionProtocol::Rdp => "请填写 RDP 主机。",
                 ConnectionProtocol::Vnc => "请填写 VNC 主机。",
+                ConnectionProtocol::Uulan => "请填写 UULAN 主机。",
                 ConnectionProtocol::Telnet => "请填写 Telnet 主机。",
                 ConnectionProtocol::Serial => "请选择串口。",
             },
@@ -1175,6 +1253,7 @@ pub fn validate_profile_input(
                 ConnectionProtocol::Ssh => "SSH 端口无效。",
                 ConnectionProtocol::Rdp => "RDP 端口无效。",
                 ConnectionProtocol::Vnc => "VNC 端口无效。",
+                ConnectionProtocol::Uulan => "UULAN 端口无效。",
                 ConnectionProtocol::Telnet => "Telnet 端口无效。",
                 ConnectionProtocol::Serial => "串口占位端口无效。",
             },
@@ -1192,13 +1271,14 @@ pub fn validate_profile_input(
     }
 
     let username = input.username.trim().to_string();
-    if username.is_empty() {
+    if username.is_empty() && input.protocol != ConnectionProtocol::Uulan {
         return Err(AppError::new(
             "connection_username_missing",
             match input.protocol {
                 ConnectionProtocol::Ssh => "请填写 SSH 用户名。",
                 ConnectionProtocol::Rdp => "请填写 RDP 用户名。",
                 ConnectionProtocol::Vnc => "请填写 VNC 用户名。",
+                ConnectionProtocol::Uulan => "请填写 UULAN 用户名。",
                 ConnectionProtocol::Telnet => "请填写 Telnet 用户名。",
                 ConnectionProtocol::Serial => "请选择串口。",
             },
@@ -1210,7 +1290,9 @@ pub fn validate_profile_input(
     match input.protocol {
         ConnectionProtocol::Ssh => validate_ssh_profile_input(input, host, username),
         ConnectionProtocol::Rdp => validate_rdp_profile_input(input, host, username),
-        ConnectionProtocol::Vnc => validate_vnc_profile_input(input, host, username),
+        ConnectionProtocol::Vnc | ConnectionProtocol::Uulan => {
+            validate_viewer_profile_input(input, host, username)
+        }
         ConnectionProtocol::Telnet => {
             unreachable!("telnet profile handled before username validation")
         }
@@ -1357,6 +1439,7 @@ fn validate_ssh_profile_input(
         advanced,
         rdp: None,
         vnc: None,
+        uulan: None,
         telnet: None,
         serial: None,
         notes: trim_optional(input.notes.as_ref()),
@@ -1451,23 +1534,50 @@ fn validate_rdp_profile_input(
         advanced: ConnectionAdvancedConfig::default(),
         rdp: Some(rdp),
         vnc: None,
+        uulan: None,
         telnet: None,
         serial: None,
         notes: trim_optional(input.notes.as_ref()),
     })
 }
 
-fn validate_vnc_profile_input(
+fn validate_viewer_profile_input(
     input: &ConnectionProfileInput,
     host: String,
     username: String,
 ) -> Result<ValidatedConnectionProfileInput, AppError> {
+    let uulan = input.protocol == ConnectionProtocol::Uulan;
+    let label = if uulan { "UULAN" } else { "VNC" };
+    if uulan
+        && (input.port > 65533
+            || host.chars().any(|c| c.is_whitespace() || c.is_control())
+            || host.contains(':'))
+    {
+        return Err(AppError::new(
+            "uulan_endpoint_invalid",
+            "请填写 IPv4 地址或主机名，端口范围为 1–65533。",
+            "invalid UULAN host or port",
+            true,
+        ));
+    }
     let host = validate_vnc_line_value(host, "host")?;
     let username = validate_vnc_line_value(username, "username")?;
     let credential_mode = normalize_credential_mode(input);
     let inline_auth_kind = normalize_inline_auth_kind(input);
-    let inline_password = trim_optional(input.inline_password.as_ref())
-        .or_else(|| trim_optional(input.password.as_ref()));
+    let inline_password = if uulan {
+        input.inline_password.clone().filter(|v| !v.is_empty())
+    } else {
+        trim_optional(input.inline_password.as_ref())
+            .or_else(|| trim_optional(input.password.as_ref()))
+    };
+    if uulan && credential_mode == ConnectionCredentialMode::Prompt {
+        return Err(AppError::new(
+            "connection_password_missing",
+            "请为 UULAN 指定密码或密码凭据。",
+            "password required",
+            true,
+        ));
+    }
     let inline_password_touched = input.inline_password_touched || inline_password.is_some();
     let credential_id = trim_optional(input.credential_id.as_ref());
     let existing_profile_id = trim_optional(input.id.as_ref())
@@ -1478,7 +1588,7 @@ fn validate_vnc_profile_input(
                 let Some(credential_id) = credential_id else {
                     return Err(AppError::new(
                         "connection_credential_missing",
-                        "请选择保存的 VNC 密码凭据。",
+                        &format!("请选择保存的 {label} 密码凭据。"),
                         "credential_id is empty",
                         true,
                     ));
@@ -1489,8 +1599,12 @@ fn validate_vnc_profile_input(
                 let auth_kind = inline_auth_kind.unwrap_or(ConnectionAuthKind::Password);
                 if auth_kind != ConnectionAuthKind::Password {
                     return Err(AppError::new(
-                        "vnc_credential_kind_unsupported",
-                        "VNC 内置凭据仅支持密码。",
+                        if uulan {
+                            "uulan_credential_kind_unsupported"
+                        } else {
+                            "vnc_credential_kind_unsupported"
+                        },
+                        &format!("{label} 内置凭据仅支持密码。"),
                         format!("inline_auth_kind={auth_kind:?}"),
                         true,
                     ));
@@ -1500,7 +1614,7 @@ fn validate_vnc_profile_input(
                 {
                     return Err(AppError::new(
                         "connection_password_missing",
-                        "请填写 VNC 密码。",
+                        &format!("请填写 {label} 密码。"),
                         "inline password is empty",
                         true,
                     ));
@@ -1514,23 +1628,42 @@ fn validate_vnc_profile_input(
             }
             ConnectionCredentialMode::Prompt => (None, None, None, false),
         };
-    let vnc = validate_vnc_config(input.vnc.clone().unwrap_or_default())?;
+    let (vnc, uulan) = if uulan {
+        let config = input.uulan.clone().unwrap_or_default();
+        config.validate()?;
+        (None, Some(config))
+    } else {
+        (
+            Some(validate_vnc_config(input.vnc.clone().unwrap_or_default())?),
+            None,
+        )
+    };
     let name = input
         .name
         .as_ref()
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
-        .unwrap_or_else(|| format!("{username}@{host}"));
+        .unwrap_or_else(|| {
+            if uulan.is_some() {
+                host.clone()
+            } else {
+                format!("{username}@{host}")
+            }
+        });
 
     Ok(ValidatedConnectionProfileInput {
         id: trim_optional(input.id.as_ref()),
-        protocol: ConnectionProtocol::Vnc,
+        protocol: input.protocol.clone(),
         name,
         group: trim_optional(input.group.as_ref()),
         host,
         port: input.port,
-        username,
+        username: if uulan.is_some() {
+            String::new()
+        } else {
+            username
+        },
         credential_mode,
         credential_id,
         inline_auth_kind,
@@ -1544,7 +1677,8 @@ fn validate_vnc_profile_input(
         jump: ConnectionJumpConfig::default(),
         advanced: ConnectionAdvancedConfig::default(),
         rdp: None,
-        vnc: Some(vnc),
+        vnc,
+        uulan,
         telnet: None,
         serial: None,
         notes: trim_optional(input.notes.as_ref()),
@@ -1586,6 +1720,7 @@ fn validate_telnet_profile_input(
         advanced: ConnectionAdvancedConfig::default(),
         rdp: None,
         vnc: None,
+        uulan: None,
         telnet: Some(telnet),
         serial: None,
         notes: trim_optional(input.notes.as_ref()),
@@ -1645,6 +1780,7 @@ fn validate_serial_profile_input(
         advanced: ConnectionAdvancedConfig::default(),
         rdp: None,
         vnc: None,
+        uulan: None,
         telnet: None,
         serial: Some(serial),
         notes: trim_optional(input.notes.as_ref()),
@@ -2324,6 +2460,7 @@ mod tests {
             advanced: ConnectionAdvancedConfig::default(),
             rdp: None,
             vnc: None,
+            uulan: None,
             telnet: None,
             serial: None,
             notes: None,

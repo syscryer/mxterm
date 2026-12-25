@@ -542,7 +542,7 @@ fn resolve_vnc_connection(
         ));
     }
     let vnc = profile.vnc.clone().unwrap_or_default();
-    let password = repository.resolve_vnc_connection_secret(connection_id)?;
+    let password = repository.resolve_viewer_password(&profile)?;
     Ok(ResolvedVncConnection {
         profile,
         vnc,

@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { Monitor, type LucideIcon } from "lucide-react";
+import { Monitor, MonitorPlay, type LucideIcon } from "lucide-react";
 import {
   siAlibabacloud,
   siAlmalinux,
@@ -37,6 +37,7 @@ export type ConnectionSystemKind =
   | "alinux"
   | "rdp"
   | "vnc"
+  | "uulan"
   | "linux";
 
 interface ConnectionSystemLogoProps {
@@ -86,6 +87,7 @@ const CONNECTION_SYSTEM_ICONS: Record<ConnectionSystemKind, ConnectionSystemIcon
   rocky: { kind: "simple", icon: siRockylinux },
   suse: { kind: "simple", icon: siSuse },
   ubuntu: { kind: "simple", icon: siUbuntu },
+  uulan: { kind: "lucide", icon: MonitorPlay, label: "UULAN" },
   vnc: { kind: "lucide", icon: Monitor, label: "VNC" },
 };
 
@@ -133,6 +135,7 @@ export function inferConnectionSystemKind(connection: ConnectionProfile): Connec
   if (connection.protocol === "rdp") {
     return "rdp";
   }
+  if (connection.protocol === "uulan") return "uulan";
   if (connection.protocol === "vnc") {
     return "vnc";
   }

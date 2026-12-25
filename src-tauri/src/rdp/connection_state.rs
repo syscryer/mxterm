@@ -46,6 +46,7 @@ pub struct ConnectionState {
     pub phase: Phase,
     pub dialog_visible: bool,
     login_revealed: bool,
+    interactive_login: bool,
     rtt: Option<(u32, Instant)>,
     started: Instant,
 }
@@ -56,8 +57,16 @@ impl ConnectionState {
             phase: Phase::Connecting,
             dialog_visible: false,
             login_revealed: false,
+            interactive_login: true,
             rtt: None,
             started: Instant::now(),
+        }
+    }
+
+    pub fn viewer() -> Self {
+        Self {
+            interactive_login: false,
+            ..Self::new()
         }
     }
 
@@ -148,7 +157,9 @@ impl ConnectionState {
     }
 
     pub fn can_show_login(&self) -> bool {
-        self.visible() && matches!(self.phase, Phase::SigningIn | Phase::Reconnecting)
+        self.interactive_login
+            && self.visible()
+            && matches!(self.phase, Phase::SigningIn | Phase::Reconnecting)
     }
 
     pub fn show_login(&mut self) {

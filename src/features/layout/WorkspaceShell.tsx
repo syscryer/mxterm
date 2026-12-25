@@ -92,6 +92,9 @@ import {
   defaultRdpExternalRunnerForPlatform,
   defaultJumpConfig,
   defaultVncConfig,
+  defaultUulanConfig,
+  uulanCodecLabel,
+  uulanQualityLabel,
   formatRdpRunnerKind,
   formatVncRunnerKind,
 } from "../connections/connectionTypes";
@@ -365,6 +368,7 @@ import {
   dockerExecInvalidateConnection,
   rdpCloseSession,
   rdpLaunchConnection,
+  uulanLaunchConnection,
   rdpPreviewLaunch,
   rdpRevealSession,
   rdpResizeEmbeddedSession,
@@ -449,7 +453,7 @@ import type {
   WindowsPtyInfo,
 } from "../terminal/localTerminalTypes";
 
-type RdpConnectionProfile = ConnectionProfile & { protocol: "rdp" };
+type NativeDesktopProfile = ConnectionProfile & { protocol: "rdp" | "uulan" };
 type VncConnectionProfile = ConnectionProfile & { protocol: "vnc" };
 type TelnetConnectionProfile = ConnectionProfile & { protocol: "telnet" };
 type SerialConnectionProfile = ConnectionProfile & { protocol: "serial" };
@@ -6820,7 +6824,7 @@ export function WorkspaceShell() {
   }
 
   function openConnectionSession(connection: ConnectionProfile) {
-    if (isRdpConnection(connection)) {
+    if (isNativeDesktopConnection(connection)) {
       openRdpConnectionSession(connection);
       return;
     }
@@ -6843,7 +6847,7 @@ export function WorkspaceShell() {
   }
 
   function openTerminal(connection: ConnectionProfile) {
-    if (isRdpConnection(connection)) {
+    if (isNativeDesktopConnection(connection)) {
       openRdpConnectionSession(connection);
       return;
     }
@@ -6877,7 +6881,7 @@ export function WorkspaceShell() {
       return;
     }
     const backendSessionId = session.result?.session_id;
-    if (!backendSessionId || session.result?.runner !== "mstsc_activex") {
+    if (!backendSessionId || (session.result?.runner !== "mstsc_activex" && session.result?.runner !== "uulan")) {
       return;
     }
     void rdpRevealSession(backendSessionId).then(({ ok, message }) => {
@@ -6895,6 +6899,7 @@ export function WorkspaceShell() {
     }));
     try {
       if (!hasTauriRuntime()) {
+        if (connection.protocol === "uulan") throw new Error(t("请在 Windows 桌面版打开 UULAN。", "Open UULAN in the Windows desktop app."));
         await wait(160);
         if (rdpSessionExists(sessionId)) {
           updateRdpSession(sessionId, (session) => ({
@@ -6907,9 +6912,11 @@ export function WorkspaceShell() {
       }
       await ensureRdpListeners();
       if (!rdpSessionExists(sessionId)) return;
-      const result = await rdpLaunchConnection(connection.id);
+      const result = connection.protocol === "uulan"
+        ? await uulanLaunchConnection(connection.id)
+        : await rdpLaunchConnection(connection.id);
       backendId = result.session_id;
-      const native = result.runner === "mstsc_activex" && !result.embedded;
+      const native = (result.runner === "mstsc_activex" || result.runner === "uulan") && !result.embedded;
       if (!rdpSessionExists(sessionId)) {
         if (native || result.embedded) {
           await rdpCloseSession(result.session_id);
@@ -7114,7 +7121,7 @@ export function WorkspaceShell() {
       preview: null,
       result: null,
       status: "launching",
-      title: index === 1 ? "RDP" : `RDP ${index.toString()}`,
+      title: connection.protocol === "uulan" ? "UULAN" : index === 1 ? "RDP" : `RDP ${index.toString()}`,
     };
   }
 
@@ -8020,7 +8027,7 @@ export function WorkspaceShell() {
     mode: ConnectionStepMode,
     activate = true,
   ) {
-    if (isRdpConnection(connection)) {
+    if (isNativeDesktopConnection(connection)) {
       openRdpConnectionSession(connection);
       return undefined;
     }
@@ -9302,10 +9309,10 @@ export function WorkspaceShell() {
                   showRdpWorkspace ? "" : "is-hidden"
                 }`}
                 data-workbench-surface="panel"
-                aria-label={t("RDP 会话区", "RDP sessions")}
+                aria-label={t("远程桌面会话区", "Remote desktop sessions")}
                 aria-hidden={!showRdpWorkspace}
               >
-                <nav className="terminal-subtabs rdp-subtabs" aria-label={t("RDP 会话标签", "RDP tabs")}>
+                <nav className="terminal-subtabs rdp-subtabs" aria-label={t("远程桌面会话标签", "Remote desktop tabs")}>
                   <div className="workbench-tab-scroll-list" ref={rdpTabScroll.ref}>
                     {activeRdpSessions.map((session, index) => (
                       <TabContextMenu
@@ -9360,7 +9367,7 @@ export function WorkspaceShell() {
                       </TabContextMenu>
                     ))}
                   </div>
-                  {renderWorkbenchTabScrollControls(rdpTabScroll, t("RDP 会话标签", "RDP tabs"))}
+                  {renderWorkbenchTabScrollControls(rdpTabScroll, t("远程桌面会话标签", "Remote desktop tabs"))}
                   <div className="terminal-subtab-actions">
                     <Tooltip label={rightPaneCollapsed ? t("展开右侧面板", "Show right panel") : t("收起右侧面板", "Hide right panel")}>
                       <button
@@ -9380,7 +9387,7 @@ export function WorkspaceShell() {
                   </div>
                 </nav>
 
-                <section className="rdp-stack" aria-label={t("RDP 会话状态", "RDP status")}>
+                <section className="rdp-stack" aria-label={t("远程桌面会话状态", "Remote desktop status")}>
                   {rdpSessions.map((session) => (
                     <RdpSessionStatusPanel
                       active={showRdpWorkspace && session.id === activeRdpSession?.id}
@@ -10629,6 +10636,25 @@ function RdpSessionToolPanel({
     return (
       <section className="rdp-tool-panel rdp-inspector" aria-label={t("RDP 工具", "RDP tools")}>
         <p className="rdp-tool-note">{t("打开远程桌面后，可在这里查看连接配置。", "Open a remote desktop to view its settings.")}</p>
+      </section>
+    );
+  }
+
+  if (connection.protocol === "uulan") {
+    const settings = { ...defaultUulanConfig, ...connection.uulan };
+    return (
+      <section className="rdp-tool-panel rdp-inspector" aria-label="UULAN">
+        <header className="rdp-tool-head"><strong>{t("连接配置", "Connection settings")}</strong><span>UULAN</span></header>
+        <dl className="rdp-tool-facts">
+          <div><dt>{t("客户端", "Client")}</dt><dd>Direct3D 11</dd></div>
+          <div><dt>{t("切换全屏", "Toggle full screen")}</dt><dd>Ctrl + Alt + Enter</dd></div>
+          <div><dt>{t("显示器", "Display")}</dt><dd>{settings.display_id ? `#${settings.display_id}` : t("主显示器", "Primary display")}</dd></div>
+          <div><dt>{t("分辨率上限", "Resolution limit")}</dt><dd>{settings.resolution === "native" ? t("不限制", "Native") : `${settings.resolution.slice(1)}p`}</dd></div>
+          <div><dt>{t("目标帧率", "Target FPS")}</dt><dd>{settings.fps} FPS</dd></div>
+          <div><dt>{t("画质", "Quality")}</dt><dd>{settings.quality === "custom" ? `${settings.custom_mbps} Mbit/s` : uulanQualityLabel(settings.quality)}</dd></div>
+          <div><dt>{t("视频编码", "Video codec")}</dt><dd>{uulanCodecLabel(settings)}</dd></div>
+        </dl>
+        <p className="rdp-tool-note">{t("UULAN 使用明文传输，仅限可信局域网。", "Unencrypted UULAN session. Trusted LAN only.")}</p>
       </section>
     );
   }
@@ -11898,7 +11924,7 @@ function ConnectionHomeComponent({
                       onClick={() => onConnect(connection)}
                     >
                       <span className="connection-name">{connection.name}</span>
-                      <span className="connection-user">{connection.username}@{connection.host}:{connection.port.toString()}</span>
+                      <span className="connection-user">{formatConnectionAddress(connection)}</span>
                     </button>
                   </span>
                   <span className="remark-cell">
@@ -12426,6 +12452,7 @@ function connectionToInput(connection: ConnectionProfile): ConnectionProfileInpu
     proxy: connection.proxy,
     rdp: connection.rdp || undefined,
     vnc: connection.vnc || undefined,
+    uulan: connection.uulan || undefined,
     remote_os_id: connection.remote_os_id || undefined,
     remote_os_name: connection.remote_os_name || undefined,
     remote_os_version: connection.remote_os_version || undefined,
@@ -12791,7 +12818,7 @@ function isTauriCommandMissingError(error: unknown, commandName: string) {
 }
 
 function formatConnectionAddress(connection: ConnectionProfile) {
-  if ((connection.protocol || "ssh") === "telnet") {
+  if (connection.protocol === "telnet" || connection.protocol === "uulan") {
     return `${connection.host}:${connection.port.toString()}`;
   }
   if ((connection.protocol || "ssh") === "serial") {
@@ -12800,10 +12827,10 @@ function formatConnectionAddress(connection: ConnectionProfile) {
   return `${connection.username}@${connection.host}:${connection.port.toString()}`;
 }
 
-function isRdpConnection(
+function isNativeDesktopConnection(
   connection?: ConnectionProfile | null,
-): connection is RdpConnectionProfile {
-  return (connection?.protocol || "ssh") === "rdp";
+): connection is NativeDesktopProfile {
+  return connection?.protocol === "rdp" || connection?.protocol === "uulan";
 }
 
 function isVncConnection(
@@ -12867,7 +12894,7 @@ function rdpStatusLabel(session: RdpSessionTab) {
     case "native":
       switch (session.phase) {
         case "signing_in": return t("等待登录", "Waiting for sign-in");
-        case "ready": return t("已登录", "Signed in");
+        case "ready": return session.result?.runner === "uulan" ? t("已连接", "Connected") : t("已登录", "Signed in");
         case "reconnecting": return t("正在重连", "Reconnecting");
         case "stopped": return t("连接已停止", "Connection stopped");
         default: return t("正在连接", "Connecting");
@@ -12881,6 +12908,10 @@ function rdpSessionHint(session: RdpSessionTab) {
     return t("请在外部客户端中登录或断开连接。关闭此标签不会关闭客户端。", "Sign in or disconnect in the external client. Closing this tab keeps the client open.");
   }
   if (session.status !== "native") return "";
+  if (session.result?.runner === "uulan") {
+    if (session.phase === "ready") return t("按 Ctrl + Alt + Enter 切换全屏。", "Press Ctrl + Alt + Enter to toggle full screen.");
+    if (session.phase === "connecting") return t("正在等待被控端画面…", "Waiting for the first frame…");
+  }
   switch (session.phase) {
     case "stopped": return t("在远程桌面窗口中查看原因并重试。", "Check the Remote Desktop window and retry.");
     case "signing_in": return t("请在远程桌面窗口中完成登录。", "Sign in in the Remote Desktop window.");

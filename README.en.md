@@ -13,9 +13,10 @@ To change the language, open **Settings → General → Interface language** (�
 
 ## Features
 
-- **Connections** — Organize SSH, RDP, VNC, Telnet, and serial connections into groups. Search, duplicate, or launch saved profiles and revisit favorites and recent connections.
+- **Connections** — Organize SSH, RDP, UULAN, VNC, Telnet, and serial connections into groups. Search, duplicate, or launch saved profiles and revisit favorites and recent connections.
 - **Terminals** — Run local shells, SSH, Telnet, and serial sessions in tabs. Split the workspace horizontally, vertically, or into four panes. Customize xterm.js settings and reconnect after a disconnect.
-- **Remote desktops** — Connect over RDP or VNC. For VNC, choose embedded noVNC, a separate runner window, or an external viewer.
+- **Remote desktops** — Connect over RDP, UULAN or VNC. For VNC, choose embedded noVNC, a separate runner window, or an external viewer.
+- **UULAN on Windows** — Enable remote control on the host, then create a UULAN connection with its address, port (default 47800) and a dedicated password. Multiple sessions share the native RDP tab window. The UULAN toolbar offers display switching, game mode, privacy controls and file transfers. Paste text, images and files into the focused session or copy them back from the host. Press `Ctrl + Alt + Enter` to toggle full screen. **Passwords, video, audio, input, clipboard contents and files travel unencrypted. Use only on a trusted network.**
 - **SFTP** — Browse directories, drag files to upload them, download files, and rename or delete remote items.
 - **Transfer queue** — Track progress, speed, and status. Cancel transfers, retry failures, and clear completed entries.
 - **Remote editing** — Edit text files in Monaco with find and replace, unsaved-change prompts, and conflict checks before saving.

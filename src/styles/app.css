@@ -3890,6 +3890,22 @@ button {
   white-space: nowrap;
 }
 
+.app-select-item:has(.app-select-item-description) {
+  min-height: 48px;
+  align-items: center;
+}
+
+.app-select-item-description {
+  display: block;
+  overflow: hidden;
+  color: var(--mx-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .app-select-item:disabled {
   color: var(--mx-subtle);
   cursor: default;
@@ -15250,11 +15266,6 @@ body.vnc-runner-window-body {
   background: color-mix(in srgb, var(--mx-warning) 10%, var(--mx-panel));
 }
 
-.ai-agent-mode-menu .app-select-item {
-  min-height: 48px;
-  align-items: center;
-}
-
 .ai-agent-mode-menu .app-select-item > span:last-child {
   min-width: 0;
   display: grid;
@@ -15263,14 +15274,9 @@ body.vnc-runner-window-body {
 }
 
 .ai-agent-mode-menu .app-select-item-description {
-  display: block;
-  overflow: hidden;
   color: var(--mx-subtle);
   font-size: 10px;
-  font-weight: 400;
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ai-agent-mode-menu .ai-agent-mode-full-description {
@@ -17622,6 +17628,23 @@ body[data-platform="macos"] .dialog-backdrop {
   display: grid;
   grid-template-columns: 132px minmax(0, 1fr);
   gap: 8px;
+}
+
+.connection-choice-row {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  color: var(--mx-muted);
+  font-size: 12px;
+}
+
+.connection-choice-row .settings-segmented {
+  flex-wrap: wrap;
+}
+
+.connection-choice-row .settings-segmented button {
+  flex: 1 1 0;
 }
 
 .connection-dialog-checks {

@@ -33,6 +33,7 @@ pub mod sync_snapshot;
 mod terminal;
 mod tray;
 mod tunnels;
+mod uulan;
 mod vnc;
 mod webdav;
 mod webdav_sync;
@@ -124,6 +125,9 @@ pub fn run() {
             commands::connection_test,
             commands::connection_test_profile,
             commands::rdp_launch_connection,
+            commands::uulan_launch_connection,
+            uulan::uulan_discover,
+            uulan::uulan_estimate,
             commands::rdp_preview_launch,
             commands::rdp_test_runner,
             commands::rdp_close_session,

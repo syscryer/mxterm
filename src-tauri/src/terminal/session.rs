@@ -2306,6 +2306,7 @@ mod tests {
             advanced: ConnectionAdvancedConfig::default(),
             rdp: None,
             vnc: None,
+            uulan: None,
             telnet: None,
             serial: None,
             notes: None,

@@ -86,6 +86,8 @@ export function formatConnectionAddress(connection: ConnectionProfile) {
   switch (connection.protocol || "ssh") {
     case "rdp":
       return `RDP · ${address}`;
+    case "uulan":
+      return `UULAN · ${connection.host}:${connection.port}`;
     case "vnc":
       return `VNC · ${address}`;
     case "telnet":

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { UulanDevicePicker, UulanVideoSettings, useUulanDevices, validUulanBitrate } from "./UulanSettings";
 import { AppSelect } from "../../shared/ui/AppSelect";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { usernameInputAttributes } from "../../shared/ui/inputAttributes";
@@ -62,6 +63,7 @@ import {
   defaultSerialConfig,
   defaultTelnetConfig,
   defaultVncConfig,
+  defaultUulanConfig,
   defaultRdpExternalRunnerForPlatform,
   formatRdpRunnerKind,
   formatVncRunnerKind,
@@ -114,7 +116,7 @@ interface GroupOption {
   value: string;
 }
 
-type ConnectionDialogTab = "basic" | "proxy" | "rdp" | "vnc" | "advanced";
+type ConnectionDialogTab = "basic" | "proxy" | "rdp" | "vnc" | "uulan" | "advanced";
 type ConnectionTestState = "idle" | "running" | "success" | "error" | "host-key";
 type ConnectionNetworkPathMode = "direct" | "proxy" | "ssh_jump";
 
@@ -156,6 +158,7 @@ const emptyForm: ConnectionProfileInput = {
 const protocolDefaultPorts = {
   ssh: 22,
   rdp: 3389,
+  uulan: 47800,
   vnc: 5900,
   telnet: 23,
   serial: 1,
@@ -168,6 +171,7 @@ const protocolOptions: Array<{
 }> = [
   { icon: Terminal, label: "SSH", value: "ssh" },
   { icon: Monitor, label: "RDP", value: "rdp" },
+  { icon: MonitorPlay, label: "UULAN", value: "uulan" },
   { icon: MonitorPlay, label: "VNC", value: "vnc" },
   { icon: TerminalSquare, label: "Telnet", value: "telnet" },
   { icon: Cable, get label() { return t("串口", "Serial"); }, value: "serial" },
@@ -363,6 +367,9 @@ export function ConnectionDialog({
     [desktopPlatform],
   );
   const protocol = form.protocol || "ssh";
+  const isUulan = protocol === "uulan";
+  const uulan = form.uulan ?? defaultUulanConfig;
+  const discovery = useUulanDevices(open && isUulan, isUulan ? form.host : "", isUulan ? form.port : 0);
   const isRdp = protocol === "rdp";
   const isVnc = protocol === "vnc";
   const isTelnet = protocol === "telnet";
@@ -380,6 +387,8 @@ export function ConnectionDialog({
           ["vnc", "VNC"],
           ["advanced", t("高级", "Advanced")],
         ]
+      : isUulan
+        ? [["basic", t("基本", "General")], ["uulan", t("画面", "Video")]]
       : isCharacterProtocol
         ? [["basic", t("基本", "General")]]
     : [
@@ -426,9 +435,31 @@ export function ConnectionDialog({
     return null;
   }
 
+  function validateUulanForm() {
+    const password = form.credential_mode === "saved" ? form.credential_id
+      : form.inline_password || (!form.inline_password_touched && connection?.protocol === "uulan" && connection.credential_mode === "inline");
+    if (!discovery.canProbe || !password) {
+      setActiveTab("basic");
+      setTestState("error");
+      setFeedback({
+        title: t("请检查地址、端口和密码", "Check host, port and password"),
+        detail: t("请填写主机和端口（1–65533），并提供密码或选择密码账号。", "Enter a host and port (1–65533), plus a password or saved account."),
+      });
+      return false;
+    }
+    if (!validUulanBitrate(uulan)) {
+      setActiveTab("uulan");
+      setTestState("error");
+      setFeedback({ title: t("自定义码率无效", "Invalid bitrate"), detail: t("请输入 2–400 之间的整数。", "Enter an integer from 2 to 400.") });
+      return false;
+    }
+    return true;
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const validation = isRdp || isVnc || isCharacterProtocol ? null : validateNetworkPath(form);
+    if (isUulan && !validateUulanForm()) return;
+    const validation = isRdp || isVnc || isUulan || isCharacterProtocol ? null : validateNetworkPath(form);
     if (validation) {
       setActiveTab("proxy");
       setTestState("error");
@@ -447,6 +478,15 @@ export function ConnectionDialog({
       return;
     }
 
+    if (isUulan) {
+      if (!validateUulanForm()) return;
+      setTestState("success");
+      setFeedback({
+        title: t("配置已检查", "Settings checked"),
+        detail: t("仅检查本地配置。打开标签时才会连接，避免中断其他控制端。", "Local check only. Connecting may disconnect another viewer."),
+      });
+      return;
+    }
     if (isRdp) {
       await runRdpRunnerProbe();
       return;
@@ -734,6 +774,7 @@ export function ConnectionDialog({
                   <Dialog.Description className="dialog-subtitle">
                     {form.host
                       ? formatAddress(form)
+                      : isUulan ? t("通过 Windows 原生窗口控制局域网设备。", "Control a LAN device from Windows.")
                       : isRdp
                         ? t("保存一条可跨平台启动的 RDP 连接配置。", "Save a cross-platform RDP connection.")
                         : isVnc
@@ -790,6 +831,10 @@ export function ConnectionDialog({
                 {activeTab === "proxy" && !isRdp && !isVnc ? renderProxyTab() : null}
                 {activeTab === "rdp" && isRdp ? renderRdpTab() : null}
                 {activeTab === "vnc" && isVnc ? renderVncTab() : null}
+                {activeTab === "uulan" && isUulan && (
+                  <UulanVideoSettings config={uulan} discovery={discovery}
+                    onChange={next => setForm({ ...form, uulan: next })} />
+                )}
                 {activeTab === "advanced" ? renderAdvancedTab() : null}
               </div>
 
@@ -894,7 +939,7 @@ export function ConnectionDialog({
                     type="button"
                     onClick={testConnection}
                   >
-                    {isRdp || isVnc ? t("检查 Runner", "Check client") : isCharacterProtocol ? t("检查配置", "Check settings") : t("测试连接", "Test connection")}
+                    {isRdp || isVnc ? t("检查 Runner", "Check client") : isCharacterProtocol || isUulan ? t("检查配置", "Check settings") : t("测试连接", "Test connection")}
                   </button>
                 </div>
                 <div className="dialog-action-right">
@@ -932,7 +977,7 @@ export function ConnectionDialog({
     const showGroupField = groupOptions.length > 0 || Boolean(form.group?.trim());
     const rdp = form.rdp || defaultRdpConfig;
     const passwordCredentials = credentials.filter((credential) => credential.kind === "password");
-    const desktopProtocolName = isRdp ? "RDP" : "VNC";
+    const desktopProtocolName = isUulan ? "UULAN" : isRdp ? "RDP" : "VNC";
     const desktopDefaultPort = isRdp ? 3389 : 5900;
 
     if (isTelnet) {
@@ -1200,7 +1245,7 @@ export function ConnectionDialog({
       );
     }
 
-    if (isRdp || isVnc) {
+    if (isRdp || isVnc || isUulan) {
       return (
         <div className="connection-dialog-fields">
           <div className={`form-grid ${showGroupField ? "form-grid-wide" : "form-grid-single"}`}>
@@ -1209,7 +1254,7 @@ export function ConnectionDialog({
               <input
               value={form.name || ""}
               onChange={(event) => setForm({ ...form, name: event.target.value })}
-              placeholder={isRdp ? t("例如：办公 Windows", "e.g. Office Windows") : t("例如：Linux 图形桌面", "e.g. Linux desktop")}
+              placeholder={isUulan ? "Mac mini" : isRdp ? t("例如：办公 Windows", "e.g. Office Windows") : t("例如：Linux 图形桌面", "e.g. Linux desktop")}
             />
             </label>
             {showGroupField ? (
@@ -1231,13 +1276,27 @@ export function ConnectionDialog({
             ) : null}
           </div>
 
+          {isUulan && (
+            <UulanDevicePicker discovery={discovery} onPick={device => {
+              if (device.host === form.host.trim() && device.port === form.port) return;
+              setShowPassword(false);
+              setFeedback(null);
+              setForm({
+                ...form, host: device.host, port: device.port,
+                uulan: { ...uulan, display_id: 0 },
+                // Device advertisements are unauthenticated. Require an explicit password choice.
+                credential_id: "", inline_password: "", inline_password_touched: true,
+              });
+            }} />
+          )}
+
           <div className="form-grid">
             <label>
               <span>{t("主机", "Host")}</span>
               <input
                 required
                 value={form.host}
-                onChange={(event) => setForm({ ...form, host: event.target.value })}
+                onChange={(event) => setForm({ ...form, host: event.target.value, ...(isUulan && { uulan: { ...uulan, display_id: 0 } }) })}
                 placeholder={t("请输入主机地址", "Enter host address")}
               />
             </label>
@@ -1246,21 +1305,25 @@ export function ConnectionDialog({
               <input
                 inputMode="numeric"
                 required
-                value={form.port.toString()}
-                onChange={(event) =>
-                  setForm({ ...form, port: Number(event.target.value) || desktopDefaultPort })
-                }
+                value={isUulan && !form.port ? "" : form.port.toString()}
+                type={isUulan ? "number" : "text"}
+                min={isUulan ? 1 : undefined}
+                max={isUulan ? 65533 : undefined}
+                onChange={(event) => {
+                  if (isUulan) discovery.clearDevices();
+                  setForm({ ...form, port: isUulan ? Number(event.target.value) : Number(event.target.value) || desktopDefaultPort, ...(isUulan && { uulan: { ...uulan, display_id: 0 } }) });
+                }}
               />
             </label>
           </div>
 
-          <div className="form-grid form-grid-wide">
+          <div className={isUulan ? "form-grid form-grid-single" : "form-grid form-grid-wide"}>
             <label>
               <span>{t("账号来源", "Credentials")}</span>
               <AppSelect
                 ariaLabel={t("账号来源", "Credentials")}
                 value={credentialMode}
-                options={credentialModeOptions}
+                options={isUulan ? credentialModeOptions.filter((o) => o.value !== "prompt") : credentialModeOptions}
                 onChange={(credentialMode) =>
                   setForm({
                     ...form,
@@ -1279,7 +1342,7 @@ export function ConnectionDialog({
                 }
               />
             </label>
-            <label>
+            {!isUulan && <label>
               <span>{isRdp ? t("域", "Domain") : t("用户名", "Username")}</span>
               {isRdp ? (
                 <input
@@ -1296,7 +1359,7 @@ export function ConnectionDialog({
                   placeholder="vncuser"
                 />
               )}
-            </label>
+            </label>}
           </div>
 
           {credentialMode === "saved" ? (
@@ -1335,7 +1398,7 @@ export function ConnectionDialog({
           ) : null}
 
           {credentialMode !== "saved" && (isRdp || credentialMode === "inline") ? (
-            <div className="form-grid form-grid-wide">
+            <div className={isUulan ? "form-grid form-grid-single" : "form-grid form-grid-wide"}>
               {isRdp ? (
                 <label>
                   <span>{t("用户名", "Username")}</span>
@@ -1364,7 +1427,8 @@ export function ConnectionDialog({
                         })
                       }
                       placeholder={
-                        connection?.id && !form.inline_password
+                        connection?.id && connection.protocol === form.protocol && connection.credential_mode === "inline"
+                          && !form.inline_password && !form.inline_password_touched
                           ? t("已保存，留空保留", "Leave blank to keep saved value")
                           : t("输入 {0} 密码", "Enter {0} password", desktopProtocolName)
                       }
@@ -1390,7 +1454,11 @@ export function ConnectionDialog({
             </div>
           ) : null}
 
-          {credentialMode === "prompt" ? (
+          {isUulan ? (
+            <p className="connection-dialog-note" role="note">
+              {t("控制端仅限 Windows。密码、画面、输入、剪贴板（含图片）和文件均为明文，请用可信网络和独立密码。", "Trusted networks only. Passwords, screen, input, clipboard data (including images) and files travel unencrypted. Use a unique password. Windows viewer only.")}
+            </p>
+          ) : credentialMode === "prompt" ? (
             <p className="connection-dialog-note">
               {isRdp
                 ? t("连接时由系统 RDP 客户端提示凭据；内嵌模式也会保留这个安全兜底。", "The system RDP client prompts for credentials when connecting, including in embedded mode.")
@@ -1528,7 +1596,8 @@ export function ConnectionDialog({
                         })
                       }
                       placeholder={
-                        connection?.id && !form.inline_password
+                        connection?.id && connection.protocol === form.protocol && connection.credential_mode === "inline"
+                          && !form.inline_password && !form.inline_password_touched
                           ? t("已保存，留空保留", "Leave blank to keep saved value")
                           : t("输入密码", "Enter password")
                       }
@@ -2682,8 +2751,14 @@ export function ConnectionDialog({
     setFeedback(null);
     setTestState("idle");
     setActiveTab("basic");
+    setShowPassword(false);
     setForm((current) => {
       const serialEndpoint = usesSerialEndpoint(current);
+      // A LAN session sends its password in cleartext. Never carry another protocol's secret over.
+      if (nextProtocol === "uulan" || current.protocol === "uulan") {
+        current = { ...current, port: protocolDefaultPorts[nextProtocol], username: "",
+          credential_mode: "inline", credential_id: "", inline_password: "", inline_password_touched: true };
+      }
       if (nextProtocol === "rdp") {
         return {
           ...current,
@@ -2712,12 +2787,13 @@ export function ConnectionDialog({
         };
       }
 
-      if (nextProtocol === "vnc") {
+      if (nextProtocol === "vnc" || nextProtocol === "uulan") {
         return {
           ...current,
-          protocol: "vnc",
+          protocol: nextProtocol,
+          uulan: nextProtocol === "uulan" ? current.uulan ?? defaultUulanConfig : undefined,
           host: serialEndpoint ? "" : current.host,
-          port: serialEndpoint
+          port: nextProtocol === "uulan" ? protocolDefaultPorts.uulan : serialEndpoint
             ? protocolDefaultPorts.vnc
             : current.port === protocolDefaultPorts.ssh || current.port === protocolDefaultPorts.rdp
               ? protocolDefaultPorts.vnc
@@ -2867,7 +2943,7 @@ export function ConnectionDialog({
       setShowPassword(false);
       return;
     }
-    if (!form.inline_password && connection?.id) {
+    if (!form.inline_password && !form.inline_password_touched && connection?.protocol === form.protocol && connection?.id) {
       await revealInlineSecret("password");
       return;
     }
@@ -2898,7 +2974,7 @@ export function ConnectionDialog({
         return;
       }
       if (authKind === "password") {
-        setForm((current) => ({
+        setForm((current) => current.protocol !== connection.protocol || current.inline_password_touched ? current : ({
           ...current,
           inline_password: secret.password || "",
           inline_password_touched: false,
@@ -2960,6 +3036,7 @@ function formFromConnection(
     },
     rdp: withDefaultRdpConfig(connection.rdp),
     vnc: withDefaultVncConfig(connection.vnc),
+    uulan: connection.protocol === "uulan" ? { ...defaultUulanConfig, ...connection.uulan } : undefined,
     telnet: withDefaultTelnetConfig(connection.telnet),
     serial: withDefaultSerialConfig(connection.serial),
     notes: connection.notes || "",
@@ -3034,24 +3111,21 @@ function normalizeForSubmit(
       advanced: defaultAdvancedConfig,
       rdp: withDefaultRdpConfig(form.rdp),
       vnc: undefined,
+      uulan: undefined,
       telnet: undefined,
       serial: undefined,
     };
   }
 
-  if ((form.protocol || "ssh") === "vnc") {
+  if (form.protocol === "uulan" || form.protocol === "vnc") {
     const savedCredential =
       form.credential_mode === "saved" && form.credential_id
         ? credentials.find((credential) => credential.id === form.credential_id)
         : null;
     const credentialMode = form.credential_mode || "prompt";
 
-    return {
+    const viewer = {
       ...form,
-      protocol: "vnc",
-      username:
-        credentialMode === "saved" ? savedCredential?.username || form.username : form.username,
-      port: Number(form.port) || 5900,
       credential_mode: credentialMode,
       credential_id: credentialMode === "saved" ? form.credential_id?.trim() || "" : undefined,
       inline_auth_kind: credentialMode === "inline" ? "password" : undefined,
@@ -3065,8 +3139,29 @@ function normalizeForSubmit(
       proxy: { kind: "none" },
       jump: { kind: "none" },
       advanced: defaultAdvancedConfig,
-      rdp: undefined,
+    } as const;
+
+    if (form.protocol === "uulan") {
+      return {
+        ...viewer,
+        protocol: "uulan",
+        username: "",
+        port: Number(form.port),
+        uulan: form.uulan ?? defaultUulanConfig,
+        vnc: undefined,
+        rdp: undefined,
+        telnet: undefined,
+        serial: undefined,
+      };
+    }
+    return {
+      ...viewer,
+      protocol: "vnc",
+      username: credentialMode === "saved" ? savedCredential?.username || form.username : form.username,
+      port: Number(form.port) || 5900,
       vnc: withDefaultVncConfig(form.vnc),
+      uulan: undefined,
+      rdp: undefined,
       telnet: undefined,
       serial: undefined,
     };
@@ -3092,6 +3187,7 @@ function normalizeForSubmit(
       advanced: defaultAdvancedConfig,
       rdp: undefined,
       vnc: undefined,
+      uulan: undefined,
       telnet: withDefaultTelnetConfig(form.telnet),
       serial: undefined,
     };
@@ -3120,6 +3216,7 @@ function normalizeForSubmit(
       advanced: defaultAdvancedConfig,
       rdp: undefined,
       vnc: undefined,
+      uulan: undefined,
       telnet: undefined,
       serial: {
         ...serial,
@@ -3169,6 +3266,7 @@ function normalizeForSubmit(
     },
     rdp: undefined,
     vnc: undefined,
+    uulan: undefined,
     telnet: undefined,
     serial: undefined,
   };
@@ -3452,6 +3550,7 @@ function formatAddress(connection: ConnectionProfileInput) {
   if (protocol === "rdp") {
     return `RDP ${username}@${host}:${connection.port.toString()}`;
   }
+  if (protocol === "uulan") return `UULAN ${host}:${connection.port}`;
   if (protocol === "vnc") {
     return `VNC ${username}@${host}:${connection.port.toString()}`;
   }

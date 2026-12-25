@@ -11,11 +11,7 @@ interface SettingsRowProps {
   title: ReactNode;
 }
 
-interface SegmentedControlOption<T extends string> {
-  icon?: LucideIcon;
-  label: string;
-  value: T;
-}
+export { SegmentedControl } from "../../shared/ui/SegmentedControl";
 
 export function SettingsRow({
   children,
@@ -39,36 +35,6 @@ export function SettingsRow({
         </span>
       </div>
       {children ? <div className="settings-row-control">{children}</div> : null}
-    </div>
-  );
-}
-
-export function SegmentedControl<T extends string>({
-  options,
-  value,
-  onChange,
-}: {
-  options: Array<SegmentedControlOption<T>>;
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div className="settings-segmented">
-      {options.map((option) => {
-        const Icon = option.icon;
-        return (
-          <button
-            className={option.value === value ? "active" : ""}
-            key={option.value}
-            type="button"
-            aria-pressed={option.value === value}
-            onClick={() => onChange(option.value)}
-          >
-            {Icon ? <Icon className="ui-icon" aria-hidden="true" /> : null}
-            <span>{option.label}</span>
-          </button>
-        );
-      })}
     </div>
   );
 }

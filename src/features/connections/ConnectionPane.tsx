@@ -1049,6 +1049,7 @@ function ConnectionTreeLeafComponent({
             <span>
               {connection.protocol === "rdp"
                 ? t("打开 RDP", "Open RDP")
+                : connection.protocol === "uulan" ? t("打开 UULAN", "Open UULAN")
                 : connection.protocol === "vnc"
                   ? t("打开 VNC", "Open VNC")
                   : connection.protocol === "telnet"
@@ -1089,6 +1090,7 @@ function formatAddress(connection: ConnectionProfile) {
   if (connection.protocol === "rdp") {
     return `RDP · ${connection.username}@${connection.host}:${connection.port.toString()}`;
   }
+  if (connection.protocol === "uulan") return `UULAN · ${connection.host}:${connection.port}`;
   if (connection.protocol === "vnc") {
     return `VNC · ${connection.username}@${connection.host}:${connection.port.toString()}`;
   }

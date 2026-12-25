@@ -408,11 +408,11 @@ fn apply_transfer_data(
                         inline_auth_kind, inline_secret_ref, inline_secret_slot_id,
                         inline_private_key_path, prompt_auth_kind, proxy_json, jump_json,
                         advanced_json, rdp_json, vnc_json, telnet_json, serial_json, notes, is_favorite,
-                        last_connected_at, remote_os_id, remote_os_name, remote_os_version, created_at, updated_at
+                        last_connected_at, remote_os_id, remote_os_name, remote_os_version, created_at, updated_at, uulan_json
                      ) VALUES (
                         ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
                         ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24,
-                        ?25, ?26, ?27, ?28, ?29
+                        ?25, ?26, ?27, ?28, ?29, ?30
                      )
                      ON CONFLICT(id) DO UPDATE SET
                         name = excluded.name,
@@ -433,6 +433,7 @@ fn apply_transfer_data(
                         advanced_json = excluded.advanced_json,
                         rdp_json = excluded.rdp_json,
                         vnc_json = excluded.vnc_json,
+                        uulan_json = excluded.uulan_json,
                         telnet_json = excluded.telnet_json,
                         serial_json = excluded.serial_json,
                         notes = excluded.notes,
@@ -475,6 +476,7 @@ fn apply_transfer_data(
                         connection.remote_os_version,
                         connection.created_at,
                         connection.updated_at,
+                        optional_json(&connection.uulan)?,
                     ],
                 )
                 .map_err(connection_transfer_import_failed)?;
@@ -1438,6 +1440,7 @@ mod tests {
                 advanced: ConnectionAdvancedConfig::default(),
                 rdp: None,
                 vnc: None,
+                uulan: None,
                 telnet: None,
                 serial: None,
                 notes: Some("transfer me".to_string()),

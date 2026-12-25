@@ -497,10 +497,10 @@ impl StorageRepository {
                         inline_auth_kind, inline_secret_ref, inline_secret_slot_id,
                         inline_private_key_path, prompt_auth_kind, proxy_json, jump_json,
                         advanced_json, rdp_json, vnc_json, telnet_json, serial_json, notes, is_favorite, last_connected_at, remote_os_id,
-                        remote_os_name, remote_os_version, created_at, updated_at
+                        remote_os_name, remote_os_version, created_at, updated_at, uulan_json
                     ) VALUES (
                         ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                        ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
+                        ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
                     )",
                     params![
                         connection.id,
@@ -532,6 +532,7 @@ impl StorageRepository {
                         connection.remote_os_version,
                         connection.created_at,
                         connection.updated_at,
+                        connection.uulan.as_ref().map(serde_json::to_string).transpose().map_err(sqlite_serialize_error)?,
                     ],
                 )
                 .map_err(sqlite_repository_error)?;
@@ -661,7 +662,7 @@ impl StorageRepository {
                         prompt_auth_kind, proxy_json, jump_json, advanced_json, rdp_json, vnc_json,
                         telnet_json, serial_json, notes,
                         is_favorite, last_connected_at, remote_os_id, remote_os_name,
-                        remote_os_version, created_at, updated_at
+                        remote_os_version, created_at, updated_at, uulan_json
                    FROM connections ORDER BY created_at ASC, name ASC",
             )
             .map_err(sqlite_repository_error)?;
@@ -704,6 +705,7 @@ impl StorageRepository {
                     advanced: serde_json::from_str(&advanced_json).map_err(from_serde_row_error)?,
                     rdp: parse_optional_json(rdp_json)?,
                     vnc: parse_optional_json(vnc_json)?,
+                    uulan: parse_optional_json(row.get("uulan_json")?)?,
                     telnet: parse_optional_json(telnet_json)?,
                     serial: parse_optional_json(serial_json)?,
                     notes: row.get(20)?,
@@ -883,10 +885,10 @@ impl StorageRepository {
                     inline_auth_kind, inline_secret_ref, inline_secret_slot_id,
                     inline_private_key_path, prompt_auth_kind, proxy_json, jump_json,
                     advanced_json, rdp_json, vnc_json, telnet_json, serial_json, notes, is_favorite, last_connected_at, remote_os_id,
-                    remote_os_name, remote_os_version, created_at, updated_at
+                    remote_os_name, remote_os_version, created_at, updated_at, uulan_json
                 ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                    ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
+                    ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30
                 )
                 ON CONFLICT(id) DO UPDATE SET
                     name = excluded.name,
@@ -907,6 +909,7 @@ impl StorageRepository {
                     advanced_json = excluded.advanced_json,
                     rdp_json = excluded.rdp_json,
                     vnc_json = excluded.vnc_json,
+                    uulan_json = excluded.uulan_json,
                     telnet_json = excluded.telnet_json,
                     serial_json = excluded.serial_json,
                     notes = excluded.notes,
@@ -949,6 +952,7 @@ impl StorageRepository {
                     remote_os_version,
                     created_at,
                     now,
+                    validated.uulan.as_ref().map(serde_json::to_string).transpose().map_err(sqlite_serialize_error)?,
                 ],
             )
             .map_err(sqlite_repository_error)?;
@@ -973,7 +977,7 @@ impl StorageRepository {
                         c.jump_json, c.advanced_json, c.rdp_json, c.vnc_json, c.telnet_json,
                         c.serial_json, c.notes, c.is_favorite,
                         c.last_connected_at, c.remote_os_id, c.remote_os_name,
-                        c.remote_os_version, c.created_at, c.updated_at
+                        c.remote_os_version, c.created_at, c.updated_at, c.uulan_json
                    FROM connections c
                    LEFT JOIN connection_groups g ON g.id = c.group_id
                   ORDER BY c.created_at ASC, c.name ASC",
@@ -981,6 +985,20 @@ impl StorageRepository {
             .map_err(sqlite_repository_error)?;
         let rows = statement
             .query_map([], row_to_connection_profile)
+            .map_err(sqlite_repository_error)?;
+        collect_rows(rows)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn uulan_endpoints(&self) -> Result<Vec<(String, u16)>, AppError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT DISTINCT host, port FROM connections WHERE protocol = ?1")
+            .map_err(sqlite_repository_error)?;
+        let rows = statement
+            .query_map(params![enum_value(&ConnectionProtocol::Uulan)?], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .map_err(sqlite_repository_error)?;
         collect_rows(rows)
     }
@@ -1108,7 +1126,7 @@ impl StorageRepository {
                         c.jump_json, c.advanced_json, c.rdp_json, c.vnc_json, c.telnet_json,
                         c.serial_json, c.notes, c.is_favorite,
                         c.last_connected_at, c.remote_os_id, c.remote_os_name,
-                        c.remote_os_version, c.created_at, c.updated_at
+                        c.remote_os_version, c.created_at, c.updated_at, c.uulan_json
                    FROM connections c
                    LEFT JOIN connection_groups g ON g.id = c.group_id
                   WHERE c.id = ?1",
@@ -1465,12 +1483,32 @@ impl StorageRepository {
         }
     }
 
-    pub fn resolve_vnc_connection_secret(
+    pub fn resolve_viewer_password(
         &self,
-        connection_id: &str,
+        expected: &ConnectionProfile,
     ) -> Result<Option<String>, AppError> {
+        let connection_id = &expected.id;
         let (profile, inline_secret_ref) = self.stored_connection(connection_id)?;
-        if profile.protocol != ConnectionProtocol::Vnc {
+        if profile.protocol != expected.protocol
+            || profile.host != expected.host
+            || profile.port != expected.port
+        {
+            return Err(AppError::new(
+                "viewer_endpoint_changed",
+                "连接目标已更改，请重新打开。",
+                "viewer endpoint changed",
+                true,
+            ));
+        }
+        let unsupported = if profile.protocol == ConnectionProtocol::Uulan {
+            "uulan_credential_kind_unsupported"
+        } else {
+            "vnc_credential_kind_unsupported"
+        };
+        if !matches!(
+            profile.protocol,
+            ConnectionProtocol::Vnc | ConnectionProtocol::Uulan
+        ) {
             return Err(connection_protocol_unsupported(
                 connection_id,
                 &profile.protocol,
@@ -1492,8 +1530,8 @@ impl StorageRepository {
                     Ok(Some(self.secret_store.get_secret(&reference)?))
                 }
                 Some(ConnectionAuthKind::PrivateKey) => Err(AppError::new(
-                    "vnc_credential_kind_unsupported",
-                    "VNC 连接不支持私钥凭据。",
+                    unsupported,
+                    "远程桌面连接不支持私钥凭据。",
                     format!("connection_id={}", profile.id),
                     true,
                 )),
@@ -1511,8 +1549,8 @@ impl StorageRepository {
                 let (credential, secret_ref) = self.stored_credential(credential_id)?;
                 if credential.kind != ConnectionAuthKind::Password {
                     return Err(AppError::new(
-                        "vnc_credential_kind_unsupported",
-                        "VNC 连接仅支持保存的密码凭据。",
+                        unsupported,
+                        "远程桌面连接仅支持保存的密码凭据。",
                         format!("credential_id={credential_id}, kind={:?}", credential.kind),
                         true,
                     ));
@@ -1568,6 +1606,7 @@ impl StorageRepository {
             advanced: validated.advanced,
             rdp: validated.rdp,
             vnc: validated.vnc,
+            uulan: validated.uulan,
             telnet: validated.telnet,
             serial: validated.serial,
             notes: validated.notes,
@@ -1782,7 +1821,7 @@ impl StorageRepository {
                         c.serial_json, c.notes, c.is_favorite,
                         c.last_connected_at, c.remote_os_id, c.remote_os_name,
                         c.remote_os_version, c.created_at, c.updated_at,
-                        c.inline_secret_ref, c.inline_secret_slot_id
+                        c.inline_secret_ref, c.inline_secret_slot_id, c.uulan_json
                    FROM connections c
                    LEFT JOIN connection_groups g ON g.id = c.group_id
                   WHERE c.id = ?1",
@@ -1873,6 +1912,19 @@ impl StorageRepository {
                         Ok((Some(reference.account), Some(reference.slot_id)))
                     }
                     None if !validated.inline_password_touched => {
+                        // Never silently copy an unrelated password into or out of a cleartext LAN profile.
+                        if let Some((source, _)) = duplicate_source.or(existing) {
+                            if (source.protocol == ConnectionProtocol::Uulan)
+                                != (validated.protocol == ConnectionProtocol::Uulan)
+                            {
+                                return Err(AppError::new(
+                                    "connection_password_missing",
+                                    "切换 UULAN 协议后请重新填写密码。",
+                                    "protocol changed",
+                                    true,
+                                ));
+                            }
+                        }
                         if let Some(source) = duplicate_source {
                             self.copy_inline_secret(id, source, &ConnectionAuthKind::Password)
                         } else {
@@ -2567,6 +2619,7 @@ fn row_to_connection_profile(row: &rusqlite::Row<'_>) -> rusqlite::Result<Connec
         advanced: serde_json::from_str(&advanced_json).map_err(from_serde_row_error)?,
         rdp: parse_optional_json(rdp_json)?,
         vnc: parse_optional_json(vnc_json)?,
+        uulan: parse_optional_json(row.get("uulan_json")?)?,
         telnet: parse_optional_json(telnet_json)?,
         serial: parse_optional_json(serial_json)?,
         notes: row.get(19)?,
@@ -3356,6 +3409,83 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn uulan_endpoints_only_include_distinct_saved_uulan_addresses() {
+        let (repo, _db, _secrets) = temp_repository("uulan-discovery");
+        let mut input = password_connection_input();
+        repo.connection_upsert(input.clone(), "2026-01-01").unwrap();
+        assert!(repo.uulan_endpoints().unwrap().is_empty());
+        input.protocol = ConnectionProtocol::Uulan;
+        input.username.clear();
+        input.id = None;
+        for port in [47800, 47800, 49000] {
+            input.port = port;
+            repo.connection_upsert(input.clone(), "2026-01-01").unwrap();
+        }
+        let mut endpoints = repo.uulan_endpoints().unwrap();
+        endpoints.sort();
+        assert_eq!(
+            endpoints,
+            [("example.com".into(), 47800), ("example.com".into(), 49000)]
+        );
+    }
+
+    #[test]
+    fn uulan_vault_and_profile_roundtrip() {
+        let (repo, _db, _secrets) = temp_repository("uulan");
+        let mut input = ConnectionProfileInput {
+            protocol: ConnectionProtocol::Uulan,
+            name: None,
+            username: String::new(),
+            port: 47800,
+            uulan: Some(crate::connections::UulanConfig {
+                display_id: 17,
+                resolution: crate::connections::UulanResolution::R2160,
+                quality: crate::connections::UulanQuality::Custom,
+                custom_mbps: 55,
+                hevc: true,
+                fps: 120,
+                chroma_444: true,
+                ..Default::default()
+            }),
+            ..password_connection_input()
+        };
+        let saved = repo.connection_upsert(input.clone(), "2026-01-01").unwrap();
+        assert_eq!(saved.name, "example.com");
+        assert!(saved.username.is_empty() && saved.rdp.is_none() && saved.vnc.is_none());
+        assert!(saved.inline_password.is_none());
+        assert_eq!(repo.connection_list().unwrap()[0].uulan, input.uulan);
+        assert_eq!(
+            repo.resolve_viewer_password(&saved).unwrap().as_deref(),
+            Some(" secret ")
+        );
+        input.inline_password = None;
+        input.inline_password_touched = false;
+        let mut changed = saved.clone();
+        changed.port += 1;
+        assert!(repo.resolve_viewer_password(&changed).is_err());
+        let mut other = input.clone();
+        other.protocol = ConnectionProtocol::Ssh;
+        other.username = "user".into();
+        assert!(repo.connection_upsert(other, "2026-01-02").is_err());
+        input.uulan.as_mut().unwrap().audio = false;
+        let updated = repo.connection_upsert(input.clone(), "2026-01-02").unwrap();
+        assert_eq!(updated.uulan, input.uulan);
+        input.id = None;
+        input.source_connection_id = Some(saved.id);
+        let copy = repo.connection_upsert(input.clone(), "2026-01-03").unwrap();
+        assert_eq!(
+            repo.resolve_viewer_password(&copy).unwrap().as_deref(),
+            Some(" secret ")
+        );
+        input.port = 65535;
+        assert!(repo.connection_upsert(input.clone(), "2026-01-04").is_err());
+        input.port = 47800;
+        input.uulan.as_mut().unwrap().h264 = true;
+        assert!(repo.connection_upsert(input, "2026-01-04").is_err());
+    }
+
+    #[test]
     fn vnc_connection_roundtrips_with_inline_password_secret() {
         let (repo, _db_path, _secrets) = temp_repository("vnc-roundtrip");
 
@@ -3398,7 +3528,7 @@ mod tests {
             Some(6)
         );
         assert_eq!(
-            repo.resolve_vnc_connection_secret("vnc-001").unwrap(),
+            repo.resolve_viewer_password(&loaded).unwrap(),
             Some("secret".to_string())
         );
     }
@@ -3429,7 +3559,7 @@ mod tests {
 
         assert_eq!(saved.credential_mode, ConnectionCredentialMode::Saved);
         assert_eq!(
-            repo.resolve_vnc_connection_secret(&saved.id).unwrap(),
+            repo.resolve_viewer_password(&saved).unwrap(),
             Some("secret".to_string())
         );
     }
@@ -3882,6 +4012,7 @@ mod tests {
             advanced: ConnectionAdvancedConfig::default(),
             rdp: None,
             vnc: None,
+            uulan: None,
             telnet: None,
             serial: None,
             notes: None,

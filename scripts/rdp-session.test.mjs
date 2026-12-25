@@ -47,3 +47,17 @@ test("closing the last selected RDP tab in the background leaves the workspace a
   assert.equal(shouldSwitchAfterRdpClose("rdp", "a", new Set(["b"])), false);
   assert.equal(shouldSwitchAfterRdpClose("rdp", "a", new Set(["a"])), true);
 });
+
+test("UULAN shares the native menu and lifecycle without taking over another launch", () => {
+  const connection = { protocol: "uulan" };
+  assert.equal(nativeRdpOpenAction(connection), "open");
+  assert.equal(nativeRdpOpenAction(connection, "launching"), null);
+  assert.equal(nativeRdpOpenAction(connection, "error"), "retry");
+  const tracker = new RdpLaunchTracker();
+  tracker.begin("rdp");
+  tracker.begin("uulan");
+  const ready = { session_id: "uulan-1", phase: "ready" };
+  tracker.buffer(ready);
+  assert.deepEqual(tracker.finish("rdp", "rdp-1"), []);
+  assert.deepEqual(tracker.finish("uulan", "uulan-1"), [ready]);
+});

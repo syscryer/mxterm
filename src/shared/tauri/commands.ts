@@ -18,6 +18,9 @@ import type {
   RdpSessionCloseResult,
   RdpSessionRevealResult,
   RdpSessionResizeResult,
+  UulanConfig,
+  UulanDevice,
+  UulanEstimate,
   VncLaunchPreview,
   VncLaunchResult,
   VncRunnerConfig,
@@ -451,6 +454,21 @@ export function connectionTest(request: ConnectionRuntimeCredentialRequest) {
 
 export function connectionTestProfile(request: ConnectionProfileInput) {
   return invoke<ConnectionStepResult>("connection_test_profile", { request });
+}
+
+export function uulanDiscover(host: string | null, port: number, currentHost: string | null = null) {
+  return invoke<UulanDevice[]>("uulan_discover", { host, port, currentHost });
+}
+
+export function uulanEstimate(config: UulanConfig, native: [number, number] | null) {
+  return invoke<UulanEstimate>("uulan_estimate", { config, native });
+}
+
+export async function uulanLaunchConnection(connectionId: string) {
+  const { readNativeAppearance } = await import("../ui/nativeAppearance");
+  return invoke<RdpLaunchResult>("uulan_launch_connection", {
+    request: { connection_id: connectionId, appearance: readNativeAppearance() },
+  });
 }
 
 export async function rdpLaunchConnection(connectionId: string, bounds?: RdpEmbeddedBounds | null) {

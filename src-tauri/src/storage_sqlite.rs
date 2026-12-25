@@ -94,6 +94,7 @@ CREATE TABLE IF NOT EXISTS connections (
     advanced_json TEXT NOT NULL,
     rdp_json TEXT,
     vnc_json TEXT,
+    uulan_json TEXT,
     telnet_json TEXT,
     serial_json TEXT,
     notes TEXT,
@@ -347,6 +348,11 @@ impl SqliteStore {
             "rdp_json",
             "ALTER TABLE connections
              ADD COLUMN rdp_json TEXT",
+        )?;
+        self.add_column_if_missing(
+            "connections",
+            "uulan_json",
+            "ALTER TABLE connections ADD COLUMN uulan_json TEXT",
         )?;
         self.add_column_if_missing(
             "connections",

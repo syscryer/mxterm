@@ -11,7 +11,7 @@ import type {
   TelnetEnterMode,
 } from "../terminal/characterSessionTypes";
 
-export type ConnectionProtocol = "ssh" | "rdp" | "vnc" | "telnet" | "serial";
+export type ConnectionProtocol = "ssh" | "rdp" | "uulan" | "vnc" | "telnet" | "serial";
 export type ConnectionProxyKind = "none" | "http_connect" | "socks5";
 export type RdpDisplayMode = "embedded" | "windowed" | "fullscreen" | "all_monitors";
 export type RdpAudioMode = "local" | "remote" | "disabled";
@@ -23,6 +23,7 @@ export type RdpNetworkLevelAuthentication = "auto" | "enabled" | "disabled";
 export type RdpCertificatePolicy = "trust" | "prompt" | "strict";
 export type RdpRenderMode = "embedded" | "external" | "custom";
 export type RdpRunnerKind =
+  | "uulan"
   | "mstsc_activex"
   | "mstsc"
   | "freerdp"
@@ -33,6 +34,62 @@ export type VncScaleMode = "fit" | "stretch" | "actual";
 export type VncPerformancePreset = "auto" | "quality" | "balanced" | "low_bandwidth";
 export type VncSecurityCredentialMode = "prompt" | "saved";
 export type VncRenderMode = "embedded" | "windowed" | "external" | "custom";
+export interface UulanDisplay {
+  id: number;
+  name: string;
+  width: number;
+  height: number;
+  main: boolean;
+}
+
+export interface UulanDevice {
+  host: string;
+  port: number;
+  name: string;
+  os: string;
+  via: string;
+  remote_via: string;
+  displays: UulanDisplay[];
+}
+
+export interface UulanEstimate {
+  width: number;
+  height: number;
+  bitrate_kbps: number;
+}
+
+export interface UulanConfig {
+  display_id: number;
+  resolution: "native" | "r720" | "r1080" | "r1440" | "r1800" | "r1944" | "r2160";
+  quality: "smooth" | "high" | "ultra" | "original" | "custom";
+  custom_mbps: number;
+  hevc: boolean;
+  fps: number;
+  audio: boolean;
+  chroma_444: boolean;
+  h264: boolean;
+}
+
+export function uulanCodecLabel(config: UulanConfig) {
+  const name = config.h264 ? "H.264" : config.hevc ? "HEVC" : t("自动", "Auto");
+  return config.chroma_444 ? `${name} 4:4:4` : name;
+}
+
+export function uulanQualityLabel(quality: UulanConfig["quality"]) {
+  switch (quality) {
+    case "smooth": return t("流畅", "Smooth");
+    case "high": return t("高清", "High");
+    case "ultra": return t("超清", "Ultra");
+    case "original": return t("原画", "Original");
+    case "custom": return t("自定义", "Custom");
+  }
+}
+
+export const defaultUulanConfig: UulanConfig = {
+  display_id: 0, resolution: "native", quality: "ultra", custom_mbps: 80,
+  fps: 60, audio: true, chroma_444: false, h264: false, hevc: false,
+};
+
 export type VncRunnerKind = "novnc" | "vncviewer" | "tigervnc" | "realvnc" | "custom";
 export type VncPlatform = "windows" | "linux" | "macos" | "unknown";
 export type ConnectionTerminalEncoding =
@@ -260,6 +317,7 @@ export interface ConnectionProfile {
   advanced: ConnectionAdvancedConfig;
   rdp?: RdpConnectionConfig | null;
   vnc?: VncConnectionConfig | null;
+  uulan?: UulanConfig | null;
   telnet?: TelnetConnectionConfig | null;
   serial?: SerialConnectionConfig | null;
   notes?: string | null;
@@ -299,6 +357,7 @@ export interface ConnectionProfileInput {
   advanced: ConnectionAdvancedConfig;
   rdp?: RdpConnectionConfig | null;
   vnc?: VncConnectionConfig | null;
+  uulan?: UulanConfig | null;
   telnet?: TelnetConnectionConfig | null;
   serial?: SerialConnectionConfig | null;
   notes?: string;
@@ -666,6 +725,8 @@ export function normalizeTerminalEncoding(
 
 export function formatRdpRunnerKind(runner?: RdpRunnerKind | null) {
   switch (runner) {
+    case "uulan":
+      return "UULAN · Direct3D 11";
     case "mstsc_activex":
       return "Windows embedded RDP";
     case "mstsc":

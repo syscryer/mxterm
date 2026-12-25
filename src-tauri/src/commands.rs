@@ -2003,6 +2003,15 @@ pub async fn connection_test_profile(
 }
 
 #[tauri::command]
+pub async fn uulan_launch_connection(
+    app: AppHandle,
+    manager: State<'_, RdpSessionManager>,
+    request: RdpConnectionRequest,
+) -> Result<RdpLaunchResult, AppError> {
+    crate::rdp::launch_uulan(&app, manager.inner(), request).await
+}
+
+#[tauri::command]
 pub async fn rdp_launch_connection(
     app: AppHandle,
     manager: State<'_, RdpSessionManager>,

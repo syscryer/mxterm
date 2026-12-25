@@ -1,0 +1,27 @@
+[package]
+name = "mxterm-uulan-viewer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[dependencies]
+anyhow = "1"
+tempfile = "3"
+windows-core = "0.58"
+uulan-core = { features = ["pictures"], git = "https://github.com/jizizr/uulan", rev = "fd9233ad09eea9ae3fba33652e0907859bf31f45" }
+
+[dependencies.windows]
+version = "0.58"
+features = [
+  "Win32_Graphics_Dwm", "Win32_Graphics_Imaging", "Win32_Storage_FileSystem",
+  "Win32_System_ApplicationInstallationAndServicing", "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory",
+  "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Controls", "Win32_UI_HiDpi",
+  "Win32_UI_Input", "Win32_UI_Shell", "Win32_UI_Shell_Common", "implement",
+  "Win32_Foundation", "Win32_Security", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi", "Win32_Media", "Win32_Media_Audio", "Win32_Media_MediaFoundation",
+  "Win32_System_Com", "Win32_System_Threading", "Win32_System_Performance",
+  "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse",
+]

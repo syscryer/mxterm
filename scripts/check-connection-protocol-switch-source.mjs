@@ -84,12 +84,17 @@ const protocolIsolationChecks = [
   {
     protocol: "rdp",
     owns: ["rdp: withDefaultRdpConfig(form.rdp)"],
-    clears: ["vnc: undefined", "telnet: undefined", "serial: undefined"],
+    clears: ["uulan: undefined", "vnc: undefined", "telnet: undefined", "serial: undefined"],
+  },
+  {
+    protocol: "uulan",
+    owns: ["uulan: form.uulan ?? defaultUulanConfig"],
+    clears: ["rdp: undefined", "vnc: undefined", "telnet: undefined", "serial: undefined"],
   },
   {
     protocol: "vnc",
     owns: ["vnc: withDefaultVncConfig(form.vnc)"],
-    clears: ["rdp: undefined", "telnet: undefined", "serial: undefined"],
+    clears: ["uulan: undefined", "rdp: undefined", "telnet: undefined", "serial: undefined"],
   },
   {
     protocol: "telnet",

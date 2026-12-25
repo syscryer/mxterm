@@ -20,6 +20,7 @@ import {
   defaultSerialConfig,
   defaultTelnetConfig,
   defaultVncConfig,
+  defaultUulanConfig,
   normalizeTerminalEncoding,
   normalizeX11ForwardingConfig,
   type ConnectionProfile,
@@ -442,10 +443,10 @@ export function normalizeConnectionInput(input: ConnectionProfileInput): Connect
     };
   }
 
-  if (protocol === "vnc") {
+  if (protocol === "vnc" || protocol === "uulan") {
     const trim = (value: string | undefined | null) => value?.trim() || undefined;
     const credentialMode = input.credential_mode || "prompt";
-    const inlinePassword = trim(input.inline_password || input.password);
+    const inlinePassword = protocol === "uulan" ? input.inline_password : trim(input.inline_password || input.password);
     const inlinePasswordTouched =
       typeof input.inline_password_touched === "boolean"
         ? input.inline_password_touched
@@ -454,12 +455,12 @@ export function normalizeConnectionInput(input: ConnectionProfileInput): Connect
     return {
       id: trim(input.id),
       source_connection_id: sourceConnectionId,
-      protocol: "vnc",
+      protocol,
       name: trim(input.name),
       group: trim(input.group),
       host: input.host.trim(),
-      port: Number(input.port) || 5900,
-      username: input.username.trim(),
+      port: protocol === "uulan" ? Number(input.port) : Number(input.port) || 5900,
+      username: protocol === "uulan" ? "" : input.username.trim(),
       credential_mode: credentialMode,
       credential_id: credentialMode === "saved" ? trim(input.credential_id) : undefined,
       inline_auth_kind: credentialMode === "inline" ? "password" : undefined,
@@ -474,7 +475,8 @@ export function normalizeConnectionInput(input: ConnectionProfileInput): Connect
       jump: { kind: "none" },
       advanced: defaultAdvancedConfig,
       rdp: undefined,
-      vnc: normalizeVncConfig(input.vnc),
+      vnc: protocol === "vnc" ? normalizeVncConfig(input.vnc) : undefined,
+      uulan: protocol === "uulan" ? input.uulan ?? defaultUulanConfig : undefined,
       telnet: undefined,
       serial: undefined,
       notes: trim(input.notes),
@@ -802,6 +804,7 @@ function normalizeJumpConfig(input: ConnectionProfileInput["jump"]) {
 }
 
 function defaultConnectionName(input: ConnectionProfileInput) {
+  if (input.protocol === "uulan") return input.host.trim();
   if (input.protocol === "telnet") {
     return `Telnet ${input.host.trim()}:${input.port.toString()}`;
   }

@@ -91,6 +91,8 @@ pub struct SyncConnectionRecord {
     #[serde(default)]
     pub vnc: Option<VncConnectionConfig>,
     #[serde(default)]
+    pub uulan: Option<crate::connections::UulanConfig>,
+    #[serde(default)]
     pub telnet: Option<TelnetConnectionConfig>,
     #[serde(default)]
     pub serial: Option<SerialConnectionConfig>,
@@ -819,6 +821,7 @@ mod tests {
                 advanced: ConnectionAdvancedConfig::default(),
                 rdp: None,
                 vnc: None,
+                uulan: None,
                 telnet: None,
                 serial: None,
                 notes: Some("不要同步明文".to_string()),
