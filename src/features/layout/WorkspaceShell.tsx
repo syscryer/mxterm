@@ -31,8 +31,10 @@ import {
   CheckCircle2,
   CircleAlert,
   CornerDownLeft,
+  Database,
   Download,
   Eraser,
+  History,
   KeyRound,
   ExternalLink,
   FileText,
@@ -54,6 +56,7 @@ import {
   Star,
   Trash2,
   Upload,
+  Wrench,
   X,
 } from "lucide-react";
 
@@ -11717,6 +11720,29 @@ function ConnectionHomeComponent({
   const [deleteTarget, setDeleteTarget] = useState<ConnectionProfile | null>(null);
   const [latencyByConnectionId, setLatencyByConnectionId] = useState<Record<string, LatencyProbeState>>({});
   const latencyProbeRunRef = useRef(0);
+  const homeRef = useRef<HTMLElement>(null);
+  const [summaryMode, setSummaryMode] = useState<"inline" | "closed" | "open">("inline");
+
+  useLayoutEffect(() => {
+    const home = homeRef.current;
+    if (!home || hidden) {
+      setSummaryMode("inline");
+      return;
+    }
+
+    function updateSummary(width: number) {
+      setSummaryMode((mode) => {
+        if (width > 930) return "inline";
+        return mode === "open" ? "open" : "closed";
+      });
+    }
+
+    updateSummary(home.clientWidth);
+    const observer = new ResizeObserver(([entry]) => updateSummary(entry.contentRect.width));
+    observer.observe(home);
+    return () => observer.disconnect();
+  }, [hidden]);
+
   const rows = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     const sorted = [...connections].sort(sortConnectionsByRecent);
@@ -11808,14 +11834,111 @@ function ConnectionHomeComponent({
     }
   }, [hidden, latencyByConnectionId, loading, probeLatencies, rows]);
 
+  const summaryLabel = t("连接概览和仓库维护", "Connection overview and management");
+  const summaryStatus = connections.length > 0
+    ? null
+    : loading
+      ? t("加载连接中...", "Loading connections…")
+      : error
+        ? t("连接加载失败", "Failed to load connections")
+        : null;
+  const summary = (
+    <aside className="side-summary" aria-label={summaryLabel}>
+      <section className="summary-block">
+        <h2 className="summary-title">
+          <Database className="ui-icon" aria-hidden="true" />
+          {t("仓库概览", "Overview")}
+        </h2>
+        {summaryStatus ? (
+          <p className="connection-board-note">{summaryStatus}</p>
+        ) : (
+          <div className="summary-grid">
+            <div className="summary-item">
+              <strong>{connections.length.toString()}</strong>
+              <span>{t("连接", "Connections")}</span>
+            </div>
+            <div className="summary-item">
+              <strong>{groups.groups.length.toString()}</strong>
+              <span>{t("分组", "Groups")}</span>
+            </div>
+            <div className="summary-item">
+              <strong>{favoriteCount.toString()}</strong>
+              <span>{t("收藏", "Favorites")}</span>
+            </div>
+            <div className="summary-item">
+              <strong>{weekCount.toString()}</strong>
+              <span>{t("本周连接", "This week")}</span>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className="summary-block">
+        <h2 className="summary-title">
+          <Wrench className="ui-icon" aria-hidden="true" />
+          {t("仓库维护", "Manage connections")}
+        </h2>
+        <div className="quick-links">
+          <button className="quick-link" type="button" onClick={onImportConnections}>
+            <Upload className="ui-icon" aria-hidden="true" />
+            <span>
+              <strong>{t("导入连接", "Import connections")}</strong>
+              <small>{t("批量迁移时使用", "Bulk migration")}</small>
+            </span>
+          </button>
+          <button className="quick-link" type="button" onClick={onExportConnections}>
+            <Download className="ui-icon" aria-hidden="true" />
+            <span>
+              <strong>{t("导出连接", "Export connections")}</strong>
+              <small>{t("加密迁移全部连接", "Transfer all connections with encryption")}</small>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section className="summary-block">
+        <h2 className="summary-title">
+          <History className="ui-icon" aria-hidden="true" />
+          {t("最近活动", "Recent activity")}
+        </h2>
+        <div className="activity-list">
+          {activityConnections.length > 0 ? (
+            activityConnections.map((connection) => (
+              <button
+                className="activity-row"
+                key={connection.id}
+                type="button"
+                onClick={() => onConnect(connection)}
+              >
+                <ConnectionSystemLogo compact connection={connection} decorative />
+                <span>
+                  <strong title={connection.name}>{connection.name}</strong>
+                  <span>{formatRelativeTime(connection.last_connected_at)}</span>
+                </span>
+              </button>
+            ))
+          ) : (
+            <p className="connection-board-note">{summaryStatus ?? t("暂无最近活动", "No recent activity")}</p>
+          )}
+        </div>
+      </section>
+    </aside>
+  );
+
   return (
-    <section className={`connection-home ${hidden ? "is-hidden" : ""}`} aria-label={t("连接首页", "Home")} aria-hidden={hidden}>
+    <section
+      ref={homeRef}
+      className={`connection-home ${hidden ? "is-hidden" : ""}`}
+      aria-label={t("连接首页", "Home")}
+      aria-hidden={hidden}
+    >
       <header className="repository-toolbar">
         <div className="toolbar-left">
           <div className="filter-tabs" aria-label={t("连接筛选", "Connection filters")}>
             <button
               className={`filter-tab ${filter === "recent" ? "active" : ""}`}
               type="button"
+              aria-pressed={filter === "recent"}
               onClick={() => setFilter("recent")}
             >
               <Clock3 className="ui-icon" aria-hidden="true" />
@@ -11824,6 +11947,7 @@ function ConnectionHomeComponent({
             <button
               className={`filter-tab ${filter === "all" ? "active" : ""}`}
               type="button"
+              aria-pressed={filter === "all"}
               onClick={() => setFilter("all")}
             >
               <List className="ui-icon" aria-hidden="true" />
@@ -11832,6 +11956,7 @@ function ConnectionHomeComponent({
             <button
               className={`filter-tab ${filter === "favorites" ? "active" : ""}`}
               type="button"
+              aria-pressed={filter === "favorites"}
               onClick={() => setFilter("favorites")}
             >
               <Star className="ui-icon" aria-hidden="true" />
@@ -11850,6 +11975,29 @@ function ConnectionHomeComponent({
         </div>
 
         <div className="toolbar-right">
+          {summaryMode !== "inline" && (
+            <Dialog.Root
+              modal={false}
+              open={summaryMode === "open"}
+              onOpenChange={(open) => setSummaryMode(open ? "open" : "closed")}
+            >
+              <Tooltip label={summaryLabel}>
+                <Dialog.Trigger className="repository-icon-button" aria-label={summaryLabel}>
+                  <PanelRightOpen className="ui-icon" aria-hidden="true" />
+                </Dialog.Trigger>
+              </Tooltip>
+              <Dialog.Content
+                className="repository-summary-popover popover-content"
+                aria-describedby={undefined}
+                onClick={(event) => {
+                  if ((event.target as Element).closest("button")) setSummaryMode("closed");
+                }}
+              >
+                <Dialog.Title className="sr-only">{summaryLabel}</Dialog.Title>
+                {summary}
+              </Dialog.Content>
+            </Dialog.Root>
+          )}
           <Tooltip label={t("刷新连接并探测延迟", "Refresh connections and measure latency")}>
             <button
               className="repository-icon-button"
@@ -11863,6 +12011,7 @@ function ConnectionHomeComponent({
           </Tooltip>
           <button
             className="repository-primary-button"
+            aria-label={t("新建连接", "New connection")}
             type="button"
             onFocus={onPreloadCreateConnection}
             onClick={onCreateConnection}
@@ -11877,18 +12026,18 @@ function ConnectionHomeComponent({
 
       <div className="connection-home-body">
         <section className="connection-board" aria-label={t("连接表格", "Connections")}>
-          <div className="connection-head" role="row">
-            <span>{t("系统", "System")}</span>
-            <span>{t("最后连接", "Last connected")}</span>
-            <span>{t("延迟", "Latency")}</span>
-            <span>{t("名称", "Name")}</span>
-            <span>{t("备注", "Notes")}</span>
-            <span className="action-head">{t("操作", "Actions")}</span>
-          </div>
           <div className="connection-board-body">
+            <div className="connection-head" role="row">
+              <span>{t("系统", "System")}</span>
+              <span>{t("最后连接", "Last connected")}</span>
+              <span>{t("延迟", "Latency")}</span>
+              <span>{t("名称", "Name")}</span>
+              <span>{t("备注", "Notes")}</span>
+              <span className="action-head">{t("操作", "Actions")}</span>
+            </div>
             {loading ? <p className="connection-board-note">{t("加载连接中...", "Loading connections…")}</p> : null}
             {error ? <p className="connection-board-error">{error}</p> : null}
-            {!loading && rows.length === 0 ? (
+            {!loading && !error && rows.length === 0 ? (
               <p className="connection-board-note">{t("暂无匹配连接", "No matching connections")}</p>
             ) : null}
 
@@ -11904,15 +12053,9 @@ function ConnectionHomeComponent({
                   </span>
                   <span className="last-cell">
                     <strong>{hasLastConnectedAt ? formatRelativeTime(lastConnectedAt) : t("未连接", "Disconnected")}</strong>
-                    <span>
-                      {lastConnectedAt === "demo"
-                        ? t("最近使用", "Recently used")
-                        : hasLastConnectedAt
-                          ? t("最近连接", "Recent connections")
-                          : t("等待首次连接", "Never connected")}
-                    </span>
+                    {!hasLastConnectedAt && <span>{t("等待首次连接", "Never connected")}</span>}
                   </span>
-                  <span className="latency-cell">
+                  <span className="latency-cell" data-status={latencyState?.status}>
                     <LatencyIndicator state={latencyState} />
                   </span>
                   <span className="name-cell">
@@ -11920,7 +12063,7 @@ function ConnectionHomeComponent({
                       className="connection-name-link"
                       type="button"
                       aria-label={t("打开连接 {0}", "Open {0}", connection.name)}
-                      title={t("打开连接 {0}", "Open {0}", connection.name)}
+                      title={`${connection.name} · ${formatConnectionAddress(connection)}`}
                       onClick={() => onConnect(connection)}
                     >
                       <span className="connection-name">{connection.name}</span>
@@ -11928,7 +12071,9 @@ function ConnectionHomeComponent({
                     </button>
                   </span>
                   <span className="remark-cell">
-                    <span className="remark-main">{primaryNote(connection)}</span>
+                    <span className="remark-main" title={connection.notes || undefined}>
+                      {primaryNote(connection)}
+                    </span>
                   </span>
                   <span className="action-cell">
                     <button
@@ -11950,7 +12095,7 @@ function ConnectionHomeComponent({
                       <Pencil className="ui-icon" aria-hidden="true" />
                     </button>
                     <button
-                      className="connection-action-icon"
+                      className="connection-action-icon delete"
                       type="button"
                       aria-label={t("删除 {0}", "Delete {0}", connection.name)}
                       title={t("删除", "Delete")}
@@ -11965,73 +12110,7 @@ function ConnectionHomeComponent({
           </div>
         </section>
 
-        <aside className="side-summary" aria-label={t("连接概览和仓库维护", "Connection overview and management")}>
-          <section className="summary-block">
-            <p className="summary-title">{t("仓库概览", "Overview")}</p>
-            <div className="summary-grid">
-              <div className="summary-item">
-                <strong>{connections.length.toString()}</strong>
-                <span>{t("连接", "Connections")}</span>
-              </div>
-              <div className="summary-item">
-                <strong>{groups.groups.length.toString()}</strong>
-                <span>{t("分组", "Groups")}</span>
-              </div>
-              <div className="summary-item">
-                <strong>{favoriteCount.toString()}</strong>
-                <span>{t("收藏", "Favorites")}</span>
-              </div>
-              <div className="summary-item">
-                <strong>{weekCount.toString()}</strong>
-                <span>{t("本周连接", "This week")}</span>
-              </div>
-            </div>
-          </section>
-
-          <section className="summary-block">
-            <p className="summary-title">{t("仓库维护", "Manage connections")}</p>
-            <div className="quick-links">
-              <button className="quick-link" type="button" onClick={onImportConnections}>
-                <Upload className="ui-icon" aria-hidden="true" />
-                <span>
-                  <strong>{t("导入连接", "Import connections")}</strong>
-                  <small>{t("批量迁移时使用", "Bulk migration")}</small>
-                </span>
-              </button>
-              <button className="quick-link" type="button" onClick={onExportConnections}>
-                <Download className="ui-icon" aria-hidden="true" />
-                <span>
-                  <strong>{t("导出连接", "Export connections")}</strong>
-                  <small>{t("加密迁移全部连接", "Transfer all connections with encryption")}</small>
-                </span>
-              </button>
-            </div>
-          </section>
-
-          <section className="summary-block">
-            <p className="summary-title">{t("最近活动", "Recent activity")}</p>
-            <div className="activity-list">
-              {activityConnections.length > 0 ? (
-                activityConnections.map((connection) => (
-                  <button
-                    className="activity-row"
-                    key={connection.id}
-                    type="button"
-                    onClick={() => onConnect(connection)}
-                  >
-                    <span className="latency-dot" />
-                    <span>
-                      <strong>{connection.name}</strong>
-                      <span>{formatRelativeTime(connection.last_connected_at)}</span>
-                    </span>
-                  </button>
-                ))
-              ) : (
-                <p className="connection-board-note">{t("暂无最近活动", "No recent activity")}</p>
-              )}
-            </div>
-          </section>
-        </aside>
+        {summaryMode === "inline" ? summary : null}
       </div>
       <ConfirmDialog
         confirmLabel={t("删除", "Delete")}

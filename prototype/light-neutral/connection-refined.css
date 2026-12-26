@@ -1,0 +1,714 @@
+/* Desktop comparison, scoped to ?layout=refined. Shared tokens, dialogs and sessions
+   come from the workspace preview. The original class approximates the reference. */
+#connections[data-layout='refined'] {
+  --left: 336px;
+  --sidebar: clamp(214px, var(--left), 36vw);
+  --row: 58px;
+  --pad: 20px;
+  --muted-label: var(--mx-muted);
+  --content-edge: color-mix(in srgb, var(--mx-line) 84%, var(--mx-panel));
+  grid-template-rows: 36px minmax(0, 1fr);
+  &.original {
+    --row: 64px;
+    --muted-label: var(--mx-subtle);
+  }
+  &.hide-left {
+    --sidebar: 0px;
+  }
+  & .custom-titlebar {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    border: 0;
+    user-select: none;
+  }
+  & .brand {
+    padding: 0;
+    width: 44px;
+    justify-content: center;
+  }
+  & .brand button {
+    margin: 0;
+  }
+  & .title-session-tabs {
+    padding: 0 6px 0 max(0px, calc(var(--sidebar) - 190px));
+    gap: 4px;
+  }
+  & .tab {
+    height: 28px;
+    font-weight: 500;
+  }
+  & .tab > button {
+    padding: 0 9px;
+    height: 26px;
+    gap: 6px;
+  }
+  & .tab svg {
+    height: 15px;
+    width: 15px;
+    stroke-width: 1.6;
+  }
+  & .sys button {
+    width: 44px;
+    height: 100%;
+    border-radius: 0;
+  }
+  & .sys button svg {
+    width: 13px;
+    height: 13px;
+  }
+  & .workspace-shell {
+    background: var(--mx-chrome-fill);
+  }
+  & .desk {
+    background: var(--mx-panel);
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+    border-radius: var(--mx-window-corner-radius) 0 0;
+    overflow: hidden;
+    position: relative;
+  }
+  & #mx-session {
+    background: var(--mx-panel);
+    border-radius: var(--mx-window-corner-radius) 0 0;
+    overflow: hidden;
+  }
+  & .connection-pane {
+    border: none;
+  }
+  & .connection-pane .floor {
+    border: none;
+    padding: 0 8px;
+  }
+  & .connection-pane .floor button {
+    height: 30px;
+    gap: 8px;
+  }
+  & .connection-pane .floor svg {
+    width: 16px;
+    height: 16px;
+  }
+  & #mx-tree {
+    padding: 12px 9px;
+    scrollbar-color: var(--mx-line-strong) transparent;
+  }
+  & #mx-tree .folder {
+    width: 100%;
+    height: 32px;
+    justify-content: flex-start;
+    padding: 0 7px;
+    gap: 8px;
+    color: var(--gray);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  & .folder svg {
+    stroke-width: 1.65;
+    color: var(--folder, var(--mx-muted));
+  }
+  & .folder[data-act='fold:1'] {
+    --folder: var(--mx-primary);
+  }
+  & .folder[data-act='fold:2'] {
+    --folder: color-mix(in srgb, var(--mx-primary) 35%, var(--mx-success));
+  }
+  & .folder[data-act='fold:3'] {
+    --folder: color-mix(in srgb, var(--mx-warning) 60%, var(--mx-muted));
+  }
+  & .folder[data-act='fold:4'],
+  & .folder[data-act='fold:5'] {
+    --folder: color-mix(in srgb, var(--os-Centos) 86%, var(--mx-text));
+  }
+  & #mx-tree .folder small {
+    color: var(--muted-label);
+    font-size: 12px;
+    margin-left: auto;
+  }
+  & #mx-tree .leaves {
+    margin: 1px 0 4px 15px;
+    padding: 0 0 0 9px;
+    border-left: 1px solid var(--mx-chrome-line);
+  }
+  & #mx-tree .leaf {
+    position: relative;
+    margin: 1px 0;
+  }
+  & #mx-tree .item {
+    height: 37px;
+    padding: 0 27px 0 8px;
+    gap: 8px;
+    text-align: left;
+    font-weight: 520;
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  & .leaf > button:last-child {
+    position: absolute;
+    right: 2px;
+    top: 6px;
+    width: 25px;
+    height: 25px;
+    opacity: 0;
+  }
+  & .leaf > button:last-child svg {
+    height: 14px;
+    width: 14px;
+  }
+  & .leaf:hover > button:last-child,
+  & .leaf:focus-within > button:last-child {
+    opacity: 1;
+  }
+  & #mx-tree .item.chosen {
+    background: color-mix(in srgb, var(--mx-primary) 10%, var(--mx-sidebar-surface));
+  }
+  & #mx-tree .item > span,
+  & .repository-summary button > span,
+  & .profile > small {
+    min-width: 0;
+  }
+  & :is(.leaf, .profile, .repository-summary button, .matches) .cut {
+    display: block;
+  }
+  & #mx-tree .item small {
+    display: block;
+    font-weight: 400;
+    font-size: 11px;
+    line-height: 15px;
+    color: var(--muted-label);
+  }
+  & #mx-tree .tree-tools {
+    display: flex;
+    align-items: center;
+    margin: 10px 0 3px;
+    padding: 5px 0 0 7px;
+    border-top: 1px solid var(--mx-chrome-line);
+    gap: 2px;
+    color: var(--gray);
+  }
+  & #mx-tree .tree-tools > span {
+    font-weight: 550;
+    color: var(--muted-label);
+    margin-right: auto;
+    font-size: 12px;
+  }
+  & .tree-tools button {
+    width: 26px;
+    height: 28px;
+  }
+  & .tree-tools svg {
+    width: 15px;
+    height: 15px;
+    stroke-width: 1.65;
+  }
+  & .repository-toolbar,
+  & .repository-toolbar nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  & .repository-toolbar {
+    min-width: 0;
+    padding: 12px var(--pad);
+    border-bottom: 1px solid var(--mx-line-soft);
+    color: var(--gray);
+  }
+  & .repository-toolbar nav {
+    gap: 4px;
+  }
+  & .repository-toolbar button {
+    height: 30px;
+    gap: 6px;
+    border-radius: 7px;
+  }
+  & .repository-toolbar nav button {
+    padding: 0 11px;
+    border: 1px solid transparent;
+  }
+  & .repository-toolbar button[aria-pressed='true'] {
+    background: var(--faint);
+    color: color-mix(in srgb, var(--accent) 90%, var(--mx-text));
+    font-weight: 550;
+  }
+  & .repository-toolbar svg {
+    width: 15px;
+    height: 15px;
+    stroke-width: 1.7;
+  }
+  & .repository-toolbar .lookup {
+    height: 30px;
+    width: 360px;
+    margin: 0 auto 0 4px;
+    padding: 0 9px;
+    background: var(--quiet);
+    gap: 8px;
+  }
+  & .repository-toolbar .lookup button {
+    height: 24px;
+    width: 24px;
+  }
+  & .repository-toolbar .lookup:focus-within {
+    background: var(--mx-panel);
+  }
+  & .repository-toolbar .lookup input::placeholder {
+    color: var(--muted-label);
+  }
+  & .repository-toolbar > button.icon-only {
+    width: 30px;
+    border: 1px solid var(--mx-line);
+  }
+  & .repository-toolbar .primary {
+    padding: 0 12px;
+    background: var(--mx-primary);
+    font-weight: 500;
+  }
+  & .repository-toolbar .primary:hover {
+    background: var(--accent);
+  }
+  & .repository-toolbar [data-act='summary'] {
+    display: none;
+  }
+  & .repository-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(236px, 23%, 284px);
+    gap: 16px;
+    padding: 14px var(--pad) 20px;
+    min-height: 0;
+    position: relative;
+  }
+  & .grid,
+  & .repository-summary section {
+    border: 1px solid var(--content-edge);
+    border-radius: 8px;
+    background: var(--mx-panel);
+  }
+  & .grid {
+    container-name: board;
+    scrollbar-width: thin;
+    scrollbar-color: var(--mx-line-strong) transparent;
+  }
+  & .columns,
+  & .entry {
+    display: grid;
+    align-items: center;
+    gap: 12px;
+    padding: 0 12px;
+    grid-template-columns: 48px minmax(92px, 0.52fr) 72px minmax(180px, 1.28fr) minmax(86px, 0.9fr) 106px;
+  }
+  & .columns {
+    height: 38px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--mx-panel-soft);
+    border-bottom: 1px solid var(--content-edge);
+    font-size: 12px;
+    color: var(--muted-label);
+    font-weight: 500;
+  }
+  & .columns span:first-child,
+  & .columns span:last-child {
+    text-align: center;
+  }
+  & .entry {
+    height: var(--row);
+    border-bottom: 1px solid var(--mx-line-soft);
+    scroll-margin-top: 38px;
+    cursor: default;
+  }
+  & .entry:last-child {
+    border-bottom: 0;
+  }
+  & .entry:hover {
+    background: var(--mx-panel-soft);
+  }
+  & .entry.selected {
+    background: var(--faint);
+  }
+  & .entry .os {
+    width: 30px;
+    height: 30px;
+    justify-self: center;
+    border-radius: 7px;
+    background: color-mix(in srgb, currentColor 7%, var(--mx-panel));
+  }
+  & .entry .os svg {
+    width: 18px;
+    height: 18px;
+  }
+  & .when {
+    font-size: 12.5px;
+    color: var(--gray);
+  }
+  & .when small {
+    display: none;
+  }
+  & .entry :is(.probe, .signal) {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--gray);
+    white-space: nowrap;
+  }
+  & .probe.timeout {
+    color: color-mix(in srgb, var(--mx-danger) 82%, var(--mx-text));
+  }
+  & .timeout .dot {
+    background: var(--mx-danger);
+  }
+  & .profile {
+    text-align: left;
+    display: grid;
+    justify-content: stretch;
+    gap: 2px;
+    min-width: 0;
+    padding: 4px 6px;
+    margin: 0 -6px;
+    height: 44px;
+    font-weight: 560;
+    line-height: 18px;
+  }
+  & .profile:hover {
+    background: var(--faint);
+    color: var(--accent);
+  }
+  & .profile small {
+    font: 12px/16px var(--font-mono);
+    color: var(--muted-label);
+  }
+  & .entry > .cut {
+    color: var(--gray);
+    font-size: 12.5px;
+  }
+  & .commands {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+  }
+  & .commands button {
+    width: 29px;
+    height: 29px;
+    color: var(--mx-muted);
+  }
+  & .commands svg {
+    height: 14px;
+    width: 14px;
+    stroke-width: 1.6;
+  }
+  & .commands button:first-child {
+    color: var(--accent);
+  }
+  & .commands button:first-child svg {
+    fill: color-mix(in srgb, var(--mx-primary) 10%, transparent);
+  }
+  & .commands button:first-child:hover {
+    background: var(--faint);
+  }
+  & .commands button:last-child:hover {
+    color: var(--mx-danger);
+    background: color-mix(in srgb, var(--mx-danger) 9%, var(--mx-panel));
+  }
+  & .repository-summary {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--mx-line-strong) transparent;
+  }
+  & .repository-summary section {
+    padding: 13px 14px 12px;
+    min-width: 0;
+    flex: none;
+  }
+  & .repository-summary h2 {
+    font-size: 13.5px;
+    font-weight: 600;
+    margin-bottom: 9px;
+  }
+  & .metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding-top: 2px;
+  }
+  & .metrics div {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 4px;
+    padding: 8px 6px;
+  }
+  & .metrics div:nth-child(2n) {
+    border-left: 1px solid var(--mx-line-soft);
+    padding-left: 18px;
+  }
+  & .metrics div:nth-child(n + 3) {
+    border-top: 1px solid var(--mx-line-soft);
+    padding-top: 11px;
+  }
+  & .metrics dd {
+    font-size: 21px;
+    line-height: 1.1;
+    font-weight: 600;
+    letter-spacing: -0.45px;
+  }
+  & .metrics dt,
+  & .repository-summary small {
+    font-size: 12px;
+    line-height: 17px;
+    color: var(--muted-label);
+    font-weight: 400;
+    display: block;
+  }
+  & .repository-summary button {
+    width: 100%;
+    padding: 0 6px;
+    gap: 10px;
+    height: 48px;
+    justify-content: flex-start;
+    text-align: left;
+    font-weight: 500;
+  }
+  & .repository-summary button > svg {
+    color: var(--mx-muted);
+    stroke-width: 1.6;
+  }
+  & .repository-summary small {
+    margin-top: 2px;
+  }
+  & .activity button {
+    height: 45px;
+    font-size: 12.5px;
+  }
+  & .activity .dot {
+    margin: 0 3px 18px 1px;
+  }
+  & .matches {
+    max-height: 38vh;
+    overflow: auto;
+  }
+  & .matches button {
+    display: flex;
+    width: 100%;
+    height: 38px;
+    justify-content: flex-start;
+  }
+  & .matches small {
+    color: var(--mx-muted);
+    margin-left: auto;
+    min-width: 0;
+  }
+  /* Switch the styling in place without resetting selection or list data. */
+  &.original {
+    & .columns {
+      height: 40px;
+      background: var(--mx-panel);
+    }
+    & .columns span:first-child {
+      text-align: left;
+    }
+    & .tab.current,
+    & .repository-toolbar button[aria-pressed='true'] {
+      color: var(--mx-text);
+      font-weight: 500;
+      background: var(--mx-active);
+    }
+    & .tab.current svg {
+      color: inherit;
+    }
+    & .repository-toolbar nav {
+      gap: 8px;
+    }
+    & .repository-toolbar nav button {
+      height: 28px;
+      padding: 0 10px;
+    }
+    & .repository-toolbar .lookup {
+      background: var(--mx-panel);
+    }
+    & .when {
+      font-size: 13px;
+      color: var(--mx-text);
+    }
+    & .when small {
+      display: block;
+      color: var(--muted-label);
+      margin-top: 3px;
+      font-size: 11px;
+    }
+    & .commands button:first-child {
+      color: var(--mx-muted);
+    }
+    & .commands button:first-child svg {
+      fill: none;
+    }
+    & .entry .os {
+      border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+      background: color-mix(in srgb, currentColor 5%, var(--mx-panel));
+    }
+    & .probe.timeout {
+      color: var(--mx-muted);
+    }
+    & .metrics {
+      gap: 8px;
+    }
+    & .metrics div {
+      padding: 8px;
+      border: 1px solid var(--mx-line-soft);
+      border-radius: 8px;
+    }
+    & .metrics dd {
+      font: 560 18px/1 var(--font-mono);
+    }
+    & .metrics dt,
+    & .repository-summary small {
+      font-size: 11px;
+    }
+    & #mx-tree .item {
+      height: 35px;
+      font-size: 12px;
+    }
+    & #mx-tree .item small {
+      font-size: 10px;
+    }
+    & #mx-tree .leaves {
+      margin-left: 18px;
+      padding-left: 12px;
+    }
+    & #mx-tree .tree-tools {
+      border-color: transparent;
+      padding-left: 0;
+    }
+  }
+  @media (max-width: 1250px) {
+    --left: 258px;
+    --pad: 14px;
+  }
+  @media (max-width: 1150px) {
+    & .sys button:first-child {
+      display: inline-flex;
+    }
+  }
+  @media (max-width: 800px) {
+    & .custom-titlebar {
+      grid-template-columns: 44px minmax(0, 1fr);
+    }
+    & .title-session-tabs {
+      padding-left: 0;
+    }
+    & .connection-pane {
+      width: min(300px, 85vw);
+    }
+  }
+  @container (max-width:930px) {
+    & .repository-toolbar [data-act='summary'] {
+      display: inline-flex;
+    }
+    & .repository-toolbar [data-act='summary'][aria-expanded='true'] {
+      color: var(--accent);
+      background: var(--faint);
+    }
+    & .repository-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    & .repository-summary {
+      display: none;
+    }
+    &.show-summary .repository-summary {
+      display: flex;
+      position: absolute;
+      inset: 0 0 0 auto;
+      width: min(298px, 100%);
+      padding: 12px;
+      gap: 10px;
+      background: var(--mx-panel-soft);
+      box-shadow: var(--mx-glass-shadow);
+      border-left: 1px solid var(--mx-line);
+      z-index: 2;
+    }
+  }
+  @container (max-width:670px) {
+    & .repository-toolbar {
+      gap: 5px;
+      padding: 10px;
+    }
+    & .repository-toolbar nav {
+      gap: 1px;
+    }
+    & .repository-toolbar nav button {
+      padding: 0 8px;
+    }
+    & .repository-toolbar nav svg {
+      display: none;
+    }
+    & .repository-toolbar .primary {
+      padding: 0 8px;
+    }
+    & .repository-body {
+      padding: 10px;
+    }
+  }
+  @container (max-width:530px) {
+    & .repository-toolbar {
+      flex-wrap: wrap;
+    }
+    & .repository-toolbar .lookup {
+      order: 1;
+      margin: 3px 0 0;
+      flex: 0 0 100%;
+      width: 100%;
+    }
+    & .repository-toolbar nav {
+      margin-right: auto;
+    }
+    & .repository-toolbar .primary span {
+      display: none;
+    }
+  }
+  @container (max-width:370px) {
+    &.original .repository-toolbar nav {
+      gap: 1px;
+    }
+    &.original .repository-toolbar nav button {
+      padding: 0 6px;
+    }
+  }
+  @container board (max-width:730px) {
+    & :is(.columns, .entry) {
+      grid-template-columns: 34px 78px 68px minmax(0, 1fr) minmax(80px, 0.55fr) 92px;
+      gap: 8px;
+      padding: 0 9px;
+    }
+    & .commands {
+      gap: 1px;
+    }
+  }
+  @container board (max-width:635px) {
+    & :is(.columns, .entry) {
+      grid-template-columns: 32px 74px 64px minmax(0, 1fr) 88px;
+      gap: 6px;
+    }
+    & :is(.columns, .entry) > :nth-child(5) {
+      display: none;
+    }
+  }
+  @container board (max-width:485px) {
+    & :is(.columns, .entry) {
+      grid-template-columns: 30px 62px minmax(0, 1fr) 80px;
+      gap: 4px;
+      padding: 0 6px;
+    }
+    & :is(.columns, .entry) > :nth-child(2) {
+      display: none;
+    }
+    & .commands button {
+      width: 26px;
+    }
+  }
+  @container board (max-width:350px) {
+    & :is(.columns, .entry) {
+      grid-template-columns: 30px minmax(0, 1fr) 80px;
+    }
+    & :is(.columns, .entry) > :nth-child(3) {
+      display: none;
+    }
+  }
+}

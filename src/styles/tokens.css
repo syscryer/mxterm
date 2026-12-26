@@ -10,6 +10,10 @@
   --mx-line-strong: #c9ced6;
   --mx-text: #20242a;
   --mx-muted: #626b78;
+  --mx-system-logo-weight: 78%;
+  --mx-kylin-blue: #087dc0;
+  --mx-kylin-deep: #07477f;
+  --mx-kylin-light: #9cdef6;
   --mx-subtle: #8a93a0;
   --mx-active: rgba(148, 148, 148, 0.13);
   --mx-active-strong: rgba(105, 105, 105, 0.16);
@@ -215,6 +219,10 @@ body[data-theme-mode="dark"] {
   --mx-line-strong: #3a4250;
   --mx-text: #e6e9ee;
   --mx-muted: #a4adb9;
+  --mx-system-logo-weight: 62%;
+  --mx-kylin-blue: #319ee0;
+  --mx-kylin-deep: #3378b6;
+  --mx-kylin-light: #b3e9ff;
   --mx-subtle: #737d8b;
   --mx-active: rgb(255 255 255 / 10%);
   --mx-active-strong: rgb(255 255 255 / 16%);
@@ -399,6 +407,10 @@ body[data-platform="macos"][data-theme-mode="dark"] {
     --mx-line-strong: #3a4250;
     --mx-text: #e6e9ee;
     --mx-muted: #a4adb9;
+    --mx-system-logo-weight: 62%;
+    --mx-kylin-blue: #319ee0;
+    --mx-kylin-deep: #3378b6;
+    --mx-kylin-light: #b3e9ff;
     --mx-subtle: #737d8b;
     --mx-active: rgb(255 255 255 / 10%);
     --mx-active-strong: rgb(255 255 255 / 16%);

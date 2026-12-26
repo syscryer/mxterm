@@ -1,0 +1,1268 @@
+/* System logo colors match the existing connection tree. */
+#connections {
+  --os-Ubuntu: #e95420;
+  --os-Debian: light-dark(#a81d33, color-mix(in srgb, #a81d33 52%, var(--mx-text)));
+  --os-Centos: light-dark(#7165ae, color-mix(in srgb, #7165ae 58%, var(--mx-text)));
+  --os-Rockylinux: #10b981;
+  --os-Fedora: #4089ca;
+  --os-Redhat: #ee0000;
+  --os-Archlinux: #1793d1;
+  --os-Alpinelinux: light-dark(#0d597f, color-mix(in srgb, #0d597f 56%, var(--mx-text)));
+  --os-Apple: var(--mx-text);
+  --os-Windows: #1793d1;
+  display: grid;
+  overflow: hidden;
+}
+#connections :is(.custom-titlebar, .workspace-shell, .connection-pane) {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+}
+#connections .workspace-shell {
+  overflow: hidden;
+}
+#connections .connection-pane {
+  border-right: 1px solid var(--mx-sidebar-border);
+}
+#connections .title-session-tabs {
+  min-width: 0;
+}
+#connections .brand img {
+  border-radius: 6px;
+}
+#connections :is(button, input) {
+  font-family: var(--font-ui);
+}
+#connections .grid {
+  min-height: 0;
+}
+
+/* Connection workspace preview. All measurements are CSS pixels at desktop scale. */
+body:has(#connections:target) {
+  min-width: 0;
+  min-height: 0;
+  background: var(--mx-material-bg);
+}
+body:has(#connections:target) > :not(#connections),
+#connections:not(:target),
+#connections [hidden] {
+  display: none !important;
+}
+#connections {
+  --left: 286px;
+  --right: 318px;
+  --sidebar: clamp(214px, var(--left), 36vw);
+  --faint: color-mix(in srgb, var(--mx-primary) 10%, var(--mx-panel));
+  --accent: color-mix(in srgb, var(--mx-primary) 88%, var(--mx-text));
+  --gray: color-mix(in srgb, var(--mx-muted) 85%, var(--mx-text));
+  --star: color-mix(in srgb, var(--mx-warning) 76%, var(--mx-macos-traffic-minimize));
+  --quiet: color-mix(in srgb, var(--mx-panel-soft) 65%, var(--mx-panel));
+  --text-on-primary: var(--mx-panel);
+  --row: 52px;
+  --pad: 24px;
+  font: 13px/1.45 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+  height: 100%;
+  grid-template-rows: 46px minmax(0, 1fr);
+  background: var(--mx-chrome-fill);
+  color: var(--mx-text);
+  isolation: isolate;
+}
+#connections.compact {
+  --row: 43px;
+}
+#connections.floating {
+  width: 88%;
+  height: 88%;
+  position: fixed;
+  inset: 6%;
+  box-shadow: var(--mx-glass-shadow);
+  border: 1px solid var(--mx-line);
+  border-radius: var(--mx-window-corner-radius);
+}
+#connections :is(h1, h2, p, h3, dl, dd) {
+  margin: 0;
+}
+#connections svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#connections button,
+#connections a {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  line-height: 1.3;
+  padding: 0 9px;
+  height: 32px;
+  gap: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: transparent;
+  border-radius: 6px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+#connections :is(button, a):hover {
+  background: var(--mx-sidebar-hover);
+  color: var(--mx-text);
+}
+#connections :is(button, a):active {
+  background: var(--mx-active-strong);
+}
+#connections button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+#connections :focus-visible {
+  outline: 2px solid var(--mx-primary);
+  outline-offset: -2px;
+}
+#connections button:where(.icon-only) {
+  padding: 0;
+  width: 32px;
+}
+#connections button.outline {
+  border: 1px solid var(--mx-line);
+  background: var(--mx-panel);
+  padding: 0 11px;
+}
+#connections .outline:hover {
+  background: var(--mx-panel-soft);
+  border-color: var(--mx-line-strong);
+}
+#connections button.primary {
+  background: var(--accent);
+  color: var(--text-on-primary);
+  padding: 0 14px;
+  font-weight: 550;
+}
+#connections .primary:hover {
+  background: color-mix(in srgb, var(--accent) 87%, var(--mx-text));
+}
+#connections button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--faint);
+}
+#connections .cut {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#connections
+  :is(
+    .brand,
+    .sys,
+    .bar,
+    .floor,
+    .line,
+    .title-session-tabs,
+    .nav-button,
+    .tree-head,
+    .group-name,
+    .tab,
+    .lookup,
+    .meta,
+    .controls,
+    .os,
+    .signal,
+    .cell,
+    .dialog-head,
+    .actions,
+    .spread
+  ) {
+  display: flex;
+  align-items: center;
+}
+#connections :is(.line, .meta, .cell, .controls, .actions, .spread) {
+  gap: 8px;
+  min-width: 0;
+}
+#connections .spread {
+  justify-content: space-between;
+}
+#connections i {
+  display: block;
+  height: 17px;
+  width: 1px;
+  background: var(--mx-line-strong);
+  flex: none;
+  margin: 0 6px;
+}
+#connections .custom-titlebar {
+  grid-template-columns: var(--sidebar) minmax(0, 1fr) auto;
+  background: var(--mx-chrome-fill);
+  border-bottom: 1px solid var(--mx-chrome-line);
+}
+#connections .brand {
+  gap: 9px;
+  padding: 0 12px 0 19px;
+  color: var(--mx-text);
+  font-size: 15px;
+  letter-spacing: -0.25px;
+}
+#connections .brand button {
+  margin-left: auto;
+  color: var(--gray);
+}
+#connections .brand svg {
+  width: 17px;
+  height: 17px;
+}
+#connections .sys {
+  gap: 1px;
+  color: var(--gray);
+  padding-right: 4px;
+}
+#connections .sys button:not(:first-child) {
+  width: 40px;
+}
+#connections .sys button:not(:first-child) svg {
+  width: 14px;
+  height: 14px;
+}
+#connections .sys button:last-child:hover {
+  background: var(--mx-danger);
+  color: var(--mx-panel);
+}
+#connections .title-session-tabs {
+  overflow: auto;
+  scrollbar-width: none;
+  gap: 5px;
+  padding: 0 8px 0 4px;
+  color: var(--gray);
+}
+#connections .tab {
+  height: 32px;
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  gap: 1px;
+}
+#connections .tab > button {
+  height: 28px;
+  max-width: 180px;
+  padding: 0 11px;
+  min-width: 0;
+}
+#connections .tab > button:not(:last-child) {
+  padding-right: 5px;
+}
+#connections .tab .close-tab {
+  width: 22px;
+  height: 22px;
+  margin-right: 4px;
+}
+#connections .tab .close-tab svg {
+  width: 13px;
+  height: 13px;
+}
+#connections .tab:hover {
+  background: var(--mx-sidebar-hover);
+}
+#connections .tab button:not(.close-tab):hover {
+  background: transparent;
+}
+#connections .tab.current {
+  background: var(--mx-panel);
+  color: var(--mx-text);
+  border-color: var(--mx-chrome-line);
+  font-weight: 600;
+}
+#connections .tab.current svg:not(.logo) {
+  color: var(--accent);
+}
+#connections .workspace-shell {
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
+  position: relative;
+  background: var(--mx-panel);
+}
+#connections .connection-pane {
+  position: relative;
+  grid-template-rows: minmax(0, 1fr) 40px;
+  background: var(--mx-sidebar-surface);
+  border-color: var(--mx-sidebar-border);
+}
+#connections.hide-left {
+  --sidebar: 0px;
+}
+#connections.hide-left .connection-pane {
+  display: none;
+}
+#connections.hide-left :is(.desk, #mx-session) {
+  grid-column: 2;
+}
+#connections.hide-left .brand {
+  width: 48px;
+  padding: 0 7px;
+}
+#connections.hide-left .brand :not(button, svg, use) {
+  display: none;
+}
+#connections.hide-left .custom-titlebar {
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+}
+#connections .split {
+  position: absolute;
+  inset: 0 -3px 0 auto;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 3;
+  touch-action: none;
+}
+#connections .split:hover,
+#connections .split:active {
+  background: color-mix(in srgb, var(--mx-primary) 32%, transparent);
+}
+#mx-tree {
+  padding: 14px 11px;
+  overflow: auto;
+  scrollbar-width: thin;
+  user-select: none;
+}
+#mx-tree section + section {
+  margin-top: 15px;
+  padding-top: 13px;
+  border-top: 1px solid var(--mx-chrome-line);
+}
+#mx-tree .nav-button,
+#mx-tree .group-name {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 10px;
+  padding: 0 11px;
+  height: 36px;
+  margin: 1px 0;
+}
+#mx-tree .nav-button {
+  font-size: 13.5px;
+}
+#mx-tree .nav-button svg {
+  color: var(--gray);
+  width: 17px;
+  height: 17px;
+}
+#mx-tree .nav-button.active,
+#mx-tree .group-name.active {
+  background: color-mix(in srgb, var(--mx-primary) 12%, var(--mx-sidebar-surface));
+  color: var(--accent);
+  font-weight: 600;
+}
+#mx-tree .active :is(svg, small) {
+  color: inherit;
+}
+#mx-tree small {
+  font-size: 12px;
+  color: var(--mx-muted);
+  margin-left: auto;
+  font-weight: 400;
+}
+#mx-tree .tree-head {
+  color: var(--mx-muted);
+  font-size: 12px;
+  line-height: 30px;
+  font-weight: 550;
+  padding: 0 2px 4px 11px;
+  justify-content: space-between;
+}
+#mx-tree .tree-head button {
+  height: 26px;
+  width: 26px;
+}
+#mx-tree .tree-head svg {
+  width: 15px;
+}
+#mx-tree .folder-line {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+}
+#mx-tree .chev {
+  width: 24px;
+  height: 30px;
+  color: var(--mx-muted);
+}
+#mx-tree .chev svg {
+  width: 14px;
+}
+#mx-tree .group-name {
+  height: 33px;
+  padding: 0 11px 0 5px;
+  margin: 0;
+  gap: 9px;
+}
+#mx-tree .group-name svg {
+  color: var(--mx-muted);
+}
+#mx-tree .group-name.active svg {
+  color: inherit;
+}
+#mx-tree .branch {
+  margin: 2px 0 5px 36px;
+  padding-left: 6px;
+  border-left: 1px solid var(--mx-line-strong);
+}
+#mx-tree .item {
+  width: 100%;
+  height: 31px;
+  justify-content: flex-start;
+  padding: 0 9px;
+  gap: 9px;
+  font-size: 12.5px;
+}
+#mx-tree .item.chosen {
+  background: var(--mx-sidebar-active);
+}
+#mx-tree .item .dot {
+  margin-left: auto;
+}
+#mx-tree .quick {
+  height: 34px;
+  padding: 0 11px;
+}
+#mx-tree .quiet {
+  color: var(--mx-muted);
+  padding: 5px 12px;
+}
+#connections .floor {
+  min-width: 0;
+  gap: 6px;
+  padding: 0 13px;
+  color: var(--mx-muted);
+  font-size: 12px;
+  border-top: 1px solid var(--mx-line);
+}
+#connections .floor button {
+  height: 27px;
+  padding: 0 7px;
+}
+#connections .floor svg {
+  width: 15px;
+  height: 15px;
+}
+#connections .connection-pane .floor {
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--gray);
+}
+#connections .desk {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  grid-template-rows: 66px minmax(0, 1fr) 40px;
+  container-type: inline-size;
+}
+#connections .bar {
+  gap: 7px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--mx-line);
+  color: var(--gray);
+}
+#connections h1 {
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.25px;
+  color: var(--mx-text);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  min-width: 0;
+}
+#connections h1 small {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--mx-muted);
+}
+#connections .lookup {
+  height: 34px;
+  border: 1px solid var(--mx-line);
+  border-radius: 7px;
+  background: var(--quiet);
+  padding: 0 8px 0 11px;
+  gap: 8px;
+  width: clamp(226px, 33%, 465px);
+  min-width: 0;
+  margin-left: 14px;
+  margin-right: 4px;
+  color: var(--mx-muted);
+}
+#connections .lookup > span {
+  display: flex;
+}
+#connections .lookup:focus-within,
+#connections .fields input:focus {
+  border-color: var(--mx-primary);
+  background: var(--mx-panel);
+  outline: 2px solid var(--faint);
+}
+#connections .lookup input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  outline: none;
+  border: 0;
+  color: var(--mx-text);
+  padding: 0;
+}
+#connections input::placeholder {
+  color: var(--mx-muted);
+}
+#connections kbd {
+  font: 11px var(--font-ui);
+  border: 1px solid var(--mx-line);
+  border-radius: 4px;
+  background: var(--mx-panel);
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+#connections .lookup button {
+  width: 22px;
+  height: 22px;
+}
+#connections .bar .primary {
+  height: 34px;
+}
+#connections .bar i {
+  margin: 0 5px;
+}
+#connections .data {
+  display: flex;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+#connections .grid {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--mx-line-strong) transparent;
+}
+#connections :is(#mx-head, .record) {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(248px, 1.42fr) minmax(88px, 0.43fr) minmax(112px, 0.65fr) minmax(
+      92px,
+      0.5fr
+    ) minmax(108px, 0.6fr) minmax(100px, 1fr) 85px;
+  gap: 14px;
+  padding: 0 var(--pad);
+}
+#mx-head {
+  height: 38px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--mx-panel-soft);
+  border-bottom: 1px solid var(--mx-line);
+  font-size: 12px;
+  color: var(--gray);
+}
+#mx-head button {
+  width: fit-content;
+  padding: 0 4px;
+  margin-left: -4px;
+  height: 26px;
+  gap: 5px;
+}
+#mx-head button svg {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+#mx-head button:not(.sorted) svg {
+  opacity: 0;
+}
+#mx-head button:hover svg,
+#mx-head button:focus-visible svg {
+  opacity: 1;
+}
+#mx-head button.sorted {
+  color: var(--accent);
+  font-weight: 600;
+}
+#mx-head > span {
+  justify-self: end;
+  width: 69px;
+  text-align: center;
+}
+#connections .record {
+  height: var(--row);
+  border-bottom: 1px solid var(--mx-line-soft);
+  cursor: default;
+  scroll-margin-top: 39px;
+}
+#connections .record:hover {
+  background: var(--mx-panel-soft);
+}
+#connections .record.selected {
+  background: var(--faint);
+  box-shadow: inset 3px 0 var(--mx-primary);
+}
+#connections .record .cell {
+  gap: 12px;
+}
+#connections .os {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  justify-content: center;
+  flex: none;
+  background: color-mix(in srgb, currentColor 8%, var(--mx-panel));
+}
+#connections .os svg {
+  height: 19px;
+  width: 19px;
+}
+#connections .os.large {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+}
+#connections .os.large svg {
+  height: 25px;
+  width: 25px;
+}
+#connections .record .host {
+  display: block;
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+  container-type: inline-size;
+}
+#connections .host strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 19px;
+  min-width: 0;
+}
+#connections .host .line {
+  gap: 7px;
+}
+#connections .host .line svg {
+  height: 12px;
+  width: 12px;
+  fill: var(--star);
+  stroke: var(--star);
+}
+#connections .host small {
+  font: 12px/17px var(--font-mono);
+  color: var(--mx-muted);
+  display: block;
+}
+#connections .proto {
+  width: fit-content;
+  font: 600 11px/19px var(--font-ui);
+  letter-spacing: 0.22px;
+  border-radius: 4px;
+  padding: 0 6px;
+  background: var(--mx-chrome-fill);
+  color: var(--gray);
+  border: 1px solid var(--mx-line-soft);
+}
+#connections .record .group,
+#connections .record .ago,
+#connections .record .note {
+  color: var(--gray);
+  font-size: 12.5px;
+}
+#connections .record .note {
+  color: var(--mx-muted);
+}
+#connections .record .group svg {
+  color: var(--mx-subtle);
+  width: 14px;
+}
+#connections .dot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  background: var(--mx-success);
+  border-radius: 50%;
+  flex: none;
+}
+#connections .signal {
+  font-size: 12.5px;
+  gap: 8px;
+  white-space: nowrap;
+}
+#connections .signal b {
+  display: flex;
+  gap: 2px;
+  align-items: end;
+  height: 13px;
+  color: var(--mx-success);
+}
+#connections .signal i {
+  width: 3px;
+  margin: 0;
+  border-radius: 1px;
+  background: currentColor;
+}
+#connections .signal .off {
+  background: var(--mx-line-strong);
+}
+#connections .slow b {
+  color: var(--mx-warning);
+}
+#connections .failed {
+  color: var(--mx-danger);
+}
+#connections .idle {
+  color: var(--mx-muted);
+}
+#connections .signal svg {
+  width: 15px;
+}
+#connections .controls {
+  justify-content: flex-end;
+  color: var(--mx-muted);
+  gap: 5px;
+}
+#connections .controls .go {
+  width: 32px;
+  color: var(--accent);
+}
+#connections .controls .go:hover {
+  background: var(--faint);
+}
+#connections .controls .go svg {
+  width: 15px;
+  fill: color-mix(in srgb, var(--mx-primary) 15%, transparent);
+}
+#connections .desk .floor {
+  background: var(--quiet);
+  padding: 0 calc(var(--pad) - 4px);
+}
+#mx-count {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin-right: auto;
+  padding-left: 4px;
+  min-width: 0;
+}
+#mx-count span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+#connections .empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  align-content: center;
+  min-height: 260px;
+  padding: 32px;
+  color: var(--mx-muted);
+  text-align: center;
+}
+#connections .empty > svg {
+  width: 32px;
+  height: 32px;
+}
+#connections .empty strong {
+  color: var(--mx-text);
+  font-size: 15px;
+}
+#mx-detail {
+  position: relative;
+  width: min(var(--right), 41%);
+  border-left: 1px solid var(--mx-line);
+  background: var(--quiet);
+  flex: none;
+  min-width: 275px;
+}
+#mx-detail .split {
+  left: -3px;
+  right: auto;
+}
+#mx-detail .inner {
+  height: 100%;
+  overflow: auto;
+  padding: 0 18px;
+}
+#mx-detail h2,
+#mx-modal h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+#mx-detail .spread {
+  min-height: 46px;
+}
+#mx-detail h3 {
+  font-size: 16px;
+}
+#mx-detail section {
+  border-top: 1px solid var(--mx-line);
+  padding: 17px 0;
+}
+#mx-detail section > .cell {
+  gap: 12px;
+  margin-bottom: 16px;
+}
+#mx-detail button.primary {
+  flex: 1;
+}
+#connections .fav {
+  color: var(--star);
+}
+#connections .fav svg {
+  fill: currentColor;
+}
+#mx-detail dl {
+  display: grid;
+  grid-template-columns: 69px 1fr;
+  gap: 15px 6px;
+}
+#mx-detail dt,
+#connections .muted {
+  color: var(--mx-muted);
+}
+#mx-detail dd {
+  overflow-wrap: anywhere;
+}
+#mx-detail .line .copy {
+  width: 23px;
+  height: 22px;
+  color: var(--gray);
+}
+#mx-detail .copy svg {
+  width: 14px;
+}
+#mx-detail .trend {
+  width: 100%;
+  height: 65px;
+  color: var(--mx-primary);
+  margin-top: 10px;
+  stroke-width: 1.6;
+}
+#mx-menu,
+#mx-modal,
+#mx-toast {
+  border: 1px solid var(--mx-glass-border);
+  border-radius: 8px;
+  background: var(--mx-panel);
+  box-shadow: var(--mx-glass-shadow);
+  color: var(--mx-text);
+}
+#mx-menu {
+  position: fixed;
+  padding: 5px;
+  min-width: 194px;
+  max-height: calc(100% - 14px);
+  overflow: auto;
+  z-index: 10;
+  background: var(--mx-material-panel);
+  backdrop-filter: blur(22px);
+}
+#mx-menu :is(a, button) {
+  width: 100%;
+  justify-content: flex-start;
+  display: flex;
+  gap: 10px;
+}
+#mx-menu .tick {
+  margin-left: auto;
+  color: var(--accent);
+}
+#mx-menu small {
+  display: block;
+  color: var(--mx-muted);
+  padding: 5px 10px;
+  font-size: 12px;
+}
+#mx-menu hr {
+  border: 0;
+  border-top: 1px solid var(--mx-line);
+  margin: 5px;
+}
+#connections .danger {
+  color: var(--mx-danger);
+}
+#connections .danger:hover {
+  background: color-mix(in srgb, var(--mx-danger) 9%, var(--mx-panel));
+  color: var(--mx-danger);
+}
+#mx-modal {
+  padding: 0;
+  width: min(444px, 95vw);
+  max-height: 94vh;
+}
+#mx-modal::backdrop {
+  background: color-mix(in srgb, var(--mx-terminal) 30%, transparent);
+}
+#mx-modal .dialog-head {
+  padding: 12px 14px 12px 20px;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--mx-line);
+}
+#mx-modal form {
+  max-height: calc(94vh - 2px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+#mx-modal .fields {
+  padding: 20px;
+  display: grid;
+  gap: 16px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+#mx-modal label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--gray);
+  min-width: 0;
+}
+#mx-modal .fields input:not([type='checkbox']) {
+  width: 100%;
+  height: 34px;
+  min-width: 0;
+  padding: 0 9px;
+  color: var(--mx-text);
+  border: 1px solid var(--mx-line);
+  border-radius: 6px;
+  background: var(--mx-panel-soft);
+  font-size: 13px;
+}
+#mx-modal .pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px;
+  gap: 12px;
+}
+#mx-modal .choices {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+#mx-modal .choices button {
+  border: 1px solid var(--mx-line);
+  min-height: 30px;
+  height: auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#mx-modal .choices button[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+#mx-modal .actions {
+  justify-content: flex-end;
+  border-top: 1px solid var(--mx-line);
+  padding: 12px 18px;
+  background: var(--mx-panel-soft);
+}
+#mx-modal p {
+  overflow-wrap: anywhere;
+}
+#mx-modal .remove {
+  background: var(--mx-danger);
+  color: var(--mx-panel);
+}
+#mx-toast {
+  position: fixed;
+  bottom: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  z-index: 9;
+  max-width: 94vw;
+}
+#mx-session {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: 46px 1fr 40px;
+}
+#mx-session header {
+  padding: 0 16px;
+  border-bottom: 1px solid var(--mx-line);
+}
+#mx-session .screen {
+  overflow: auto;
+  background: var(--mx-terminal);
+  color: var(--mx-terminal-text);
+  padding: 20px;
+  font: 14px/1.8 var(--font-mono);
+}
+#mx-session pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+#mx-session .prompt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--mx-primary-dark);
+}
+#mx-session .prompt span {
+  max-width: 70%;
+  overflow-wrap: anywhere;
+}
+#mx-session .prompt input:focus-visible {
+  outline: none;
+  caret-color: var(--mx-primary-dark);
+}
+#mx-session .prompt:focus-within span {
+  color: var(--mx-terminal-text);
+}
+#mx-session input {
+  width: 0;
+  flex: 1;
+  background: transparent;
+  outline: none;
+  border: none;
+  color: var(--mx-terminal-text);
+}
+#mx-session .empty {
+  background: var(--mx-panel-soft);
+  align-content: center;
+}
+#mx-session .empty > svg {
+  width: 58px;
+  height: 58px;
+}
+#mx-session .empty strong {
+  font-size: 20px;
+}
+#mx-session footer {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+#mx-restore {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  background: var(--mx-material-bg);
+  place-items: center;
+  z-index: 12;
+}
+#connections .spin {
+  animation: mx-spin 1s linear infinite;
+}
+@keyframes mx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #connections .spin {
+    animation: none;
+  }
+}
+@container (max-width:1080px) {
+  #connections :is(.record, #mx-head) {
+    grid-template-columns: minmax(216px, 1fr) 80px 0.58fr 88px 101px 72px;
+    gap: 11px;
+  }
+  #connections :is(.record, #mx-head) > :nth-child(6) {
+    display: none;
+  }
+}
+@container (max-width:865px) {
+  #connections :is(.record, #mx-head) {
+    grid-template-columns: minmax(195px, 1fr) 72px 86px 94px 68px;
+    gap: 7px;
+  }
+  #connections :is(.record, #mx-head) > :nth-child(3),
+  #mx-count span:nth-child(n + 4),
+  #connections .lookup kbd {
+    display: none;
+  }
+  #mx-detail {
+    width: min(310px, 50%);
+    min-width: 0;
+  }
+  #mx-detail .split {
+    display: none;
+  }
+}
+@container (max-width:695px) {
+  #mx-detail {
+    position: absolute;
+    right: 0;
+    inset-block: 0;
+    box-shadow: var(--mx-glass-shadow);
+    z-index: 2;
+    width: min(344px, 100%);
+  }
+}
+@container (max-width:690px) {
+  #connections .bar {
+    padding: 0 12px;
+    gap: 4px;
+  }
+  #connections .bar :is(button span, i),
+  #mx-count span:nth-child(n + 3) {
+    display: none;
+  }
+  #connections .bar .outline,
+  #connections .bar .primary {
+    padding: 0 9px;
+  }
+  #connections h1 {
+    font-size: 15px;
+  }
+  #connections .lookup {
+    margin-left: 4px;
+  }
+  #connections :is(.record, #mx-head) {
+    grid-template-columns: minmax(0, 1fr) 68px 80px 68px;
+    gap: 6px;
+    padding: 0 12px;
+  }
+  #connections :is(.record, #mx-head) > :nth-child(5) {
+    display: none;
+  }
+}
+@container (max-width:500px) {
+  #connections :is(.record, #mx-head) {
+    grid-template-columns: minmax(0, 1fr) 79px 62px;
+  }
+  #connections :is(.record, #mx-head) > :nth-child(2),
+  #connections .bar h1,
+  #mx-count span:nth-child(n + 2) {
+    display: none;
+  }
+  #connections .lookup {
+    flex: 1;
+  }
+  #connections .record .cell {
+    gap: 6px;
+  }
+  #connections .controls {
+    gap: 0;
+  }
+  #connections .desk .floor {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 1150px) {
+  #connections {
+    --left: 228px;
+    --pad: 16px;
+  }
+  #connections .sys :is(i, button:first-child) {
+    display: none;
+  }
+}
+@media (max-width: 800px) {
+  #connections:not(.hide-left) .connection-pane {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 5;
+    width: 250px;
+    box-shadow: var(--mx-glass-shadow);
+  }
+  #connections .workspace-shell {
+    grid-template-columns: 0 1fr;
+  }
+  #connections :is(.desk, #mx-session) {
+    grid-column: 2;
+  }
+  #connections .sys,
+  #connections .brand :is(img, strong),
+  #connections .split {
+    display: none;
+  }
+  #connections .custom-titlebar {
+    grid-template-columns: 46px minmax(0, 1fr);
+  }
+  #connections .brand {
+    padding: 0 8px;
+  }
+}
+
+#mx-tree .tree-head .star-head {
+  width: auto;
+  padding: 0 4px;
+  margin-left: -4px;
+  gap: 7px;
+  color: var(--gray);
+}
+#mx-tree .star-head svg {
+  color: var(--star);
+  fill: currentColor;
+}
+#mx-tree .star-head.chosen {
+  color: var(--accent);
+}
+#connections .connected {
+  color: var(--mx-success);
+  font-weight: 500;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+#connections .connected .dot {
+  width: 6px;
+  height: 6px;
+}
+#connections .connection-pane .floor [data-act='theme'] {
+  display: none;
+}
+#mx-menu {
+  max-width: min(310px, 95vw);
+}
+#connections.floating #mx-menu {
+  max-width: calc(88vw - 14px);
+  max-height: calc(88vh - 14px);
+}
+#mx-menu button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mx-detail .outline.icon-only {
+  width: 34px;
+  padding: 0;
+}
+@container (max-width:145px) {
+  #connections .host .connected {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 1150px) {
+  #connections .connection-pane .floor [data-act='theme'] {
+    display: flex;
+  }
+}
+@container (max-width:540px) {
+  #connections .bar h1 {
+    display: none;
+  }
+  #connections .lookup {
+    flex: 1;
+  }
+}
+@container (max-width:418px) {
+  #connections .bar i,
+  #connections .bar [data-act='details'] {
+    display: none;
+  }
+  #connections .bar {
+    gap: 2px;
+    padding: 0 6px;
+  }
+}
