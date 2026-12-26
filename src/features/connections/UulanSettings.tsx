@@ -26,7 +26,7 @@ export function useUulanDevices(enabled: boolean, host: string, port: number) {
   const sequence = useRef(0);
   const address = host.trim();
   const canRefresh = Number.isInteger(port) && port > 0 && port <= 65533;
-  const canProbe = canRefresh && Boolean(address) && !/[\s:]/.test(address);
+  const canProbe = canRefresh && Boolean(address) && !/[\s:\p{Cc}]/u.test(address);
 
   useEffect(() => {
     setDevices([]);
@@ -126,16 +126,20 @@ function VideoEstimate({ config, display }: { config: UulanConfig; display?: Uul
   const [estimate, setEstimate] = useState<UulanEstimate | null>(null);
   const [error, setError] = useState("");
   const valid = validUulanBitrate(config);
+  const { display_id, resolution, quality, custom_mbps, fps, h264, hevc, chroma_444 } = config;
+  const width = display?.width;
+  const height = display?.height;
   useEffect(() => {
     setEstimate(null);
     setError("");
     if (!valid || !hasTauriRuntime()) return;
     let current = true;
-    void uulanEstimate(config, display ? [display.width, display.height] : null)
+    void uulanEstimate({ display_id, resolution, quality, custom_mbps, fps, h264, hevc, chroma_444 },
+      width && height ? [width, height] : null)
       .then(result => { if (current) setEstimate(result); })
       .catch(() => { if (current) setError(t("暂时无法预估码率。", "Bitrate estimate unavailable.")); });
     return () => { current = false; };
-  }, [config, display, valid]);
+  }, [display_id, resolution, quality, custom_mbps, fps, h264, hevc, chroma_444, width, height, valid]);
   if (!valid) return <p role="alert" className="connection-dialog-note">{t("请输入 2–400 之间的整数码率。", "Enter a whole number from 2 to 400 Mbit/s.")}</p>;
   return (
     <p className="connection-dialog-note" role="status">
@@ -161,7 +165,7 @@ export function UulanVideoSettings({ config, discovery, onChange }: {
   const disabled = t("关闭", "Off");
   const patch = (values: Partial<UulanConfig>) => onChange({ ...config, ...values });
   const { displays, notice } = discovery;
-  const primary = displays.find(d => d.main || d.id === 0);
+  const primary = displays.find(d => d.main) ?? displays.find(d => d.id === 0);
   const display = config.display_id === 0 ? primary : displays.find(d => d.id === config.display_id);
   const displayLabel = t("显示器", "Display");
   const resolutionLabel = t("分辨率上限", "Resolution limit");
@@ -170,7 +174,7 @@ export function UulanVideoSettings({ config, discovery, onChange }: {
   const codecLabel = t("视频编码", "Video codec");
   const options = [
     { value: "0", label: [t("主显示器", "Primary display"), primary?.name, primary && dimensions(primary)].filter(Boolean).join(" · ") },
-    ...displays.filter(d => !d.main && d.id !== 0).map(d => ({
+    ...displays.filter(d => d.id !== 0).map(d => ({
       label: `${d.name || t("显示器 {0}", "Display {0}", d.id)} · ${dimensions(d)}`, value: String(d.id),
     })),
   ];

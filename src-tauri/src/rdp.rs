@@ -39,12 +39,14 @@ enum DesktopClient {
 
 #[cfg(windows)]
 impl DesktopClient {
-    fn disconnect(&self) {
+    fn retire(&self, child: windows::Win32::Foundation::HWND) {
         match self {
-            Self::Rdp(client) => {
+            Self::Uulan(surface) => surface.retire(child),
+            Self::Rdp(client) => unsafe {
                 let _ = disconnect_activex_client(client);
-            }
-            Self::Uulan(surface) => surface.visible(false),
+                remove_activex_resize_subclasses(child);
+                let _ = windows::Win32::UI::WindowsAndMessaging::DestroyWindow(child);
+            },
         }
     }
 }
@@ -60,7 +62,7 @@ enum DesktopLaunch {
     },
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct NativeRdpAppearance {
     pub chrome_fill: Option<u32>,
     pub chrome_active: Option<u32>,
@@ -238,6 +240,7 @@ type HostReply = tokio::sync::oneshot::Sender<Result<HostedRdpSession, AppError>
 
 #[cfg(windows)]
 enum NativeRdpHostCommand {
+    Appearance(NativeRdpAppearance),
     AddSession {
         session_id: String,
         config: DesktopLaunch,
@@ -2054,6 +2057,30 @@ fn resize_hosted_window(
 ) {
 }
 
+#[tauri::command]
+pub fn rdp_update_appearance(
+    manager: tauri::State<'_, RdpSessionManager>,
+    appearance: NativeRdpAppearance,
+) -> Result<(), AppError> {
+    #[cfg(windows)]
+    if let Some(host) = manager.native_host()? {
+        host.command_tx
+            .send(NativeRdpHostCommand::Appearance(appearance))
+            .map_err(|_| {
+                AppError::new(
+                    "rdp_host_closed",
+                    "远程桌面窗口已关闭。",
+                    "host closed",
+                    true,
+                )
+            })?;
+        post_native_host_command_message(host.hwnd, host.command_rx_ptr, host.atl_ptr)?;
+    }
+    #[cfg(not(windows))]
+    let _ = (manager, appearance);
+    Ok(())
+}
+
 #[cfg(windows)]
 fn post_native_host_command_message(
     hwnd: isize,
@@ -2233,6 +2260,8 @@ struct ActiveXHostWindowState {
     app: AppHandle,
     sessions: Vec<ActiveXHostSession>,
     resize_grips: Vec<NativeHostResizeGrip>,
+    mouse_captured: bool,
+    closing: bool,
     active_index: usize,
     first_visible_tab: usize,
     login_resize_ticks_remaining: u32,
@@ -2323,6 +2352,18 @@ fn process_native_host_commands(
                     activate_activex_tab(hwnd, state, index);
                     reveal_native_host_window(hwnd);
                 }
+            }
+            NativeRdpHostCommand::Appearance(colors) => {
+                for session in &mut state.sessions {
+                    session.feedback.set_colors(&colors);
+                }
+                if let Some(session) = state.sessions.get(state.active_index) {
+                    if session.connection.visible() && session.connection.waiting() {
+                        arm_feedback_timer(hwnd, Some(session.feedback.reduced_motion()));
+                    }
+                }
+                configure_native_host_frame(hwnd, Some(colors.line));
+                invalidate_activex_host_window(hwnd);
             }
             NativeRdpHostCommand::Resize { bounds } => {
                 resize_activex_host_window(hwnd, &bounds);
@@ -2495,10 +2536,7 @@ fn add_desktop_session(
     });
     if let Err(error) = connected {
         session.subscription.take();
-        unsafe {
-            remove_activex_resize_subclasses(session.control_hwnd);
-            let _ = DestroyWindow(session.control_hwnd);
-        }
+        session.client.retire(session.control_hwnd);
         return Err(with_activex_control_context(control_name, "connect", error));
     }
 
@@ -2529,7 +2567,7 @@ fn close_activex_host_session(
     emit_closed: bool,
 ) {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, PostMessageW};
+    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
     let Some(index) = state
         .sessions
@@ -2566,11 +2604,7 @@ fn close_activex_host_session(
     }
     sync_native_tab_range(hwnd, state);
     session.subscription.take();
-    session.client.disconnect();
-    unsafe {
-        remove_activex_resize_subclasses(session.control_hwnd);
-        let _ = DestroyWindow(session.control_hwnd);
-    }
+    session.client.retire(session.control_hwnd);
     retire_native_session(&state.app, closed_session_id, emit_closed);
     if !state.sessions.is_empty() {
         if retry_selection {
@@ -2673,8 +2707,7 @@ fn refresh_activex_connection_feedback(
     hwnd: windows::Win32::Foundation::HWND,
     state: &mut ActiveXHostWindowState,
 ) {
-    use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
-    let mut interval = None;
+    let mut animation = None;
     // Only the outgoing and selected panels can have changed visibility.
     if let Some(session) = state.sessions.get_mut(state.active_index) {
         let had_action = session.feedback.visible_action().is_some();
@@ -2689,21 +2722,24 @@ fn refresh_activex_connection_feedback(
             }
         }
         if session.connection.visible() && session.connection.waiting() {
-            interval = Some(if session.feedback.reduced_motion() {
-                1000
-            } else {
-                100
-            });
+            animation = Some(session.feedback.reduced_motion());
         }
     }
     // Full-width feedback must leave the existing edge resize handles on top.
+    state.mouse_captured = uulan::captured(hwnd);
     layout_native_host_resize_grips(hwnd, &state.resize_grips);
+    arm_feedback_timer(hwnd, animation);
+}
+
+#[cfg(windows)]
+fn arm_feedback_timer(hwnd: windows::Win32::Foundation::HWND, reduced_motion: Option<bool>) {
+    use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
     unsafe {
-        if let Some(interval) = interval {
+        if let Some(reduced) = reduced_motion {
             SetTimer(
                 Some(hwnd),
                 connection_feedback::ANIMATION_TIMER,
-                interval,
+                if reduced { 1000 } else { 100 },
                 None,
             );
         } else {
@@ -2842,10 +2878,11 @@ fn retry_activex_connection(
     state: &mut ActiveXHostWindowState,
     panel: isize,
 ) {
-    let Some(session) = state
+    let Some((index, session)) = state
         .sessions
         .iter_mut()
-        .find(|session| session.feedback.hwnd.0 as isize == panel)
+        .enumerate()
+        .find(|(_, session)| session.feedback.hwnd.0 as isize == panel)
     else {
         return;
     };
@@ -2856,8 +2893,21 @@ fn retry_activex_connection(
         return;
     }
     let DesktopClient::Rdp(client) = &session.client else {
+        // A queued click on the retry panel is stale after the user switches tabs.
+        if state.active_index != index {
+            return;
+        }
+        let previous = session.control_hwnd.0 as isize;
         if let Err(error) = uulan::retry(hwnd, session) {
             session.connection.phase = connection_state::Phase::Stopped(error.message);
+        } else {
+            let manager = state.app.state::<RdpSessionManager>();
+            let mut sessions = manager.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(record) = sessions.get_mut(&session.session_id) {
+                if record.session_hwnd == Some(previous) {
+                    record.session_hwnd = Some(session.control_hwnd.0 as isize);
+                }
+            }
         }
         emit_native_phase(&state.app, session);
         uulan::visibility(hwnd, state);
@@ -3047,6 +3097,8 @@ fn run_activex_host(
             app,
             sessions: Vec::new(),
             resize_grips,
+            mouse_captured: false,
+            closing: false,
             active_index: 0,
             first_visible_tab: 0,
             login_resize_ticks_remaining: 0,
@@ -3072,6 +3124,7 @@ fn run_activex_host(
             match add_desktop_session(hwnd, state.as_mut(), &atl, session_id.clone(), config) {
                 Ok(hosted) => hosted,
                 Err(error) => {
+                    uulan::drain();
                     unsafe {
                         SetWindowLongPtrW(
                             hwnd,
@@ -3096,6 +3149,7 @@ fn run_activex_host(
         {
             // The caller timed out. Never leave an unmanaged native window behind.
             close_activex_host_session(hwnd, &mut state, &session_id, false);
+            uulan::drain();
             unsafe {
                 let _ = DestroyWindow(hwnd);
             }
@@ -3112,7 +3166,7 @@ fn run_activex_host(
                 windows::Win32::Foundation::LPARAM((&atl as *const AtlAxHost) as isize),
             );
             let mut message = windows::Win32::UI::WindowsAndMessaging::MSG::default();
-            let mut fullscreen_key = false;
+            let mut shortcut_keys = [false; 256];
             while GetMessageW(&mut message, None, 0, 0).as_bool() {
                 if mxterm_uulan_viewer::browser_key(
                     message.hwnd.0 as isize,
@@ -3126,7 +3180,7 @@ fn run_activex_host(
                     hwnd,
                     state.sessions.get(state.active_index),
                     &message,
-                    &mut fullscreen_key,
+                    &mut shortcut_keys,
                 ) {
                     continue;
                 }
@@ -3147,10 +3201,19 @@ fn run_activex_host(
                 .iter()
                 .map(|session| session.session_id.clone())
                 .collect::<Vec<_>>();
-            for session in &mut state.sessions {
-                session.subscription.take();
-                session.client.disconnect();
-                let _ = DestroyWindow(session.control_hwnd);
+            if windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(hwnd)).as_bool() {
+                for session in &mut state.sessions {
+                    session.subscription.take();
+                    session.client.retire(session.control_hwnd);
+                }
+                uulan::drain();
+            } else {
+                // WM_CLOSE already destroyed the HWNDs. Release COM connections only.
+                for session in &state.sessions {
+                    if let DesktopClient::Rdp(client) = &session.client {
+                        let _ = disconnect_activex_client(client);
+                    }
+                }
             }
             for session_id in closing_session_ids {
                 retire_native_session(&state.app, session_id, true);
@@ -3185,6 +3248,36 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         WM_SHOWWINDOW, WM_SIZE, WM_TIMER,
     };
 
+    if message == WM_TIMER && wparam.0 == uulan::REAP {
+        if uulan::reap() {
+            let _ = KillTimer(Some(hwnd), uulan::REAP);
+            let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const ActiveXHostWindowState;
+            if state
+                .as_ref()
+                .is_some_and(|s| s.closing || s.sessions.is_empty())
+            {
+                return DefWindowProcW(
+                    hwnd,
+                    windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                    wparam,
+                    lparam,
+                );
+            }
+        }
+        return windows::Win32::Foundation::LRESULT(0);
+    }
+    if matches!(
+        message,
+        WM_TIMER
+            | MX_RDP_HOST_PROCESS_COMMANDS
+            | connection_feedback::RETRY_MESSAGE
+            | uulan::toolbar::OPEN
+    ) && (GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const ActiveXHostWindowState)
+        .as_ref()
+        .is_some_and(|s| s.closing)
+    {
+        return windows::Win32::Foundation::LRESULT(0);
+    }
     if message == uulan::toolbar::OPEN {
         uulan::toolbar::open(hwnd, wparam, lparam);
         return windows::Win32::Foundation::LRESULT(0);
@@ -3215,7 +3308,7 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
         return windows::Win32::Foundation::LRESULT(0);
     } else if message == MX_RDP_CLOSE_IF_EMPTY {
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
-        if !state.is_null() && (*state).sessions.is_empty() {
+        if !state.is_null() && (*state).sessions.is_empty() && uulan::reap() {
             return DefWindowProcW(
                 hwnd,
                 windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
@@ -3399,11 +3492,21 @@ unsafe extern "system" fn rdp_activex_host_wndproc(
             return windows::Win32::Foundation::LRESULT(0);
         }
     } else if message == windows::Win32::UI::WindowsAndMessaging::WM_CLOSE {
-        uulan::restore(hwnd);
         let state = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ActiveXHostWindowState;
         if !state.is_null() {
+            if (*state).closing {
+                return windows::Win32::Foundation::LRESULT(0);
+            }
+            (*state).closing = true;
+            uulan::restore(hwnd);
             for session in &mut (*state).sessions {
                 session.subscription.take();
+                if let DesktopClient::Uulan(surface) = &session.client {
+                    surface.retire(session.control_hwnd);
+                }
+            }
+            if !uulan::reap() {
+                return windows::Win32::Foundation::LRESULT(0);
             }
         }
     } else if message == WM_NCDESTROY {
@@ -5415,7 +5518,7 @@ fn layout_native_host_resize_grips(
         SWP_SHOWWINDOW, SW_HIDE,
     };
 
-    if uulan::fullscreen(hwnd) || unsafe { IsZoomed(hwnd).as_bool() } {
+    if uulan::fullscreen(hwnd) || uulan::captured(hwnd) || unsafe { IsZoomed(hwnd).as_bool() } {
         for grip in grips {
             unsafe {
                 let _ = ShowWindow(grip.hwnd, SW_HIDE);
@@ -5657,7 +5760,8 @@ unsafe extern "system" fn activex_resize_subclass_proc(
     };
 
     let host_hwnd = HWND(ref_data as *mut std::ffi::c_void);
-    if !host_hwnd.is_invalid() && IsWindow(Some(host_hwnd)).as_bool() {
+    if !host_hwnd.is_invalid() && IsWindow(Some(host_hwnd)).as_bool() && !uulan::captured(host_hwnd)
+    {
         if message == WM_NCHITTEST {
             let result = resize_hit_test_native_host(host_hwnd, lparam);
             if result.0 != 0 {
@@ -5727,7 +5831,7 @@ fn resize_hit_test_native_host(
         HTTOPRIGHT,
     };
 
-    if uulan::fullscreen(hwnd) || unsafe { IsZoomed(hwnd).as_bool() } {
+    if uulan::fullscreen(hwnd) || uulan::captured(hwnd) || unsafe { IsZoomed(hwnd).as_bool() } {
         return LRESULT(0);
     }
     let Some(point) = screen_lparam_to_client_point(hwnd, lparam) else {

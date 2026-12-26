@@ -14,7 +14,7 @@ import {
   TerminalSquare,
   X,
 } from "lucide-react";
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { UulanDevicePicker, UulanVideoSettings, useUulanDevices, validUulanBitrate } from "./UulanSettings";
 import { AppSelect } from "../../shared/ui/AppSelect";
@@ -335,6 +335,13 @@ export function ConnectionDialog({
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [revealBusy, setRevealBusy] = useState(false);
   const busyRef = useRef(false);
+  const revealRequest = useRef(0);
+  useLayoutEffect(() => {
+    setRevealBusy(false);
+    return () => { ++revealRequest.current; };
+  }, [open, connection, form.protocol, form.host, form.port, form.credential_mode,
+    form.inline_auth_kind, form.inline_password, form.inline_private_key_passphrase]);
+  useLayoutEffect(() => { setShowPassword(false); }, [form.credential_mode]);
   const groupOptions = useMemo(
     () => buildGroupOptions(groups, form.group || ""),
     [getLanguage(), form.group, groups],
@@ -433,6 +440,20 @@ export function ConnectionDialog({
 
   if (!open) {
     return null;
+  }
+
+  function changeDesktopTarget(host: string, port: number) {
+    if (!isUulan || (host.trim() === form.host.trim() && port === form.port)) {
+      setForm({ ...form, host, port });
+      return;
+    }
+    setShowPassword(false);
+    setFeedback(null);
+    setTestState("idle");
+    setForm({
+      ...form, host, port, uulan: { ...uulan, display_id: 0 },
+      credential_id: "", inline_password: "", inline_password_touched: true,
+    });
   }
 
   function validateUulanForm() {
@@ -1277,17 +1298,7 @@ export function ConnectionDialog({
           </div>
 
           {isUulan && (
-            <UulanDevicePicker discovery={discovery} onPick={device => {
-              if (device.host === form.host.trim() && device.port === form.port) return;
-              setShowPassword(false);
-              setFeedback(null);
-              setForm({
-                ...form, host: device.host, port: device.port,
-                uulan: { ...uulan, display_id: 0 },
-                // Device advertisements are unauthenticated. Require an explicit password choice.
-                credential_id: "", inline_password: "", inline_password_touched: true,
-              });
-            }} />
+            <UulanDevicePicker discovery={discovery} onPick={device => changeDesktopTarget(device.host, device.port)} />
           )}
 
           <div className="form-grid">
@@ -1296,7 +1307,7 @@ export function ConnectionDialog({
               <input
                 required
                 value={form.host}
-                onChange={(event) => setForm({ ...form, host: event.target.value, ...(isUulan && { uulan: { ...uulan, display_id: 0 } }) })}
+                onChange={(event) => changeDesktopTarget(event.target.value, form.port)}
                 placeholder={t("请输入主机地址", "Enter host address")}
               />
             </label>
@@ -1311,7 +1322,7 @@ export function ConnectionDialog({
                 max={isUulan ? 65533 : undefined}
                 onChange={(event) => {
                   if (isUulan) discovery.clearDevices();
-                  setForm({ ...form, port: isUulan ? Number(event.target.value) : Number(event.target.value) || desktopDefaultPort, ...(isUulan && { uulan: { ...uulan, display_id: 0 } }) });
+                  changeDesktopTarget(form.host, isUulan ? Number(event.target.value) : Number(event.target.value) || desktopDefaultPort);
                 }}
               />
             </label>
@@ -1333,7 +1344,7 @@ export function ConnectionDialog({
                     inline_password:
                       credentialMode === "inline" ? form.inline_password || "" : "",
                     inline_password_touched:
-                      credentialMode === "inline" ? form.inline_password_touched || false : false,
+                      (isUulan || credentialMode === "inline") && Boolean(form.inline_password_touched),
                     inline_private_key_path: "",
                     inline_private_key_passphrase: "",
                     inline_private_key_passphrase_touched: false,
@@ -1382,7 +1393,7 @@ export function ConnectionDialog({
                       credential_id: credentialId,
                       inline_auth_kind: "password",
                       inline_password: "",
-                      inline_password_touched: false,
+                      inline_password_touched: isUulan && Boolean(form.inline_password_touched),
                     })
                   }
                 />
@@ -2966,11 +2977,12 @@ export function ConnectionDialog({
     if (!connection?.id) {
       return;
     }
+    const id = ++revealRequest.current;
     setRevealBusy(true);
     setFeedback(null);
     try {
       const secret = await connectionRevealInlineSecret(connection.id);
-      if (secret.auth_kind !== authKind) {
+      if (id !== revealRequest.current || secret.auth_kind !== authKind) {
         return;
       }
       if (authKind === "password") {
@@ -2989,10 +3001,11 @@ export function ConnectionDialog({
         setShowPassphrase(true);
       }
     } catch (nextError) {
+      if (id !== revealRequest.current) return;
       setTestState("error");
       setFeedback(describeDialogError(nextError));
     } finally {
-      setRevealBusy(false);
+      if (id === revealRequest.current) setRevealBusy(false);
     }
   }
 }
@@ -3456,6 +3469,7 @@ function tabForError(error: unknown): ConnectionDialogTab {
   if (code.startsWith("rdp_")) {
     return "rdp";
   }
+  if (code === "uulan_video_invalid") return "uulan";
   if (code.startsWith("vnc_")) {
     return "vnc";
   }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Cable, Eye, EyeOff, Globe, KeyRound, Monitor, PlugZap, Power, RefreshCw, Unplug } from "lucide-react";
 import { t } from "../../shared/i18n/language";
 import { uulanHost, type UulanHostAction, type UulanHostStatus, type UulanHostSystem } from "../../shared/tauri/commands";
+import { hasTauriRuntime } from "../../shared/tauri/runtime";
 import { SettingsRow, SettingsToggle } from "./SettingsControls";
 import { formatSettingsError } from "./settingsError";
 
@@ -68,14 +69,14 @@ export function UulanHostSettings() {
       const { password: secret, ...next } = await uulanHost(action);
       if (id !== actionId.current) return;
       setState(next);
-      if (next.running) setError("");
+      setError("");
       if (!next.running) hide();
       if (next.port) {
         setPort(String(next.port));
         setWeb(next.web_port !== null);
         setPassword("");
       }
-      if (secret && shown === visible.current) setRevealed(secret);
+      if (secret && !document.hidden && shown === visible.current) setRevealed(secret);
     } catch (reason) {
       if (id !== actionId.current) return;
       hide();
@@ -92,6 +93,9 @@ export function UulanHostSettings() {
   }
 
   useEffect(() => {
+    if (!hasTauriRuntime()) return;
+    const visibility = () => { if (document.hidden) hide(); };
+    document.addEventListener("visibilitychange", visibility);
     const refresh = () => {
       void inspect();
       void run({ kind: "status" }, true);
@@ -105,6 +109,7 @@ export function UulanHostSettings() {
       ++inspectId.current;
       window.removeEventListener("focus", refresh);
       window.removeEventListener("blur", hide);
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
 
@@ -122,6 +127,9 @@ export function UulanHostSettings() {
     return () => window.clearTimeout(timer);
   }, [revealed]);
 
+  if (!hasTauriRuntime()) {
+    return <p role="status">{t("请在 Windows 桌面版中设置 UULAN。", "Use the Windows app to configure UULAN.")}</p>;
+  }
   const start = t("开启被控", "Start hosting");
   const stop = t("关闭被控", "Stop hosting");
   const portLabel = t("控制端口", "Control port");

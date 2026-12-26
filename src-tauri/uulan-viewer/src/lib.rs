@@ -16,7 +16,8 @@ mod controls;
 pub use controls::{cover_preview, store_cover};
 mod transfer;
 pub use transfer::{
-    browser_key, choose, dropped, local_paste, receive_image, set_directory, Download, LocalPaste,
+    browser_key, choose, dropped, local_paste, receive_image, set_directory, ClipboardImage,
+    Download, LocalPaste,
 };
 use uulan_core::files;
 #[path = "upstream/browse.rs"]
@@ -177,6 +178,7 @@ pub struct Viewer {
     streams: mpsc::Sender<Stream>,
     pending: Option<Receiver<Result<Client>>>,
     render_error: Receiver<String>,
+    renderer: Option<thread::JoinHandle<()>>,
     link: Option<Link>,
     visible: bool,
     retry_at: Option<Instant>,
@@ -197,7 +199,8 @@ fn is_network_error(error: &anyhow::Error) -> bool {
 
 impl Viewer {
     /// # Safety
-    /// The caller owns a valid, dedicated child HWND on this thread until the viewer is dropped.
+    /// Keep the dedicated child HWND valid through stop_rendering and until its
+    /// returned thread has finished. Destroy the child on its owner thread.
     pub unsafe fn new(hwnd: isize, size: (u32, u32), settings: Options) -> Result<Self> {
         anyhow::ensure!(
             (1..=65533).contains(&settings.port),
@@ -221,6 +224,7 @@ impl Viewer {
             streams,
             pending: None,
             render_error,
+            renderer: None,
             link: None,
             visible: false,
             retry_at: None,
@@ -228,16 +232,25 @@ impl Viewer {
             started: Instant::now(),
             failed: None,
         };
+        viewer.connect()?;
         let drawing = shared.clone();
-        thread::Builder::new()
-            .name("uulan-render".into())
-            .spawn(move || {
+        viewer.renderer = Some(thread::Builder::new().name("uulan-render".into()).spawn(
+            move || {
                 if let Err(e) = render_thread(renderer, &drawing, rx) {
                     let _ = tx.send(format!("{e:#}"));
                 }
-            })?;
-        viewer.connect()?;
+            },
+        )?);
         Ok(viewer)
+    }
+
+    /// Keep the native child alive until the returned renderer has exited.
+    pub fn stop_rendering(&mut self) -> Option<thread::JoinHandle<()>> {
+        self.shared.quit.store(true, Relaxed);
+        self.release();
+        self.pending = None;
+        self.link = None;
+        self.renderer.take()
     }
 
     pub fn options(&self) -> &Options {
@@ -341,6 +354,10 @@ impl Viewer {
 
     fn install(&mut self, c: Client) -> Result<()> {
         let info = c.info;
+        anyhow::ensure!(
+            !self.fallback_444 || !info.chroma_444,
+            "对端仍在发送无法解码的 4:4:4 画面"
+        );
         let audio = info.audio && self.settings.video.audio;
         if audio && !self.audio_started {
             let shared = self.shared.clone();
@@ -401,6 +418,7 @@ impl Viewer {
         }
         if self.fallback_444 || (self.settings.video.chroma_444 && !info.chroma_444) {
             self.fallback_444 = false;
+            self.settings.video.chroma_444 = false;
             self.link
                 .as_ref()
                 .unwrap()
@@ -529,11 +547,13 @@ impl Viewer {
                 }
             }
         }
-        if self.link.as_ref().is_some_and(|l| l.no_444.load(Relaxed)) {
-            anyhow::ensure!(
-                self.settings.video.chroma_444,
-                "对端仍在发送无法解码的 4:4:4 画面"
-            );
+        // A decoder failure can discard the stream even if the peer has just
+        // announced 4:2:0. Recreate that decoder once for the negotiated fallback.
+        if self
+            .link
+            .as_ref()
+            .is_some_and(|l| l.no_444.swap(false, Relaxed))
+        {
             self.settings.video.chroma_444 = false;
             self.fallback_444 = true;
             self.renegotiate();

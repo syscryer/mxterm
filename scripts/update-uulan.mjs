@@ -75,6 +75,12 @@ export function verifyAdapters(get) {
     ["uulan-host/web/page/index.html", /id="password-text".*autocomplete="off"/, /password-keep|id="manual"/],
     ["uulan-host/web/page/main.js", /session\.clipboard && document\.hasFocus\(\)/, /home\.remember\(|fromClipboard\(|d\.password\s*=/],
     ["uulan-host/web/build.rs", /"--release", "--locked"/],
+    ["uulan-viewer/src/upstream/clipboard.rs", /fn encode_image\(raw:/, /wic::decode_bgra\(png\)/],
+    ["uulan-host/src/host/privacy.rs", /u64::from\(w\) \* u64::from\(h\) > 120_000_000/],
+    ["uulan-host/src/host/privacy.rs", /if p\.decoding \{ return; \}/],
+    ["uulan-host/src/win/clipboard.rs", /let off = u32::try_from/],
+    ["uulan-host/web/page/main.js", /current !== session \|\| !sharing\(\)/],
+    ["uulan-host/web/src/cert.rs", /let page = make\(QUIC_DAYS\)\?;/],
     ["uulan-host/LICENSE", /Copyright \(c\) Intel Corporation/],
   ];
   for (const [file, required, forbidden] of rules) {
@@ -130,7 +136,9 @@ function regress(dir) {
   for (const part of ["uulan-viewer", "uulan-host"]) {
     // These standalone crates have no committed locks. Seed resolution with the desktop versions.
     copyFileSync(join(dir, "Cargo.lock"), join(dir, part, "Cargo.lock"));
-    run("cargo", ["test", "--manifest-path", part + "/Cargo.toml", "--lib"]);
+    // Prune the desktop lock to this crate before enforcing it during the test.
+    metadata(join(dir, part), "x86_64-pc-windows-msvc", false);
+    run("cargo", ["test", "--locked", "--manifest-path", part + "/Cargo.toml", "--lib"]);
   }
   run("cargo", ["check", "--locked", "--tests", "--bins"]);
   // The Windows test executable needs Common Controls v6. Select the executable from this build.
@@ -147,6 +155,12 @@ function regress(dir) {
     .find(m => m.target?.name === "m_xterm_lib" && m.profile?.test && m.executable);
   if (!artifact) throw Error("未找到本次构建的桌面测试程序");
   run(artifact.executable, ["uulan::", "rdp::", "--test-threads=1"]);
+}
+
+export function assertCleanTargets(base, changes) {
+  if (!changes.length) return;
+  const dirty = git(base, "status", "--porcelain", "--", ...changes.map(c => c.file));
+  if (dirty) throw Error("请先保留以下文件的工作区及暂存改动\n" + dirty);
 }
 
 export function publish(dir, changes) {
@@ -215,12 +229,14 @@ function update(temp, { target, check }) {
   }
   console.log("已核对", before.size, "个文件，差异", changes.length, "个");
   if (!check && changes.length) {
-    const dirty = git(base, "diff", "--name-only", "--", ...changes.map(c => c.file));
-    if (dirty) throw Error("请先保留以下文件的未暂存改动\n" + dirty);
+    assertCleanTargets(base, changes);
   }
   regress(dir);
   if (check && changes.length) throw Error("检查发现差异，工作区未写入");
-  if (!check) publish(base, changes);
+  if (!check) {
+    assertCleanTargets(base, changes);
+    publish(base, changes);
+  }
   console.log("验证通过", changes.length ? "已更新，请审核 git diff" : "工作区无需更新");
 }
 

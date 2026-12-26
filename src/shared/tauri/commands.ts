@@ -497,6 +497,12 @@ export function uulanEstimate(config: UulanConfig, native: [number, number] | nu
   return invoke<UulanEstimate>("uulan_estimate", { config, native });
 }
 
+export async function rdpUpdateAppearance() {
+  const { readNativeAppearance } = await import("../ui/nativeAppearance");
+  const appearance = readNativeAppearance();
+  if (appearance) await invoke<void>("rdp_update_appearance", { appearance });
+}
+
 export async function uulanLaunchConnection(connectionId: string) {
   const { readNativeAppearance } = await import("../ui/nativeAppearance");
   return invoke<RdpLaunchResult>("uulan_launch_connection", {

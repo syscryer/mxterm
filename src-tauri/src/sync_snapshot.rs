@@ -67,6 +67,12 @@ pub struct SyncConnectionGroup {
     pub updated_at: String,
 }
 
+fn present_uulan<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<crate::connections::UulanConfig>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct SyncConnectionRecord {
     pub id: String,
@@ -90,8 +96,14 @@ pub struct SyncConnectionRecord {
     pub rdp: Option<RdpConnectionConfig>,
     #[serde(default)]
     pub vnc: Option<VncConnectionConfig>,
-    #[serde(default)]
-    pub uulan: Option<crate::connections::UulanConfig>,
+    // Pre-0.1.27 omitted this key. New exports include it, even when null.
+    // Preserve that distinction because the serialized metadata is authenticated.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_uulan"
+    )]
+    pub uulan: Option<Option<crate::connections::UulanConfig>>,
     #[serde(default)]
     pub telnet: Option<TelnetConnectionConfig>,
     #[serde(default)]
@@ -104,6 +116,18 @@ pub struct SyncConnectionRecord {
     pub remote_os_version: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+impl SyncConnectionRecord {
+    pub(crate) fn validate_uulan(&self) -> Result<(), AppError> {
+        if self.protocol == ConnectionProtocol::Uulan {
+            crate::connections::UulanConfig::validate_endpoint(&self.host, self.port)?;
+            if let Some(Some(config)) = &self.uulan {
+                config.validate()?;
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -334,6 +358,9 @@ fn validate_sync_data_document(data: &SyncDataDocument) -> Result<(), AppError> 
 
     let mut connection_ids = BTreeSet::new();
     for connection in &data.connections {
+        connection.validate_uulan().map_err(|e| {
+            sync_snapshot_import_failed(format!("connection {}: {}", connection.id, e.code))
+        })?;
         if !connection_ids.insert(connection.id.as_str()) {
             return Err(sync_snapshot_import_failed(format!(
                 "duplicate connection id {}",
@@ -661,6 +688,28 @@ mod tests {
             .secrets
             .iter()
             .any(|item| item.value == "inline-secret"));
+    }
+
+    #[test]
+    fn sync_validates_uulan_video_and_endpoint_before_import() {
+        let (repo, _secrets) = temp_repository("sync-uulan");
+        seed_secret_profiles(&repo);
+        let bundle = SyncSnapshotService::export_bundle(
+            &repo,
+            SyncExportOptions::test("device-a", "Desk A", None),
+        )
+        .unwrap();
+        let mut data: super::SyncDataDocument = serde_json::from_slice(&bundle.data_json).unwrap();
+        data.connections[0].protocol = ConnectionProtocol::Uulan;
+        data.connections[0].uulan = Some(Some(crate::connections::UulanConfig {
+            fps: 0,
+            ..Default::default()
+        }));
+        assert!(super::validate_sync_data_document(&data).is_err());
+        data.connections[0].uulan = Some(None);
+        super::validate_sync_data_document(&data).unwrap();
+        data.connections[0].port = 65535;
+        assert!(super::validate_sync_data_document(&data).is_err());
     }
 
     #[test]

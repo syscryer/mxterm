@@ -161,6 +161,28 @@ impl FeedbackPanel {
         }
     }
 
+    pub(super) fn set_colors(&mut self, colors: &NativeRdpAppearance) {
+        if self.paint.colors == *colors {
+            return;
+        }
+        unsafe {
+            let brush = CreateSolidBrush(COLORREF(colors.panel));
+            if brush.is_invalid() {
+                eprintln!("[rdp] could not update feedback brush");
+                return;
+            }
+            let old = std::mem::replace(&mut self.paint.brush, brush);
+            self.paint.colors = colors.clone();
+            let _ = DeleteObject(old.into());
+            let _ = RedrawWindow(
+                Some(self.hwnd),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ALLCHILDREN,
+            );
+        }
+    }
+
     pub(super) fn colors(&self) -> &NativeRdpAppearance {
         &self.paint.colors
     }
@@ -595,7 +617,9 @@ mod tests {
             let _window = Window(parent);
             for theme in themes {
                 let reduced = theme.reduced_motion;
-                let mut panel = FeedbackPanel::new(parent, Some(theme)).unwrap();
+                let mut panel = FeedbackPanel::new(parent, None).unwrap();
+                panel.set_colors(&theme);
+                assert_eq!(panel.colors(), &theme);
                 let mut state = ConnectionState::new();
                 let mut title_bounds = None;
                 for event in [

@@ -6,7 +6,7 @@ export type RdpLifecycleEvent = RdpSessionPhaseEvent | { session_id: string; pha
 // Recheck the current profile because it can change while the native menu is open.
 export function nativeRdpOpenAction(connection: ConnectionProfile | undefined, status?: RdpSessionStatus) {
   if (connection?.protocol !== "rdp" && connection?.protocol !== "uulan") return null;
-  const runner = connection.rdp?.runner;
+  const runner = connection.protocol === "rdp" ? connection.rdp?.runner : undefined;
   if ((runner?.render_mode ?? "embedded") !== "embedded" || runner?.preferred_runner === "custom") return null;
   if (status === "launching") return null;
   return status === "error" ? "retry" : "open";

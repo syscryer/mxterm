@@ -43,7 +43,7 @@ pub fn has_image() -> bool {
 
 /// The copied picture as PNG: the copying app's own PNG, or its bitmap encoded. Ok(None) when
 /// there is none (see has_image); Err when it is bigger than `max` (as PNG) or can't be read.
-pub fn get_image(hwnd: HWND, max: usize) -> Result<Option<Vec<u8>>, String> {
+pub fn get_image(hwnd: HWND, max: usize) -> Result<Option<(bool, Vec<u8>)>, String> {
     if !has_image() {
         return Ok(None);
     }
@@ -62,20 +62,23 @@ pub fn get_image(hwnd: HWND, max: usize) -> Result<Option<Vec<u8>>, String> {
         let _ = CloseClipboard();
         raw
     };
+    raw.map(Some).ok_or_else(|| "too big, or no data".into())
+}
+
+pub(super) fn encode_image(raw: (bool, Vec<u8>), max: usize) -> Result<Vec<u8>, String> {
     match raw {
-        Some((true, mut b)) => {
+        (true, mut b) => {
             // The block can be bigger than what was put in it: end at the PNG's IEND chunk.
             if let Some(i) = b.windows(4).rposition(|w| w == b"IEND") {
                 b.truncate((i + 8).min(b.len()));
             }
-            Ok(Some(b))
+            Ok(b)
         }
-        Some((false, dib)) => match dib_to_png(&dib) {
-            Ok(b) if b.len() <= max => Ok(Some(b)),
+        (false, dib) => match dib_to_png(&dib) {
+            Ok(b) if b.len() <= max => Ok(b),
             Ok(b) => Err(format!("too big ({} bytes as PNG)", b.len())),
             Err(e) => Err(format!("{e:#}")),
         },
-        None => Err("too big, or no data".into()),
     }
 }
 
@@ -83,8 +86,7 @@ pub fn get_image(hwnd: HWND, max: usize) -> Result<Option<Vec<u8>>, String> {
 /// read) and as a bitmap (CF_DIB, what everything else reads). A bitmap has no colour profile, so
 /// the picture's colours must be sRGB (uulan_core::srgb). Returns the sequence number after our
 /// write.
-pub fn set_image(hwnd: HWND, png: &[u8], expected: u32) -> Result<u32, String> {
-    let (w, h, px) = unsafe { wic::decode_bgra(png) }.map_err(|e| format!("can't decode the picture: {e:#}"))?;
+pub fn set_image(hwnd: HWND, png: &[u8], (w, h, px): (u32, u32, Vec<u8>), expected: u32) -> Result<u32, String> {
     let row = w as usize * 4;
     unsafe {
         if !open(hwnd) {

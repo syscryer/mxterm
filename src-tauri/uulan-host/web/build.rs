@@ -49,7 +49,8 @@ fn build_viewer(here: &Path, out: &Path) -> PathBuf {
         .arg(&target);
     // What is meant for the outer build's target.
     for (k, _) in std::env::vars() {
-        if k.starts_with("CARGO_") && k != "CARGO_HOME" && k != "CARGO_NET_OFFLINE" || k == "RUSTFLAGS" || k.starts_with("RUSTC") {
+        if k.starts_with("CARGO_") && k != "CARGO_HOME" && k != "CARGO_NET_OFFLINE"
+            && !k.starts_with("CARGO_HTTP_") && !k.starts_with("CARGO_REGISTRIES_") || k == "RUSTFLAGS" || k.starts_with("RUSTC") {
             c.env_remove(k);
         }
     }

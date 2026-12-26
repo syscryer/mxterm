@@ -22,12 +22,17 @@ pub enum Action {
 pub struct Manager {
     #[cfg(windows)]
     worker: Mutex<Option<windows_host::Worker>>,
+    #[cfg(windows)]
+    stopping: std::sync::atomic::AtomicBool,
 }
 impl Manager {
     pub(crate) fn shutdown(&self) {
         #[cfg(windows)]
-        if let Ok(mut slot) = self.worker.lock() {
-            drop(slot.take());
+        {
+            self.stopping
+                .store(true, std::sync::atomic::Ordering::Release);
+            let worker = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take();
+            drop(worker);
         }
     }
 }
@@ -133,6 +138,7 @@ mod windows_host {
             port: u16,
             password: String,
             web: bool,
+            stopping: &std::sync::atomic::AtomicBool,
         ) -> Result<(Self, Snapshot), String> {
             let password = if password.is_empty() {
                 random_password()?
@@ -176,7 +182,10 @@ mod windows_host {
                 .spawn(move || {
                     for line in BufReader::new(out).lines() {
                         let Ok(line) = line else { break };
-                        let Ok(reply) = serde_json::from_str::<Reply>(&line) else {
+                        let Some(json) = line.strip_prefix(host::REPLY_PREFIX) else {
+                            continue;
+                        };
+                        let Ok(reply) = serde_json::from_str::<Reply>(json) else {
                             break;
                         };
                         if tx.send(reply).is_err() {
@@ -185,17 +194,37 @@ mod windows_host {
                     }
                 })
                 .map_err(|e| format!("无法读取被控状态，{e}"))?;
-            let state = worker.request(&line, Duration::from_secs(12))?;
+            let state = worker.request(&line, Duration::from_secs(12), stopping)?;
             Ok((worker, state))
         }
-        fn request(&mut self, bytes: &[u8], timeout: Duration) -> Result<Snapshot, String> {
+        fn request(
+            &mut self,
+            bytes: &[u8],
+            timeout: Duration,
+            stopping: &std::sync::atomic::AtomicBool,
+        ) -> Result<Snapshot, String> {
             self.child
                 .stdin
                 .as_mut()
                 .ok_or("被控管道已关闭。")?
                 .write_all(bytes)
                 .map_err(|e| format!("无法联系被控进程，{e}"))?;
-            match self.replies.recv_timeout(timeout) {
+            // Allow exit to cancel an in-flight startup or status request.
+            let deadline = Instant::now() + timeout;
+            let reply = loop {
+                if stopping.load(std::sync::atomic::Ordering::Acquire) {
+                    return Err("应用正在退出，已停止本次共享。".into());
+                }
+                let wait = deadline.saturating_duration_since(Instant::now());
+                match self
+                    .replies
+                    .recv_timeout(wait.min(Duration::from_millis(50)))
+                {
+                    Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => continue,
+                    result => break result,
+                }
+            };
+            match reply {
                 Ok(Reply::Ready(s)) => Ok(Snapshot {
                     running: true,
                     port: Some(self.port),
@@ -235,6 +264,9 @@ mod windows_host {
                 });
             }
             let mut slot = self.worker.lock().map_err(|_| "被控状态不可用。")?;
+            if self.stopping.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("应用正在退出。".into());
+            }
             if let Action::Stop = action {
                 drop(slot.take());
                 return Ok(Snapshot::default());
@@ -249,7 +281,7 @@ mod windows_host {
                     return Err("本机被控已开启，请先关闭再修改。".into());
                 }
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                let (worker, state) = Worker::spawn(exe, dir, port, password, web)?;
+                let (worker, state) = Worker::spawn(exe, dir, port, password, web, &self.stopping)?;
                 *slot = Some(worker);
                 return Ok(state);
             }
@@ -261,7 +293,7 @@ mod windows_host {
             } else {
                 b"status\n"
             };
-            match worker.request(command, Duration::from_secs(4)) {
+            match worker.request(command, Duration::from_secs(4), &self.stopping) {
                 Ok(mut s) => {
                     if matches!(action, Action::Reveal) {
                         s.password = Some(worker.password.clone());
@@ -285,6 +317,14 @@ mod windows_host {
         assert_eq!(system.as_object().unwrap().len(), 2);
         assert!(system["name"].is_string());
         assert!(system["addresses"].is_array());
+    }
+
+    #[test]
+    fn shutdown_prevents_queued_commands_from_restarting_host() {
+        let manager = Manager::default();
+        manager.shutdown();
+        assert!(manager.apply(Action::Status, PathBuf::new()).is_err());
+        manager.shutdown();
     }
 
     #[test]

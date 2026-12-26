@@ -1897,14 +1897,15 @@ The transport only moves snapshot artifacts produced by the sync layer; it never
 ```rust
 uulan_host(app: AppHandle, window: Window, action: Action) -> Result<Snapshot, AppError>
 uulan_discover(app: AppHandle, host: Option<String>, port: u16, current_host: Option<String>) -> Result<Vec<Device>, AppError>
-uulan_defaults(app: AppHandle, value: Option<Defaults>) -> Result<Defaults, AppError>
-uulan_local_files(app: AppHandle, change: Option<Change>) -> Result<LocalFiles, AppError>
+uulan_defaults(app: AppHandle, window: Window, value: Option<Defaults>) -> Result<Defaults, AppError>
+uulan_local_files(app: AppHandle, window: Window, change: Option<Change>) -> Result<LocalFiles, AppError>
 uulan_estimate(config: UulanConfig, native: Option<(u16, u16)>) -> Result<Estimate, AppError>
 uulan_launch_connection(app: AppHandle, manager: State<'_, RdpSessionManager>, request: RdpConnectionRequest) -> Result<RdpLaunchResult, AppError>
 rdp_launch_connection(app: AppHandle, manager: State<'_, RdpSessionManager>, request: RdpConnectionRequest) -> Result<RdpLaunchResult, AppError>
 rdp_preview_launch(app: AppHandle, request: RdpConnectionRequest) -> Result<RdpLaunchPreview, AppError>
 rdp_test_runner(request: RdpRunnerProbeRequest) -> Result<RdpRunnerProbeResult, AppError>
 rdp_close_session(manager: State<'_, RdpSessionManager>, request: RdpSessionRequest) -> Result<RdpSessionCloseResult, AppError>
+rdp_update_appearance(manager: State<'_, RdpSessionManager>, appearance: NativeRdpAppearance) -> Result<(), AppError>
 rdp_reveal_session(manager: State<'_, RdpSessionManager>, request: RdpSessionRequest) -> Result<RdpSessionRevealResult, AppError>
 rdp_resize_embedded_session(manager: State<'_, RdpSessionManager>, request: RdpResizeRequest) -> Result<RdpSessionResizeResult, AppError>
 ```
@@ -1944,6 +1945,7 @@ height: u32
 - `inspect` returns only the local host name and IPv4 addresses in `system` without changing host state. Do not probe or launch a separate UULAN installation or manage system services or drivers.
 - `uulan_discover` uses the protocol discovery port (control port + 2). A null host requests a LAN broadcast plus direct requests to the valid current host and saved mXterm UULAN endpoints, each on its own port. Read only distinct host and port pairs from UULAN rows. Never read another application's configuration or resolve passwords. A specified host queries only that device without loading saved connections or calling Tailscale. Keep discovery off the UI thread and return only public metadata from actual replies.
 - On explicit refresh, also query the Windows Tailscale CLI in its standard installation directory with `status --json` and no console window. Use only online peers' IPv4 addresses at the form port while the backend is running. Ignore subnet routes and peer names. Never persist the peer list or log the CLI output. Missing or inactive Tailscale contributes no targets. On timeout (1 s), command failure, malformed output or output larger than 8 MiB, log only the failure category and continue LAN and known-host discovery. Verify empty-form discovery against an online peer using the ignored `empty_refresh_finds_online_tailscale_peer` test with the expected IPv4 address in `MXTERM_UULAN_TEST_HOST`.
+- Only the main window may access viewer defaults and local files. Run filesystem work off the UI thread.
 - `uulan_defaults` reads local Windows preferences when `value` is null and atomically replaces `uulan-viewer/defaults.json` for a complete value. Only an absent file selects built-in defaults. Invalid files return an error. Enable `audio`, `chroma_444`, `clipboard`, `swap_ctrl_cmd`, `show_toolbar` and `show_stats` initially. Disable `fullscreen`, `vsync` and `cursor_in_video` initially. Resolve each missing or null profile switch from these settings at launch. Preserve explicit booleans from existing profiles. Omit inherited switches on export.
 - `uulan_local_files` reads the viewer's receive folder and cover image when `change` is null. Accept `{kind: "directory" | "cover", path}` with an absolute path or `{kind: "clear_cover"}`. Return `directory` (empty for system Downloads), `thumbnail` (nullable base64 PNG, longest side at most 256 px) and `cover_error`. Validate the image before replacement. Keep local defaults, paths and images out of profile sync and never send an image through this command.
 - `uulan_estimate` uses the same settings and bitrate calculation as connection setup. Preserve display aspect ratio and never upscale. The native size defaults to 2560×1440 when unknown. Display ID 0 follows the primary screen. Older profiles default to native resolution, Ultra quality and an 80 Mbit/s custom value. Custom bitrate accepts integers from 2 through 400.

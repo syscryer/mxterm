@@ -134,6 +134,7 @@ pub fn run() {
             uulan::preferences::uulan_local_files,
             commands::rdp_preview_launch,
             commands::rdp_test_runner,
+            rdp::rdp_update_appearance,
             commands::rdp_close_session,
             commands::rdp_reveal_session,
             commands::rdp_resize_embedded_session,

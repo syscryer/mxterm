@@ -104,8 +104,17 @@ pub(crate) fn load(app: &tauri::AppHandle) -> Result<Defaults, AppError> {
 #[tauri::command]
 pub async fn uulan_defaults(
     app: tauri::AppHandle,
+    window: tauri::Window,
     value: Option<Defaults>,
 ) -> Result<Defaults, AppError> {
+    if window.label() != "main" {
+        return Err(AppError::new(
+            "uulan_window",
+            "请在主窗口管理设置。",
+            "main window required",
+            false,
+        ));
+    }
     #[cfg(not(windows))]
     {
         let _ = (app, value);
@@ -114,12 +123,16 @@ pub async fn uulan_defaults(
     #[cfg(windows)]
     {
         let dir = directory(&app)?;
-        if let Some(value) = value {
-            write_defaults(&dir, &value)?;
-            Ok(value)
-        } else {
-            read_defaults(&dir)
-        }
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(value) = value {
+                write_defaults(&dir, &value)?;
+                Ok(value)
+            } else {
+                read_defaults(&dir)
+            }
+        })
+        .await
+        .map_err(failure)?
     }
 }
 
@@ -170,8 +183,17 @@ fn local_files(change: Option<Change>) -> Result<LocalFiles, AppError> {
 #[tauri::command]
 pub async fn uulan_local_files(
     app: tauri::AppHandle,
+    window: tauri::Window,
     change: Option<Change>,
 ) -> Result<LocalFiles, AppError> {
+    if window.label() != "main" {
+        return Err(AppError::new(
+            "uulan_window",
+            "请在主窗口管理设置。",
+            "main window required",
+            false,
+        ));
+    }
     #[cfg(not(windows))]
     {
         let _ = (app, change);

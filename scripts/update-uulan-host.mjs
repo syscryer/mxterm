@@ -20,6 +20,11 @@ function save(name, code) {
   writeFileSync(file, header + code.trimEnd().replace(/[ \t]+$/gm,"") + "\n");
 }
 save("LICENSE", license.replace('Permission is hereby', 'Intel Media SDK bindings in qsv_sys.rs\nCopyright (c) Intel Corporation\n\nPermission is hereby'));
+function edit(code, pattern, replacement) {
+  const result = code.replace(pattern, replacement);
+  if (result === code) throw Error("Review host adapter at " + pattern);
+  return result;
+}
 function splice(s, a, b, text = "") {
   const i = s.indexOf(a), j = s.indexOf(b, i + a.length);
   if (i < 0 || j < 0) throw Error("Review " + a + " to " + b);
@@ -67,6 +72,7 @@ let build = read("crates/web/build.rs").replaceAll("../core/src", "../web-viewer
   .replace('"--profile", "web"', '"--release", "--locked"')
   .replace('web/uulan_web_viewer.wasm','release/mxterm_uulan_web_viewer.wasm')
   .replace(' To build uulan without the web viewer, set UULAN_NO_WEB=1','');
+build = edit(build, 'k != "CARGO_NET_OFFLINE"', 'k != "CARGO_NET_OFFLINE"\n            && !k.starts_with("CARGO_HTTP_") && !k.starts_with("CARGO_REGISTRIES_")');
 save("web/build.rs",build.replace('"build.rs", "page"', '"build.rs", "page", "../../icons/128x128.png"')
   .replace('        page.sort();', '        page.sort();\n        files.push(("icon.png".to_string(), here.join("../../icons/128x128.png")));'));
 for (const f of readdirSync(join(src,"crates/web/page"))) {
@@ -127,6 +133,30 @@ for (const f of ["audio","capture","clipboard","cursor","encoder","hdr","input",
     s.slice(s.indexOf("fn arrow()")).replace("(!mouse_present() && !MOUSE_KEYS.load(Relaxed))", "!mouse_present()");
   if (f === "privacy") s = splice(s, "/// The mouse pointer hidden", "/// Decodes a picture")
     .replace(/^.*(?:use windows::Win32::UI::Magnification|HiddenPointer::hide|drop\(pointer\)|The mouse pointer is hidden).*\n/gm, "");
+  if (f === "privacy") {
+    s = edit(s, "if w == 0 || h == 0 {", "if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 120_000_000 {");
+    s = edit(s, 'anyhow!("empty picture")', 'anyhow!("invalid picture size {w}x{h}")');
+    s = edit(s, "    gen: u64,", "    decoding: bool,\n    latest: Option<Option<Vec<u8>>>,");
+    s = splice(s, "        let gen = {", "        let pending = self.pending_image.clone();", `        {
+            let mut p = self.pending_image.lock().unwrap();
+            p.ready = None;
+            p.latest = Some(bytes);
+            if p.decoding { return; }
+            p.decoding = true;
+        }
+`);
+    s = edit(s, 'name("host-privacy-image".into()).spawn(move || {', `name("host-privacy-image".into()).spawn(move || loop {
+            let bytes = pending.lock().unwrap().latest.take().expect("queued picture");`);
+    s = splice(s, "            // A newer picture is on its way:", "            p.ready = Some(Decoded(pic));", `            if p.latest.is_some() { continue; }
+            p.decoding = false;
+`);
+    s = edit(s, "        });\n        if let Err(e) = spawned {", `            break;
+        });
+        if let Err(e) = spawned {
+            let mut p = self.pending_image.lock().unwrap();
+            p.decoding = false;
+            p.latest = None;`);
+  }
   if (f === "power") {
     s = splice(s,"use windows::Win32::System::StationsAndDesktops", "use windows::Win32::System::Threading")
       .replace("GetCurrentThreadId, ", "").replace("{CloseHandle, GENERIC_ALL, HANDLE}", "{CloseHandle, HANDLE}");
@@ -149,6 +179,8 @@ shell = splice(shell,"/// WM_DROPFILES", "/// Opens Explorer")
   .replace("IFileOpenDialog, ", "").replace(/    FOS_ALLOWMULTISELECT.*\n/, "    HDROP, KF_FLAG_DEFAULT,\n");
 save("src/win/shell.rs", shell.replace("files dropped on a window, the file picker and", "and"));
 let clip = splice(native("win/clipboard"), "pub fn has_text", "pub fn sequence");
+clip = edit(clip, "let off = 14 + head + masks + colors * 4;",
+  "let off = u32::try_from(14 + head as u64 + masks as u64 + colors as u64 * 4)?;");
 save("src/win/clipboard.rs", splice(clip,"pub fn listen", "// ---- pictures").split("/// " + String.fromCharCode(96) + "uulan --clipboard-image-test")[0]);
 save("src/win/clipfiles.rs",native("win/clipfiles").replace(/    Ready\(FileLink\),\n|            ClipLink::Ready.*\n/g, ""));
 save("src/pixels.rs", native("pixels"));

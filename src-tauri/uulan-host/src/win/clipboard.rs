@@ -282,7 +282,7 @@ fn dib_to_png(dib: &[u8]) -> anyhow::Result<Vec<u8>> {
         _ => 0,
     };
     let colors = if used != 0 { used } else if bits <= 8 { 1 << bits } else { 0 };
-    let off = 14 + head + masks + colors * 4;
+    let off = u32::try_from(14 + head as u64 + masks as u64 + colors as u64 * 4)?;
     let mut bmp = Vec::with_capacity(14 + dib.len());
     bmp.extend_from_slice(b"BM");
     bmp.extend_from_slice(&((14 + dib.len()) as u32).to_le_bytes());

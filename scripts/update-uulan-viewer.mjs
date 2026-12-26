@@ -87,6 +87,20 @@ picture = edit(picture, "        let out = CreateStreamOnHGlobal", `        let 
         };
         let out = CreateStreamOnHGlobal`);
 picture = edit(picture, "fe.WriteSource(&frame,", "fe.WriteSource(source,");
+// Only copy clipboard memory on the owner thread. The session worker owns WIC.
+picture = edit(picture, "pub fn get_image(hwnd: HWND, max: usize) -> Result<Option<Vec<u8>>, String>",
+  "pub fn get_image(hwnd: HWND, max: usize) -> Result<Option<(bool, Vec<u8>)>, String>");
+picture = edit(picture, "    match raw {", `    raw.map(Some).ok_or_else(|| "too big, or no data".into())
+}
+
+pub(super) fn encode_image(raw: (bool, Vec<u8>), max: usize) -> Result<Vec<u8>, String> {
+    match raw {`);
+picture = edit(picture, "Some((true, mut b))", "(true, mut b)");
+picture = edit(picture, "Some((false, dib))", "(false, dib)");
+picture = edit(picture, /Ok\(Some\(b\)\)/g, "Ok(b)");
+picture = edit(picture, '        None => Err("too big, or no data".into()),\n', "");
+picture = edit(picture, "pub fn set_image(hwnd: HWND, png: &[u8], expected: u32)", "pub fn set_image(hwnd: HWND, png: &[u8], (w, h, px): (u32, u32, Vec<u8>), expected: u32)");
+picture = edit(picture, /^    let \(w, h, px\) = unsafe \{ wic::decode_bgra\(png\) \}.*\n/m, "");
 save("clipboard", picture);
 let shell = edit(native("shell"), /\/\/\/ This user's Desktop[\s\S]*?unsafe fn hdrop_paths/, "unsafe fn hdrop_paths");
 shell = edit(shell, /\/\/\/ Files and folders copied in Explorer \(Ctrl[\s\S]*?\/\/\/ Why/, "/// Why");

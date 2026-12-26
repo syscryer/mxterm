@@ -41,6 +41,14 @@ unsafe fn register(target: Option<(isize, u32)>) -> bool {
     };
     RegisterRawInputDevices(&[device], DEVICE_SIZE).is_ok()
 }
+pub(super) fn owner() -> Option<HWND> {
+    OWNER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .map(|o| HWND(o.id as *mut _))
+}
+
 pub fn lock(child: HWND) -> bool {
     unsafe {
         let mut rect = RECT::default();

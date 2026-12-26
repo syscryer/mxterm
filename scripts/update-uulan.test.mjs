@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { options, pin, publish, verifyAdapters, verifyLock } from "./update-uulan.mjs";
+import { execFileSync } from "node:child_process";
+import { assertCleanTargets, options, pin, publish, verifyAdapters, verifyLock } from "./update-uulan.mjs";
 
 const old = "a".repeat(40);
 const next = "b".repeat(40);
@@ -42,10 +43,21 @@ test("both locks must contain the expected crates at the exact resolved commit",
 test("detect loss of the foreground, web access and desktop restrictions", () => {
   const get = file => readFileSync(new URL("../src-tauri/" + file, import.meta.url), "utf8");
   verifyAdapters(get);
-  for (const marker of ["document.hasFocus()", "CAP_SECURE_DESKTOP", "still_focused", "X-Frame-Options"]) {
+  for (const marker of ["document.hasFocus()", "CAP_SECURE_DESKTOP", "still_focused", "X-Frame-Options", "encode_image", "p.decoding", "120_000_000", "u32::try_from"]) {
     assert.throws(() => verifyAdapters(file => get(file).replaceAll(marker, "")), /复核适配/);
   }
   assert.throws(() => verifyAdapters(file => get(file) + "\nhome.remember(d);"), /main.js/);
+});
+
+test("staged changes block regeneration only for affected paths", t => {
+  const dir = mkdtempSync(join(tmpdir(), "mxterm-update-index-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", args, { cwd: dir });
+  git("init", "--quiet");
+  writeFileSync(join(dir, "viewer"), "local");
+  git("add", "viewer");
+  assert.throws(() => assertCleanTargets(dir, [{ file: "viewer" }]), /viewer/);
+  assertCleanTargets(dir, [{ file: "host" }]);
 });
 
 test("publish checks every destination before writing and leaves unrelated files alone", t => {

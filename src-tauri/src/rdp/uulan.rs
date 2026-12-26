@@ -14,6 +14,65 @@ use windows::Win32::{
     },
 };
 
+// A flip-model swap chain can synchronously message its owner during
+// Present/ResizeBuffers. Reap finished renderers on the UI thread without
+// blocking the host message loop or destroying the target prematurely.
+pub(super) const REAP: usize = 0x554e;
+thread_local! {
+    static RETIRED: RefCell<Vec<(HWND, std::thread::JoinHandle<()>)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn retire(child: HWND, viewer: &RefCell<Viewer>) {
+    let Some(render) = viewer.borrow_mut().stop_rendering() else {
+        return;
+    };
+    RETIRED.with(|q| q.borrow_mut().push((child, render)));
+    game::unlock(child);
+    unsafe {
+        remove_activex_resize_subclasses(child);
+        let _ = ShowWindow(child, SW_HIDE);
+        if GetParent(child).map_or(true, |host| SetTimer(Some(host), REAP, 16, None) == 0) {
+            drain();
+        }
+    }
+}
+
+pub(super) fn reap() -> bool {
+    loop {
+        let finished = RETIRED.with(|q| {
+            let mut q = q.borrow_mut();
+            let index = q.iter().position(|(_, worker)| worker.is_finished())?;
+            Some(q.swap_remove(index))
+        });
+        let Some((child, worker)) = finished else {
+            return RETIRED.with(|q| q.borrow().is_empty());
+        };
+        if worker.join().is_err() {
+            eprintln!("[uulan] renderer panicked during shutdown");
+        }
+        unsafe {
+            let _ = DestroyWindow(child);
+        }
+    }
+}
+
+// Startup rollback and final teardown may not have a running message loop.
+// Service synchronous window messages only, leaving queued UI commands alone.
+pub(super) fn drain() {
+    while !reap() {
+        unsafe {
+            let _ = PeekMessageW(
+                &mut MSG::default(),
+                None,
+                0,
+                0,
+                PM_NOREMOVE | PM_QS_SENDMESSAGE,
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
 pub(super) const TIMER: usize = 0x554c;
 const SUBCLASS: usize = 0x554c;
 const DOWNLOAD: u32 = WM_APP + 53;
@@ -23,6 +82,11 @@ const PASTE_TIMER: usize = 0x554d;
 // so that switching back to an ActiveX tab also restores its usual DWM behaviour.
 thread_local! {
     static PLACEMENT: std::cell::Cell<Option<(HWND, WINDOWPLACEMENT)>> = const { std::cell::Cell::new(None) };
+}
+
+pub(super) fn captured(host: HWND) -> bool {
+    game::owner()
+        .is_some_and(|child| unsafe { GetParent(child).is_ok_and(|parent| parent == host) })
 }
 
 pub(super) fn fullscreen(hwnd: HWND) -> bool {
@@ -84,35 +148,14 @@ pub(super) unsafe fn shortcut(
     hwnd: HWND,
     session: Option<&ActiveXHostSession>,
     message: &MSG,
-    held: &mut bool,
+    keys: &mut [bool; 256],
 ) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyState, VK_CONTROL, VK_MENU, VK_RETURN, VK_SHIFT,
+        GetKeyState, VK_CONTROL, VK_MENU, VK_RETURN, VK_RMENU, VK_SHIFT,
     };
-    if let Some(s) = session.filter(|s| {
-        matches!(s.client, DesktopClient::Uulan(_))
-            && s.connection.display_ready()
-            && message.hwnd == s.control_hwnd
-    }) {
-        if clipboard::focused(s.control_hwnd)
-            && matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN)
-            && GetKeyState(VK_CONTROL.0 as i32) < 0
-            && GetKeyState(VK_MENU.0 as i32) < 0
-            && GetKeyState(VK_SHIFT.0 as i32) < 0
-        {
-            if let Some(action) = char::from_u32(message.wParam.0 as u32)
-                .and_then(mxterm_uulan_viewer::session_ui::hotkey)
-            {
-                if message.lParam.0 & (1 << 30) == 0 {
-                    toolbar::post_action(hwnd, s.control_hwnd, action);
-                }
-                return true;
-            }
-        }
-    }
-    if message.wParam.0 != VK_RETURN.0 as usize {
+    let Some(held) = keys.get_mut(message.wParam.0) else {
         return false;
-    }
+    };
     if matches!(message.message, WM_KEYUP | WM_SYSKEYUP) {
         return std::mem::take(held);
     }
@@ -123,11 +166,44 @@ pub(super) unsafe fn shortcut(
         return *held;
     }
     *held = false;
+    // Windows also reports Ctrl+Alt while typing with AltGr.
+    if GetKeyState(VK_RMENU.0 as i32) < 0 {
+        return false;
+    }
+    if let Some(s) = session.filter(|s| {
+        matches!(s.client, DesktopClient::Uulan(_))
+            && s.connection.display_ready()
+            && message.hwnd == s.control_hwnd
+    }) {
+        if clipboard::focused(s.control_hwnd)
+            && GetKeyState(VK_CONTROL.0 as i32) < 0
+            && GetKeyState(VK_MENU.0 as i32) < 0
+            && GetKeyState(VK_SHIFT.0 as i32) < 0
+        {
+            if let Some(action) = char::from_u32(message.wParam.0 as u32)
+                .and_then(mxterm_uulan_viewer::session_ui::hotkey)
+            {
+                *held = true;
+                toolbar::post_action(hwnd, s.control_hwnd, action);
+                return true;
+            }
+        }
+    }
+    if message.wParam.0 != VK_RETURN.0 as usize {
+        return false;
+    }
     let Some(DesktopClient::Uulan(surface)) = session.map(|s| &s.client) else {
         return false;
     };
-    if !session
-        .is_some_and(|s| message.hwnd == s.control_hwnd && clipboard::focused(s.control_hwnd))
+    let exiting = fullscreen(hwnd)
+        && GetForegroundWindow() == hwnd
+        && (message.hwnd == hwnd || IsChild(hwnd, message.hwnd).as_bool());
+    if (!exiting
+        && !session.is_some_and(|s| {
+            s.connection.display_ready()
+                && message.hwnd == s.control_hwnd
+                && clipboard::focused(s.control_hwnd)
+        }))
         || GetKeyState(VK_CONTROL.0 as i32) >= 0
         || GetKeyState(VK_MENU.0 as i32) >= 0
     {
@@ -188,7 +264,7 @@ impl Surface {
             let raw = Rc::into_raw(viewer.clone());
             if !SetWindowSubclass(child, Some(subclass), SUBCLASS, raw as usize).as_bool() {
                 drop(Rc::from_raw(raw));
-                let _ = DestroyWindow(child);
+                retire(child, &viewer);
                 return Err(AppError::new(
                     "uulan_input_failed",
                     "无法初始化 UULAN 输入。",
@@ -205,6 +281,9 @@ impl Surface {
                 },
             ))
         }
+    }
+    pub(super) fn retire(&self, child: HWND) {
+        retire(child, &self.viewer);
     }
     pub fn visible(&self, visible: bool) {
         self.viewer.borrow_mut().visible(visible)
@@ -224,6 +303,7 @@ unsafe extern "system" fn subclass(
     let ptr = data as *const RefCell<Viewer>;
     if msg == WM_NCDESTROY {
         game::unlock(hwnd);
+        toolbar::forget(hwnd);
         drop(Rc::from_raw(ptr));
         return DefSubclassProc(hwnd, msg, w, l);
     }
@@ -405,6 +485,7 @@ pub(super) fn poll(hwnd: HWND, state: &mut ActiveXHostWindowState) {
     let before = active_latency(state);
     let mut refresh = false;
     let mut live = false;
+    let mut exit_fullscreen = false;
     for (idx, s) in state.sessions.iter_mut().enumerate() {
         let DesktopClient::Uulan(surface) = &s.client else {
             continue;
@@ -437,8 +518,10 @@ pub(super) fn poll(hwnd: HWND, state: &mut ActiveXHostWindowState) {
             toolbar::notice(s.control_hwnd, text);
         }
         let image = surface.viewer.borrow_mut().take_image();
-        if let Some((seq, png)) = image.filter(|_| focused && clipboard::focused(s.control_hwnd)) {
-            if let Err(e) = mxterm_uulan_viewer::receive_image(s.control_hwnd.0 as isize, &png, seq)
+        if let Some((seq, image)) = image.filter(|_| focused && clipboard::focused(s.control_hwnd))
+        {
+            if let Err(e) =
+                mxterm_uulan_viewer::receive_image(s.control_hwnd.0 as isize, image, seq)
             {
                 toolbar::notice(s.control_hwnd, e)
             }
@@ -470,7 +553,10 @@ pub(super) fn poll(hwnd: HWND, state: &mut ActiveXHostWindowState) {
                     .apply(ConnectionEvent::Rtt((ms > 0).then_some(ms)));
             }
             Status::Reconnecting => s.connection.apply(ConnectionEvent::Reconnecting),
-            Status::Failed(msg) => s.connection.phase = Phase::Stopped(msg),
+            Status::Failed(msg) => {
+                exit_fullscreen |= idx == state.active_index;
+                s.connection.phase = Phase::Stopped(msg);
+            }
         }
         // Open outside the poll loop. A shell window can synchronously change focus.
         if focused && surface.viewer.borrow().download_ready() {
@@ -496,10 +582,17 @@ pub(super) fn poll(hwnd: HWND, state: &mut ActiveXHostWindowState) {
             refresh |= idx == state.active_index;
         }
     }
+    if exit_fullscreen {
+        restore(hwnd);
+    }
     if !live {
         unsafe {
             let _ = KillTimer(Some(hwnd), TIMER);
         }
+    }
+    if !refresh && state.mouse_captured != captured(hwnd) {
+        state.mouse_captured = captured(hwnd);
+        layout_native_host_resize_grips(hwnd, &state.resize_grips);
     }
     if refresh {
         sync_native_tab_range(hwnd, state);
@@ -519,9 +612,7 @@ pub(super) fn retry(hwnd: HWND, s: &mut ActiveXHostSession) -> Result<(), AppErr
     options.video.fullscreen = old.start_fullscreen.get();
     let (child, surface) = Surface::create(hwnd, options)?;
     if let Err(e) = tab_surface::present(hwnd, child, s.control_hwnd) {
-        unsafe {
-            let _ = DestroyWindow(child);
-        }
+        surface.retire(child);
         return Err(activex_error(
             "uulan_retry_failed",
             "无法显示新的远程画面。",
@@ -529,10 +620,11 @@ pub(super) fn retry(hwnd: HWND, s: &mut ActiveXHostSession) -> Result<(), AppErr
         ));
     }
     let previous = std::mem::replace(&mut s.control_hwnd, child);
+    old.retire(previous);
     s.client = DesktopClient::Uulan(surface);
     s.connection = connection_state::ConnectionState::viewer();
+    install_activex_resize_subclasses(child, hwnd);
     unsafe {
-        let _ = DestroyWindow(previous);
         SetTimer(Some(hwnd), TIMER, 80, None);
     }
     Ok(())
@@ -547,6 +639,27 @@ mod tests {
         thread,
         time::{Duration, Instant},
     };
+
+    #[test]
+    fn local_shortcuts_consume_only_their_own_repeat_and_keyup() {
+        let mut keys = [false; 256];
+        keys[71] = true;
+        let mut msg = MSG {
+            message: WM_SYSKEYDOWN,
+            wParam: WPARAM(71),
+            lParam: LPARAM(1 << 30),
+            ..Default::default()
+        };
+        unsafe {
+            assert!(shortcut(HWND::default(), None, &msg, &mut keys));
+            msg.message = WM_KEYUP;
+            msg.wParam = WPARAM(72);
+            assert!(!shortcut(HWND::default(), None, &msg, &mut keys));
+            msg.wParam = WPARAM(71);
+            assert!(shortcut(HWND::default(), None, &msg, &mut keys));
+            assert!(!shortcut(HWND::default(), None, &msg, &mut keys));
+        }
+    }
 
     // Only creates a loopback host and an off-screen window. No real desktop capture.
     #[test]
@@ -857,6 +970,13 @@ mod tests {
             }
             peer.join().unwrap();
             second_peer.join().unwrap();
+            for (child, surface) in &tabs {
+                surface.retire(*child);
+            }
+            drain();
+            for (child, _) in &tabs {
+                assert!(!IsWindow(Some(*child)).as_bool());
+            }
             drop(tabs);
             DestroyWindow(parent).unwrap();
         }

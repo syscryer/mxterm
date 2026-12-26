@@ -13,6 +13,7 @@ mod host;
 mod pixels;
 mod win;
 
+pub const REPLY_PREFIX: &str = "mxterm-host-v1 ";
 pub const WORKER: &str = "--mxterm-uulan-host";
 
 #[derive(Deserialize, Serialize)]
@@ -63,19 +64,16 @@ fn port_error(protocol: &str, port: u16, e: io::Error) -> String {
 fn check_ports(port: u16, web: bool) -> Result<(), String> {
     // Windows can allow a wildcard bind alongside a loopback-only listener.
     // The HTTPS gateway must reach our own native listener on loopback.
-    check_address(Ipv4Addr::UNSPECIFIED, port, web)?;
-    check_address(Ipv4Addr::LOCALHOST, port, web)
-}
-
-fn check_address(ip: Ipv4Addr, port: u16, web: bool) -> Result<(), String> {
-    let addr = |p| (ip, p);
+    // Check both bindings for the control port before probing the media ports.
     for n in 0..=if web { 3 } else { 2 } {
         let p = port + n;
-        if n == 0 || n == 3 {
-            TcpListener::bind(addr(p)).map_err(|e| port_error("TCP", p, e))?;
-        }
-        if n != 0 {
-            UdpSocket::bind(addr(p)).map_err(|e| port_error("UDP", p, e))?;
+        for ip in [Ipv4Addr::UNSPECIFIED, Ipv4Addr::LOCALHOST] {
+            if n == 0 || n == 3 {
+                TcpListener::bind((ip, p)).map_err(|e| port_error("TCP", p, e))?;
+            }
+            if n != 0 {
+                UdpSocket::bind((ip, p)).map_err(|e| port_error("UDP", p, e))?;
+            }
         }
     }
     Ok(())
@@ -83,6 +81,7 @@ fn check_address(ip: Ipv4Addr, port: u16, web: bool) -> Result<(), String> {
 
 fn send(reply: Reply) -> io::Result<()> {
     let mut out = io::stdout().lock();
+    write!(out, "\n{REPLY_PREFIX}")?;
     serde_json::to_writer(&mut out, &reply)?;
     out.write_all(b"\n")?;
     out.flush()
@@ -178,12 +177,21 @@ mod tests {
         assert!(validate(65532, sample, true).is_ok());
         let denied = port_error("TCP", 47800, io::Error::from_raw_os_error(10013));
         assert!(denied.contains("47800") && denied.contains("更改控制端口"));
-        let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        // Three distinct dynamic ports guarantee one leaves room for both UDP ports.
+        let sockets = (0..3)
+            .map(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap())
+            .collect::<Vec<_>>();
+        let socket = sockets
+            .iter()
+            .find(|s| s.local_addr().unwrap().port() <= 65533)
+            .unwrap();
         let port = socket.local_addr().unwrap().port();
-        if port <= 65533 {
-            assert!(check_ports(port, false)
-                .unwrap_err()
-                .contains(&port.to_string()));
-        }
+        // Occupy a media port as well. It may already be in use on a busy machine.
+        let _media = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port + 1));
+        let error = check_ports(port, false).unwrap_err();
+        assert!(
+            error.contains("TCP") && error.contains(&port.to_string()),
+            "{error}"
+        );
     }
 }

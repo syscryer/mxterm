@@ -117,6 +117,7 @@ impl Viewer {
             return false;
         }
         if let Some(l) = &self.link {
+            l.files.revoke_files();
             l.input.clipboard(text);
             l.deferred_keys.replace(Some(Vec::new()));
             return true;
@@ -314,6 +315,9 @@ impl Viewer {
                     _ => {}
                 }
                 let restart = session_ui::apply(cmd, settings, self.game).unwrap_or(false);
+                if cmd == Cmd::Clipboard && !settings.clipboard {
+                    link.files.revoke_files();
+                }
                 self.shared.vsync.store(settings.vsync, Relaxed);
                 link.input.swap_ctrl_cmd.store(
                     link.stream.host_os == proto::OS_MAC && settings.swap_ctrl_cmd,

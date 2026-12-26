@@ -7,6 +7,7 @@ use uulan_core::clip_watch::{ClipWatch, Copy, Do};
 
 pub enum LocalPaste {
     Image(Vec<u8>),
+    Bitmap(Vec<u8>),
     Files(Vec<PathBuf>, u32),
 }
 
@@ -27,7 +28,15 @@ pub fn local_paste(window: isize) -> Result<Option<LocalPaste>, &'static str> {
         return Ok(Some(LocalPaste::Files(paths, clipboard::sequence())));
     }
     clipboard::get_image(HWND(window as *mut _), MAX_CLIP_IMAGE as usize)
-        .map(|p| p.map(LocalPaste::Image))
+        .map(|p| {
+            p.map(|(png, data)| {
+                if png {
+                    LocalPaste::Image(data)
+                } else {
+                    LocalPaste::Bitmap(data)
+                }
+            })
+        })
         .map_err(|_| "图片无法读取或超过 64 MiB，请用文件发送")
 }
 
@@ -39,8 +48,23 @@ pub(super) unsafe fn still_focused(child: HWND) -> bool {
             .is_ok_and(|host| host == GetForegroundWindow() && !IsIconic(host).as_bool())
 }
 
-pub fn receive_image(window: isize, png: &[u8], expected: u32) -> Result<(), &'static str> {
-    clipboard::set_image(HWND(window as *mut _), png, expected)
+pub struct ClipboardImage {
+    png: Vec<u8>,
+    pixels: (u32, u32, Vec<u8>),
+}
+
+fn decode_image(png: Vec<u8>) -> Result<ClipboardImage, String> {
+    let _com = ComGuard::init();
+    let pixels = unsafe { clipboard::wic::decode_bgra(&png) }.map_err(|e| e.to_string())?;
+    Ok(ClipboardImage { png, pixels })
+}
+
+pub fn receive_image(
+    window: isize,
+    image: ClipboardImage,
+    expected: u32,
+) -> Result<(), &'static str> {
+    clipboard::set_image(HWND(window as *mut _), &image.png, image.pixels, expected)
         .map(|_| ())
         .map_err(|_| "图片无法写入剪贴板")
 }
@@ -48,6 +72,9 @@ pub fn receive_image(window: isize, png: &[u8], expected: u32) -> Result<(), &'s
 pub fn set_directory(path: PathBuf) -> Result<(), String> {
     if !path.is_absolute() {
         return Err("请选择绝对路径".into());
+    }
+    if !path.is_dir() {
+        return Err("请选择已存在的接收目录".into());
     }
     files::check_save_dir(&path).map_err(|e| format!("无法使用此目录：{e}"))?;
     let name = path.to_str().ok_or("目录名无法保存")?;
@@ -167,7 +194,19 @@ struct Prepared {
     watch: ClipWatch,
 }
 
-fn prepare(copy: Copy, mut watch: ClipWatch) -> Result<Prepared, &'static str> {
+fn prepare(data: LocalPaste, mut watch: ClipWatch) -> Result<Prepared, &'static str> {
+    let _com = ComGuard::init();
+    let copy = match data {
+        LocalPaste::Files(paths, _) => Copy::Files(paths),
+        LocalPaste::Image(bytes) => Copy::Picture(
+            clipboard::encode_image((true, bytes), MAX_CLIP_IMAGE as usize)
+                .map_err(|_| "图片无法读取或超过 64 MiB")?,
+        ),
+        LocalPaste::Bitmap(bytes) => Copy::Picture(
+            clipboard::encode_image((false, bytes), MAX_CLIP_IMAGE as usize)
+                .map_err(|_| "图片无法编码或超过 64 MiB")?,
+        ),
+    };
     // Publish only a finished offer. A focus change drops the receiver, so even
     // a long folder walk cannot put new paths onto the session's live shelf.
     let shelf = Arc::new(Shelf::default());
@@ -198,8 +237,8 @@ fn prepare(copy: Copy, mut watch: ClipWatch) -> Result<Prepared, &'static str> {
 }
 
 struct Fetch {
-    seq: u32,
-    result: Receiver<Result<Vec<u8>, String>>,
+    seq: Option<u32>,
+    result: Receiver<Result<ClipboardImage, String>>,
 }
 
 fn receive_png(paths: Vec<PathBuf>) -> Result<Vec<u8>, String> {
@@ -239,7 +278,7 @@ pub(super) struct Exchange {
     preparing: Option<Receiver<Result<Prepared, &'static str>>>,
     picture: Option<Picture>,
     fetch: Option<Fetch>,
-    pub image: Option<(u32, Vec<u8>)>,
+    pub image: Option<(u32, ClipboardImage)>,
     pending: Option<Instant>,
     resume: Option<Instant>,
     pub download: Option<Download>,
@@ -291,18 +330,23 @@ impl Exchange {
         self.jobs.retain(|j| !matches!(j, Job::Browse));
         // Invalidate queued writes but keep the already published virtual files usable
         // when the user focuses Explorer to paste them.
-        self.fetch = None;
-        self.image = None;
-        self.jobs.retain(|j| !matches!(j, Job::Remote(..)));
-        self.ole.cancel_pending();
-        self.shelf.clear();
+        self.remote_reset();
+        // Once announced, a file may still be read in multiple stream windows.
+        // A blur cancels pending input, not an existing file transfer.
         self.watch.reset();
     }
     pub fn remote_reset(&mut self) {
-        self.fetch = None;
+        // One outstanding fetch per session. Drain superseded results for file
+        // cleanup and retain at most the newest pending remote offer.
+        if let Some(fetch) = &mut self.fetch {
+            fetch.seq = None;
+        }
         self.image = None;
         self.jobs.retain(|j| !matches!(j, Job::Remote(..)));
         self.ole.cancel_pending();
+    }
+    pub(super) fn revoke_files(&self) {
+        self.shelf.clear();
     }
     pub fn waiting_for_media(&self) -> bool {
         self.pending.is_some()
@@ -350,15 +394,12 @@ impl Exchange {
             return Err("对端未启用图片和文件剪贴板");
         }
         self.remote_reset();
-        let copy = match data {
-            LocalPaste::Image(png) => Copy::Picture(png),
-            LocalPaste::Files(paths, seq) if !self.bidir => {
+        self.shelf.clear();
+        if !self.bidir {
+            if let LocalPaste::Files(paths, seq) = data {
                 self.jobs.push_back(Job::Legacy(paths, seq));
                 return Ok(false);
             }
-            LocalPaste::Files(paths, _) => Copy::Files(paths),
-        };
-        if !self.bidir {
             return Err("对端不支持图片粘贴，请更新被控端");
         }
         let mut watch = ClipWatch::new(self.bidir);
@@ -367,7 +408,7 @@ impl Exchange {
         thread::Builder::new()
             .name("uulan-prepare".into())
             .spawn(move || {
-                let _ = tx.send(prepare(copy, watch));
+                let _ = tx.send(prepare(data, watch));
             })
             .map_err(|_| "无法准备剪贴板")?;
         self.preparing = Some(rx);
@@ -447,11 +488,15 @@ impl Exchange {
                                 .recv_timeout(Duration::from_secs(60))
                                 .map_err(|_| "图片传输超时或已断开".to_string())
                                 .and_then(|r| r)
-                                .and_then(receive_png);
+                                .and_then(receive_png)
+                                .and_then(decode_image);
                             let _ = tx.send(image);
                         })
                         .map_err(|e| e.to_string())?;
-                    self.fetch = Some(Fetch { seq, result });
+                    self.fetch = Some(Fetch {
+                        seq: Some(seq),
+                        result,
+                    });
                 } else {
                     self.watch.remote_files();
                     self.ole
@@ -554,7 +599,14 @@ impl Exchange {
         if !self.jobs.is_empty() {
             if let Some(ch) = &self.channel {
                 let link = ch.0.clone();
-                while let Some(job) = self.jobs.pop_front() {
+                for _ in 0..self.jobs.len() {
+                    let Some(job) = self.jobs.pop_front() else {
+                        break;
+                    };
+                    if self.fetch.is_some() && matches!(&job, Job::Remote(clip, _) if clip.image) {
+                        self.jobs.push_back(job);
+                        continue;
+                    }
                     self.run(job, &link, input, host)?
                 }
             } else if self.connecting.is_none() {
@@ -564,11 +616,11 @@ impl Exchange {
         if let Some(f) = &self.fetch {
             match f.result.try_recv() {
                 Ok(result) => {
-                    if f.seq == clipboard::sequence() {
+                    if let Some(seq) = f.seq.filter(|&seq| seq == clipboard::sequence()) {
                         match result {
-                            Ok(png) => {
-                                self.watch.remote_picture(&png);
-                                self.image = Some((f.seq, png));
+                            Ok(image) => {
+                                self.watch.remote_picture(&image.png);
+                                self.image = Some((seq, image));
                             }
                             Err(e) => self.notify(format!("接收图片失败：{e}")),
                         }
@@ -597,6 +649,7 @@ impl Exchange {
 }
 impl Drop for Exchange {
     fn drop(&mut self) {
+        self.shelf.clear();
         self.hidden();
     }
 }
@@ -648,7 +701,7 @@ impl Viewer {
         }
         Ok(wait)
     }
-    pub fn take_image(&mut self) -> Option<(u32, Vec<u8>)> {
+    pub fn take_image(&mut self) -> Option<(u32, ClipboardImage)> {
         let (seq, png) = self.link.as_mut()?.files.image.take()?;
         (clipboard::sequence() == seq).then_some((seq, png))
     }
@@ -697,6 +750,9 @@ impl Viewer {
     }
     pub fn cancel_transfer(&mut self, send: Option<bool>) {
         let Some(l) = self.link.as_mut() else { return };
+        if send != Some(false) {
+            l.files.revoke_files();
+        }
         if let Some(ch) = &l.files.channel {
             for d in l.files.progress.dirs() {
                 if send.is_none_or(|s| s == (d == Dir::Send)) && ch.0.cancel(d) {
@@ -731,6 +787,14 @@ mod tests {
     const PNG: &[u8] = include_bytes!("../../icons/32x32.png");
 
     #[test]
+    fn selecting_a_missing_folder_does_not_create_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("missing");
+        assert!(set_directory(folder.clone()).is_err());
+        assert!(!folder.exists());
+    }
+
+    #[test]
     fn screenshot_dib_round_trips_with_windows_imaging() {
         let _com = ComGuard::init_sta();
         let mut dib = vec![0u8; 40];
@@ -740,8 +804,8 @@ mod tests {
         dib[12] = 1;
         dib[14] = 32;
         dib.extend([0, 0, 255, 255, 0, 255, 0, 255]);
-        let png = clipboard::dib_to_png(&dib).unwrap();
-        let (w, h, px) = unsafe { clipboard::wic::decode_bgra(&png) }.unwrap();
+        let png = clipboard::encode_image((false, dib.clone()), MAX_CLIP_IMAGE as usize).unwrap();
+        let (w, h, px) = decode_image(png).unwrap().pixels;
         assert_eq!((w, h), (2, 1));
         assert_eq!(px, &dib[40..]);
     }
@@ -814,6 +878,21 @@ mod tests {
         let params = config::Settings::default().to_params("", 0, None, false);
         let client = net::connect("127.0.0.1", port, &params).unwrap();
         let mut exchange = Exchange::new(&client.info);
+        let sample = tmp.path().join("sample.txt");
+        fs::write(&sample, b"sample").unwrap();
+        let offer = exchange.shelf.offer(vec![sample]);
+        let (sender, _events, receiver, _host_events) = pair(tmp.path());
+        sender.0.set_shelf(exchange.shelf.clone());
+        exchange.blur();
+        let list = receiver.0.list_clip(offer.id, LIMIT).unwrap();
+        let mut stream = receiver.0.open_clip_file(offer.id, 0, list[0].size);
+        let mut buf = [0; 6];
+        assert_eq!(stream.read(&mut buf[..3]).unwrap(), 3);
+        exchange.blur();
+        assert_eq!(stream.read(&mut buf[3..]).unwrap(), 3);
+        assert_eq!(&buf, b"sample");
+        exchange.revoke_files();
+        assert!(receiver.0.list_clip(offer.id, LIMIT).is_err());
         assert!(exchange.paste(LocalPaste::Image(PNG.to_vec())).unwrap());
         let start = Instant::now();
         while !exchange.tick(&client.input, "demo").unwrap() {

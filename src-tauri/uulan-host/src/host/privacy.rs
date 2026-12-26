@@ -85,7 +85,8 @@ unsafe impl Send for Decoded {}
 /// set_image's newest request, and its picture once decoded.
 #[derive(Default)]
 struct PendingPicture {
-    gen: u64,
+    decoding: bool,
+    latest: Option<Option<Vec<u8>>>,
     ready: Option<Decoded>,
 }
 
@@ -279,8 +280,8 @@ unsafe fn load_bytes(bytes: &[u8]) -> Result<Picture> {
     let frame = dec.GetFrame(0)?;
     let (mut w, mut h) = (0u32, 0u32);
     frame.GetSize(&mut w, &mut h)?;
-    if w == 0 || h == 0 {
-        return Err(anyhow!("empty picture"));
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 120_000_000 {
+        return Err(anyhow!("invalid picture size {w}x{h}"));
     }
     let mut src: IWICBitmapSource = frame.cast()?;
     let k = PICTURE_MAX as f64 / w.max(h) as f64;
@@ -331,14 +332,17 @@ impl Overlay {
     /// thread of its own: the privacy thread runs the Ctrl+Alt+P keyboard hook, which must answer
     /// every key at once (Windows drops a hook that keeps the keyboard waiting).
     pub fn set_image(&self, bytes: Option<Vec<u8>>) {
-        let gen = {
+        {
             let mut p = self.pending_image.lock().unwrap();
-            p.gen += 1;
-            p.gen
-        };
+            p.ready = None;
+            p.latest = Some(bytes);
+            if p.decoding { return; }
+            p.decoding = true;
+        }
         let pending = self.pending_image.clone();
         let thread_id = self.thread_id;
-        let spawned = std::thread::Builder::new().name("host-privacy-image".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("host-privacy-image".into()).spawn(move || loop {
+            let bytes = pending.lock().unwrap().latest.take().expect("queued picture");
             let pic = bytes.as_deref().and_then(|b| {
                 let _com = crate::win::ComGuard::init();
                 unsafe { load_bytes(b) }
@@ -346,17 +350,19 @@ impl Overlay {
                     .ok()
             });
             let mut p = pending.lock().unwrap();
-            // A newer picture is on its way: this one is out of date.
-            if p.gen != gen {
-                return;
-            }
+            if p.latest.is_some() { continue; }
+            p.decoding = false;
             p.ready = Some(Decoded(pic));
             drop(p);
             unsafe {
                 let _ = PostThreadMessageW(thread_id, WM_APP_SET_IMAGE, WPARAM(0), LPARAM(0));
             }
+            break;
         });
         if let Err(e) = spawned {
+            let mut p = self.pending_image.lock().unwrap();
+            p.decoding = false;
+            p.latest = None;
             log(format!("privacy screen: no thread to decode the picture: {e}"));
         }
     }

@@ -177,6 +177,10 @@ jobs:
               cp -R src-tauri/target/release/_up_ "$portable_root/_up_"
             fi
 
+            if ! cmp -s src-tauri/uulan-host/LICENSE "$portable_root/licenses/UULAN.txt"; then
+              echo "::error::Portable bundle is missing the expected UULAN license"
+              exit 1
+            fi
             printf "portable\n" > "$portable_root/portable.marker"
             powershell -NoProfile -Command "Compress-Archive -Path 'release-assets/mXterm-portable/*' -DestinationPath 'release-assets/mXterm-portable-windows-x64.zip' -Force"
             rm -rf "$portable_root"

@@ -51,6 +51,7 @@ test("closing the last selected RDP tab in the background leaves the workspace a
 test("UULAN shares the native menu and lifecycle without taking over another launch", () => {
   const connection = { protocol: "uulan" };
   assert.equal(nativeRdpOpenAction(connection), "open");
+  assert.equal(nativeRdpOpenAction({ ...connection, rdp: { runner: { preferred_runner: "custom" } } }), "open");
   assert.equal(nativeRdpOpenAction(connection, "launching"), null);
   assert.equal(nativeRdpOpenAction(connection, "error"), "retry");
   const tracker = new RdpLaunchTracker();

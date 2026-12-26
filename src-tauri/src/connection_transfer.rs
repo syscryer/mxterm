@@ -476,7 +476,7 @@ fn apply_transfer_data(
                         connection.remote_os_version,
                         connection.created_at,
                         connection.updated_at,
-                        optional_json(&connection.uulan)?,
+                        optional_json(connection.uulan.as_ref().unwrap_or(&None))?,
                     ],
                 )
                 .map_err(connection_transfer_import_failed)?;
@@ -697,6 +697,9 @@ fn validate_transfer_data(data: &ConnectionTransferData) -> Result<(), AppError>
 
     let mut connection_ids = BTreeSet::new();
     for connection in &data.connections {
+        connection.validate_uulan().map_err(|e| {
+            connection_transfer_invalid_data(format!("connection {}: {}", connection.id, e.code))
+        })?;
         if connection.id.trim().is_empty() || !connection_ids.insert(connection.id.as_str()) {
             return Err(connection_transfer_invalid_data(
                 "duplicate or empty connection id",
@@ -1038,6 +1041,42 @@ mod tests {
     }
 
     #[test]
+    fn transfer_keeps_missing_null_and_configured_uulan_distinct() {
+        let source = temp_repository("uulan-transfer-source");
+        let mut target = temp_repository("uulan-transfer-target");
+        seed_secret_profiles(&source);
+        let password = "export-password";
+        let date = "2026-01-01T00:00:00Z";
+        let current = export_repository_bundle(&source, password, date).unwrap();
+        let secrets = decrypt_bundle(&current, password).unwrap();
+        assert_eq!(current.data.connections[0].uulan, Some(None));
+        for field in [None, Some(None), Some(Some(Default::default()))] {
+            let mut data = current.data.clone();
+            data.connections[0].uulan = field.clone();
+            let bundle = build_bundle(data, &secrets, password, date).unwrap();
+            let encoded = serde_json::to_string(&bundle).unwrap();
+            let mut parsed: super::ConnectionTransferBundle =
+                serde_json::from_str(&encoded).unwrap();
+            assert_eq!(parsed.data.connections[0].uulan, field);
+            decrypt_bundle(&parsed, password).unwrap();
+            if field.is_none() {
+                assert!(!encoded.contains("\"uulan\":"));
+                preview_bundle(&target, &parsed, password).unwrap();
+                let result = apply_bundle(
+                    &mut target,
+                    &parsed,
+                    password,
+                    ConnectionTransferConflictStrategy::Skip,
+                )
+                .unwrap();
+                assert_eq!(result.connections.created, 1);
+            }
+            parsed.data.connections[0].uulan = if field.is_none() { Some(None) } else { None };
+            assert!(decrypt_bundle(&parsed, password).is_err());
+        }
+    }
+
+    #[test]
     fn legacy_bundle_without_x11_keeps_integrity_hash() {
         let source = temp_repository("x11-legacy-source");
         seed_secret_profiles(&source);
@@ -1166,6 +1205,18 @@ mod tests {
 
         let duplicate_error = validate_transfer_data(&duplicate).unwrap_err();
         assert_eq!(duplicate_error.code, "connection_transfer_invalid_data");
+
+        let mut invalid = bundle.data.clone();
+        invalid.connections[0].protocol = ConnectionProtocol::Uulan;
+        invalid.connections[0].uulan = Some(Some(crate::connections::UulanConfig {
+            h264: true,
+            hevc: true,
+            ..Default::default()
+        }));
+        assert_eq!(
+            validate_transfer_data(&invalid).unwrap_err().code,
+            "connection_transfer_invalid_data"
+        );
 
         let mut dangling = bundle.data.clone();
         dangling.connections[0].group_id = Some("missing-group".to_string());

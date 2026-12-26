@@ -82,7 +82,7 @@ function ViewerSettings() {
               {description}
               {saveError?.key === key && <span role="alert" className="settings-path-error">{saveError.message}</span>}
             </>}>
-              <SettingsToggle label={labels[key]} checked={defaults[key]} disabled={saving !== null && saving !== key}
+              <SettingsToggle label={labels[key]} checked={defaults[key]} disabled={saving !== null}
                 onChange={next => void save(key, next)} />
             </SettingsRow>
           ))}
@@ -124,15 +124,18 @@ function LocalFiles() {
   }, []);
 
   async function pick(kind: "directory" | "cover") {
+    if (picker.current || busy) return;
     picker.current = true;
+    setBusy(true);
     const id = request.current;
     try {
       const path = await (kind === "directory" ? selectLocalDownloadDirectory() : selectUulanCoverImage());
       if (path && request.current === id) await update({ kind, path });
     } catch (reason) {
-      setError(formatSettingsError(reason, t("无法打开选择窗口。", "Could not open the picker.")));
+      if (request.current === id) setError(formatSettingsError(reason, t("无法打开选择窗口。", "Could not open the picker.")));
     } finally {
       picker.current = false;
+      if (request.current === id) setBusy(false);
     }
   }
 

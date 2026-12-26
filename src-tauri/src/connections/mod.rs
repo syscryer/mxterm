@@ -638,6 +638,22 @@ impl Default for UulanConfig {
 }
 
 impl UulanConfig {
+    pub(crate) fn validate_endpoint(host: &str, port: u16) -> Result<(), AppError> {
+        if !(1..=65533).contains(&port)
+            || host.is_empty()
+            || host.chars().any(|c| c.is_whitespace() || c.is_control())
+            || host.contains(':')
+        {
+            return Err(AppError::new(
+                "uulan_endpoint_invalid",
+                "请填写 IPv4 地址或主机名，端口范围为 1–65533。",
+                "invalid UULAN host or port",
+                true,
+            ));
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), AppError> {
         if !matches!(self.fps, 30 | 60 | 90 | 120 | 144)
             || (self.h264 && self.hevc)
@@ -1572,17 +1588,8 @@ fn validate_viewer_profile_input(
 ) -> Result<ValidatedConnectionProfileInput, AppError> {
     let uulan = input.protocol == ConnectionProtocol::Uulan;
     let label = if uulan { "UULAN" } else { "VNC" };
-    if uulan
-        && (input.port > 65533
-            || host.chars().any(|c| c.is_whitespace() || c.is_control())
-            || host.contains(':'))
-    {
-        return Err(AppError::new(
-            "uulan_endpoint_invalid",
-            "请填写 IPv4 地址或主机名，端口范围为 1–65533。",
-            "invalid UULAN host or port",
-            true,
-        ));
+    if uulan {
+        UulanConfig::validate_endpoint(&host, input.port)?;
     }
     let host = validate_vnc_line_value(host, "host")?;
     let username = validate_vnc_line_value(username, "username")?;

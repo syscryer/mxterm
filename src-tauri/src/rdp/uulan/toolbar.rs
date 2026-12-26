@@ -537,10 +537,16 @@ pub(in crate::rdp) unsafe fn open(hwnd: HWND, w: WPARAM, l: LPARAM) {
 use std::time::Instant;
 
 thread_local! {
-    static NOTICE: RefCell<Option<(HWND, Instant, String)>> = const { RefCell::new(None) };
+    static NOTICES: RefCell<std::collections::HashMap<isize, (Instant, String)>> = RefCell::new(Default::default());
 }
 pub(super) fn notice(child: HWND, text: impl Into<String>) {
-    NOTICE.with(|n| n.replace(Some((child, Instant::now(), text.into()))));
+    NOTICES.with(|n| {
+        n.borrow_mut()
+            .insert(child.0 as isize, (Instant::now(), text.into()))
+    });
+}
+pub(super) fn forget(child: HWND) {
+    NOTICES.with(|n| n.borrow_mut().remove(&(child.0 as isize)));
 }
 
 #[derive(Default)]
@@ -556,6 +562,7 @@ struct Overlay {
     handle: Option<HWND>,
     rect: RECT,
     text: String,
+    colors: Option<Rc<RefCell<NativeRdpAppearance>>>,
 }
 
 fn edge_rect(width: i32, dpi: u32) -> RECT {
@@ -600,11 +607,11 @@ impl Overlays {
         button.update(child, colors, 1, edge, reveal.then_some("UULAN  工具栏  ▾"));
         let mut stats = self.stats.borrow_mut();
         let enabled = ready && viewer.borrow().options().video.show_stats;
-        let message = NOTICE.with(|n| {
+        let message = NOTICES.with(|n| {
             n.borrow()
-                .as_ref()
-                .filter(|(owner, at, _)| *owner == child && at.elapsed() < Duration::from_secs(3))
-                .map(|(_, _, msg)| msg.clone())
+                .get(&(child.0 as isize))
+                .filter(|(at, _)| at.elapsed() < Duration::from_secs(3))
+                .map(|(_, msg)| msg.clone())
         });
         let mut detail = self.detail.borrow_mut();
         let (line, extra) = if !ready {
@@ -682,7 +689,15 @@ impl Overlay {
                 }
                 return;
             };
-            if self.shown() && self.rect == r && self.text == text {
+            let palette = self
+                .colors
+                .get_or_insert_with(|| Rc::new(RefCell::new(colors.clone())))
+                .clone();
+            let changed = *palette.borrow() != *colors;
+            if changed {
+                palette.replace(colors.clone());
+            }
+            if !changed && self.shown() && self.rect == r && self.text == text {
                 return;
             }
             let hwnd = match self.handle {
@@ -705,9 +720,9 @@ impl Overlay {
                         eprintln!("[uulan] overlay creation failed");
                         return;
                     };
-                    let data = Box::into_raw(Box::new(colors.clone()));
+                    let data = Rc::into_raw(palette);
                     if !SetWindowSubclass(h, Some(overlay_proc), edge, data as usize).as_bool() {
-                        drop(Box::from_raw(data));
+                        drop(Rc::from_raw(data));
                         let _ = DestroyWindow(h);
                         eprintln!("[uulan] overlay initialization failed");
                         return;
@@ -742,9 +757,9 @@ unsafe extern "system" fn overlay_proc(
     edge: usize,
     data: usize,
 ) -> LRESULT {
-    let ptr = data as *mut NativeRdpAppearance;
+    let ptr = data as *const RefCell<NativeRdpAppearance>;
     match msg {
-        WM_NCDESTROY => drop(Box::from_raw(ptr)),
+        WM_NCDESTROY => drop(Rc::from_raw(ptr)),
         WM_NCHITTEST if edge == 0 => return LRESULT(HTTRANSPARENT as isize),
         WM_LBUTTONDOWN if edge >= 2 => {
             if let Ok(child) = GetParent(hwnd) {
@@ -773,11 +788,11 @@ unsafe extern "system" fn overlay_proc(
             } else {
                 HDC(w.0 as *mut _)
             };
-            let colors = &*ptr;
+            let colors = (*ptr).borrow().clone();
             let mut r = RECT::default();
             let _ = GetClientRect(hwnd, &mut r);
             fill(dc, r, colors.panel);
-            let mut buf = [0; 180];
+            let mut buf = vec![0; GetWindowTextLengthW(hwnd).max(0) as usize + 1];
             let n = GetWindowTextW(hwnd, &mut buf);
             let font = CreateFontW(
                 -scale_dip_value(13, window_dpi_for_window(hwnd)),
@@ -853,6 +868,57 @@ mod tests {
                     .all(|pair| pair[1].1.right <= pair[0].1.left));
             }
         }
+    }
+
+    #[test]
+    fn overlay_updates_palette_without_replacing_its_window() {
+        unsafe {
+            let parent = CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                windows::core::w!("STATIC"),
+                None,
+                WS_POPUP,
+                0,
+                0,
+                640,
+                240,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let mut overlay = Overlay::default();
+            let mut colors = NativeRdpAppearance::system();
+            let text = "示例目录".repeat(60);
+            let rect = rect_from_points(10, 10, 430, 42);
+            overlay.update(parent, &colors, 0, rect, Some(&text));
+            let handle = overlay.handle.unwrap();
+            colors.panel ^= 0xffffff;
+            overlay.update(parent, &colors, 0, rect, Some(&text));
+            assert_eq!(overlay.handle, Some(handle));
+            assert_eq!(*overlay.colors.as_ref().unwrap().borrow(), colors);
+            assert_eq!(
+                GetWindowTextLengthW(handle) as usize,
+                text.encode_utf16().count()
+            );
+            DestroyWindow(parent).unwrap();
+        }
+    }
+
+    #[test]
+    fn tab_notices_are_independent_and_retired_with_the_child() {
+        let a = HWND(1 as *mut _);
+        let b = HWND(2 as *mut _);
+        notice(a, "first");
+        notice(b, "second");
+        NOTICES.with(|n| assert_eq!(n.borrow()[&1].1, "first"));
+        forget(a);
+        NOTICES.with(|n| {
+            assert!(!n.borrow().contains_key(&1));
+            assert_eq!(n.borrow()[&2].1, "second");
+        });
+        forget(b);
     }
 
     #[test]

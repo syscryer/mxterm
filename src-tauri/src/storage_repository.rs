@@ -532,7 +532,7 @@ impl StorageRepository {
                         connection.remote_os_version,
                         connection.created_at,
                         connection.updated_at,
-                        connection.uulan.as_ref().map(serde_json::to_string).transpose().map_err(sqlite_serialize_error)?,
+                        connection.uulan.as_ref().and_then(Option::as_ref).map(serde_json::to_string).transpose().map_err(sqlite_serialize_error)?,
                     ],
                 )
                 .map_err(sqlite_repository_error)?;
@@ -705,7 +705,7 @@ impl StorageRepository {
                     advanced: serde_json::from_str(&advanced_json).map_err(from_serde_row_error)?,
                     rdp: parse_optional_json(rdp_json)?,
                     vnc: parse_optional_json(vnc_json)?,
-                    uulan: parse_optional_json(row.get("uulan_json")?)?,
+                    uulan: Some(parse_optional_json(row.get("uulan_json")?)?),
                     telnet: parse_optional_json(telnet_json)?,
                     serial: parse_optional_json(serial_json)?,
                     notes: row.get(20)?,
@@ -1655,6 +1655,12 @@ impl StorageRepository {
                 if existing.credential_mode == ConnectionCredentialMode::Inline
                     && existing.inline_auth_kind == Some(ConnectionAuthKind::Password)
                 {
+                    check_password_target(
+                        &existing,
+                        &profile.protocol,
+                        &profile.host,
+                        profile.port,
+                    )?;
                     let reference = reference.ok_or_else(|| {
                         AppError::new(
                             "secret_missing",
@@ -1914,16 +1920,12 @@ impl StorageRepository {
                     None if !validated.inline_password_touched => {
                         // Never silently copy an unrelated password into or out of a cleartext LAN profile.
                         if let Some((source, _)) = duplicate_source.or(existing) {
-                            if (source.protocol == ConnectionProtocol::Uulan)
-                                != (validated.protocol == ConnectionProtocol::Uulan)
-                            {
-                                return Err(AppError::new(
-                                    "connection_password_missing",
-                                    "切换 UULAN 协议后请重新填写密码。",
-                                    "protocol changed",
-                                    true,
-                                ));
-                            }
+                            check_password_target(
+                                source,
+                                &validated.protocol,
+                                &validated.host,
+                                validated.port,
+                            )?;
                         }
                         if let Some(source) = duplicate_source {
                             self.copy_inline_secret(id, source, &ConnectionAuthKind::Password)
@@ -2857,6 +2859,25 @@ fn trim_optional(value: Option<&String>) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
+fn check_password_target(
+    source: &ConnectionProfile,
+    protocol: &ConnectionProtocol,
+    host: &str,
+    port: u16,
+) -> Result<(), AppError> {
+    if (source.protocol == ConnectionProtocol::Uulan || *protocol == ConnectionProtocol::Uulan)
+        && (source.protocol != *protocol || source.host != host || source.port != port)
+    {
+        return Err(AppError::new(
+            "connection_password_missing",
+            "切换 UULAN 协议或目标后请重新填写密码。",
+            "UULAN protocol or target changed",
+            true,
+        ));
+    }
+    Ok(())
+}
+
 fn preserve_inline_secret(
     existing: Option<&(ConnectionProfile, Option<SecretReference>)>,
     auth_kind: &ConnectionAuthKind,
@@ -3469,7 +3490,22 @@ mod tests {
         let mut other = input.clone();
         other.protocol = ConnectionProtocol::Ssh;
         other.username = "user".into();
+        assert!(
+            matches!(repo.resolve_transient_connection(other.clone()), Err(e) if e.code == "connection_password_missing")
+        );
         assert!(repo.connection_upsert(other, "2026-01-02").is_err());
+        for duplicate in [false, true] {
+            let mut moved = input.clone();
+            if duplicate {
+                moved.id = None;
+                moved.source_connection_id = Some(saved.id.clone());
+            }
+            moved.port += 1;
+            assert!(repo.connection_upsert(moved.clone(), "2026-01-02").is_err());
+            moved.port = input.port;
+            moved.host = "other.example".into();
+            assert!(repo.connection_upsert(moved, "2026-01-02").is_err());
+        }
         input.uulan.as_mut().unwrap().audio = Some(false);
         let updated = repo.connection_upsert(input.clone(), "2026-01-02").unwrap();
         assert_eq!(updated.uulan, input.uulan);

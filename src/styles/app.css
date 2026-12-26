@@ -2062,6 +2062,12 @@ button {
   background: rgb(15 23 42 / 5%);
 }
 
+/* The connection dialog is portalled outside the workspace shell. */
+.connection-dialog :is(.settings-segmented button:not(.active), .settings-action-button):hover:not(:disabled) {
+  color: var(--mx-text);
+  background: var(--mx-active);
+}
+
 .settings-segmented button.active {
   color: var(--mx-text);
   background: var(--mx-chrome-active);
@@ -18809,6 +18815,7 @@ body[data-platform="macos"] .dialog-backdrop {
 
 .app-shell[data-theme-mode="dark"] :is(
   .dialog-actions .primary-button,
+  :where(.remote-desktop-settings) .settings-action-button.primary-button,
   .credential-form-actions .primary-button,
   .ai-provider-form-actions .primary-button,
   .local-terminal-status-actions .primary-button,
@@ -18828,6 +18835,7 @@ body[data-platform="macos"] .dialog-backdrop {
 
 .app-shell[data-theme-mode="dark"] :is(
   .dialog-actions .primary-button:hover,
+  .remote-desktop-settings .settings-action-button.primary-button:hover:not(:disabled),
   .credential-form-actions .primary-button:hover:not(:disabled),
   .ai-provider-form-actions .primary-button:hover:not(:disabled),
   .local-terminal-status-actions .primary-button:hover:not(:disabled),
@@ -19026,6 +19034,7 @@ body[data-platform="macos"] .dialog-backdrop {
 
   .app-shell[data-theme-mode="system"] :is(
     .dialog-actions .primary-button,
+    :where(.remote-desktop-settings) .settings-action-button.primary-button,
     .credential-form-actions .primary-button,
     .ai-provider-form-actions .primary-button,
     .local-terminal-status-actions .primary-button,
@@ -19045,6 +19054,7 @@ body[data-platform="macos"] .dialog-backdrop {
 
   .app-shell[data-theme-mode="system"] :is(
     .dialog-actions .primary-button:hover,
+    .remote-desktop-settings .settings-action-button.primary-button:hover:not(:disabled),
     .credential-form-actions .primary-button:hover:not(:disabled),
     .ai-provider-form-actions .primary-button:hover:not(:disabled),
     .local-terminal-status-actions .primary-button:hover:not(:disabled),

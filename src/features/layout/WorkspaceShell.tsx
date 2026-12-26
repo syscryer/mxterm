@@ -375,6 +375,7 @@ import {
   rdpPreviewLaunch,
   rdpRevealSession,
   rdpResizeEmbeddedSession,
+  rdpUpdateAppearance,
   vncCloseSession,
   vncLaunchConnection,
   vncPreviewLaunch,
@@ -2412,6 +2413,24 @@ export function WorkspaceShell() {
   const createHomeConnection = useEventCallback(() => createConnection());
   const exportHomeConnections = useEventCallback(() => setConnectionTransferMode("export"));
   const importHomeConnections = useEventCallback(() => setConnectionTransferMode("import"));
+
+  const nativeDesktopOpen = rdpSessions.some(({ result }) =>
+    result?.runner === "mstsc_activex" || result?.runner === "uulan");
+  useEffect(() => {
+    if (!nativeDesktopOpen || desktopPlatform !== "windows" || !hasTauriRuntime()) return;
+    const refresh = () => {
+      void rdpUpdateAppearance().catch(() => console.warn("[rdp] Could not refresh native appearance"));
+    };
+    refresh();
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    dark.addEventListener("change", refresh);
+    motion.addEventListener("change", refresh);
+    return () => {
+      dark.removeEventListener("change", refresh);
+      motion.removeEventListener("change", refresh);
+    };
+  }, [desktopPlatform, nativeDesktopOpen, settings.appearance, effectiveWindowMaterial]);
 
   useLayoutEffect(() => {
     const body = document.body;
