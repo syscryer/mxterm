@@ -164,19 +164,11 @@ jobs:
 
           if [ "${{ matrix.target }}" = "windows-x64" ]; then
             portable_root="release-assets/mXterm-portable"
-            mkdir -p "$portable_root"
-            find src-tauri/target/release -mindepth 1 -maxdepth 1 \
-              ! -name bundle \
-              ! -name build \
-              ! -name deps \
-              ! -name _up_ \
-              ! -name incremental \
-              -exec cp -R {} "$portable_root/" \;
-
-            if [ -d "src-tauri/target/release/_up_" ]; then
-              cp -R src-tauri/target/release/_up_ "$portable_root/_up_"
-            fi
-
+            # NSIS reads resources directly from the source tree. Stage the
+            # portable runtime explicitly, without Cargo metadata or debug files.
+            mkdir -p "$portable_root/licenses"
+            cp src-tauri/target/release/{m-xterm,mxterm-mcp}.exe "$portable_root/"
+            cp src-tauri/uulan-host/LICENSE "$portable_root/licenses/UULAN.txt"
             if ! cmp -s src-tauri/uulan-host/LICENSE "$portable_root/licenses/UULAN.txt"; then
               echo "::error::Portable bundle is missing the expected UULAN license"
               exit 1
